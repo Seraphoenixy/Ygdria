@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from "@tiptap/react";
+import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Table } from "@tiptap/extension-table";
 import TableRow from "@tiptap/extension-table-row";
@@ -134,6 +134,53 @@ const MathBlock = Node.create({
   addNodeView() { return ReactNodeViewRenderer(MathNodeView); },
 });
 
+const FootnoteRef = Node.create({
+  name: "footnoteRef",
+  inline: true,
+  group: "inline",
+  atom: true,
+  addAttributes() { return { id: { default: "1" } }; },
+  parseHTML() {
+    return [{
+      tag: "sup[data-ygdria-footnote-ref]",
+      getAttrs: (el) => ({ id: (el as HTMLElement).getAttribute("data-footnote-id") ?? "1" }),
+    }];
+  },
+  renderHTML({ node }) {
+    const id = String(node.attrs.id ?? "1");
+    return ["sup", { class: "ygdria-footnote-ref", "data-ygdria-footnote-ref": "", "data-footnote-id": id }, `[${id}]`];
+  },
+});
+
+function FootnoteDefView({ node }: NodeViewProps) {
+  const id = String(node.attrs.id ?? "1");
+  return (
+    <NodeViewWrapper as="div" className="ygdria-footnote-def" data-ygdria-footnote-def="" data-footnote-id={id}>
+      <span className="ygdria-footnote-label" contentEditable={false}>{id}.</span>
+      <NodeViewContent className="ygdria-footnote-body" />
+      <button type="button" className="ygdria-footnote-back" data-ygdria-footnote-back={id} contentEditable={false} title="返回正文">↩</button>
+    </NodeViewWrapper>
+  );
+}
+
+const FootnoteDef = Node.create({
+  name: "footnoteDef",
+  group: "block",
+  content: "inline*",
+  addAttributes() { return { id: { default: "1" } }; },
+  parseHTML() {
+    return [{
+      tag: "div[data-ygdria-footnote-def]",
+      getAttrs: (el) => ({ id: (el as HTMLElement).getAttribute("data-footnote-id") ?? "1" }),
+    }];
+  },
+  renderHTML({ node }) {
+    const id = String(node.attrs.id ?? "1");
+    return ["div", { class: "ygdria-footnote-def", "data-ygdria-footnote-def": "", "data-footnote-id": id }, 0];
+  },
+  addNodeView() { return ReactNodeViewRenderer(FootnoteDefView); },
+});
+
 function normalizeMathContent(content: NoteContent): NoteContent {
   const splitInlineMath = (node: any) => {
     if (node?.type !== "text" || typeof node.text !== "string") return [normalizeNode(node)];
@@ -253,6 +300,8 @@ export function YgdriaEditor({
       AuthenticatedImage,
       MathInline,
       MathBlock,
+      FootnoteRef,
+      FootnoteDef,
       createClipboardShortcuts(readClipboardText, () => onUploadErrorRef.current?.("Clipboard read failed")),
       Indent,
       NoteReference,
@@ -335,8 +384,55 @@ export function YgdriaEditor({
       handleDOMEvents: {
         // DOM handlers also run in read-only mode, where ProseMirror skips
         // editable keyboard handlers and does not treat a click as an edit.
-        click: (_view, event) => activateNoteReference(event, onNavigateNoteRef.current),
+        click: (_view, event) => {
+          const target = event.target as HTMLElement | null;
+          const refEl = target?.closest<HTMLElement>("[data-ygdria-footnote-ref]");
+          if (refEl) {
+            const id = refEl.getAttribute("data-footnote-id");
+            if (id) {
+              const defEl = _view.dom.querySelector<HTMLElement>(
+                `[data-ygdria-footnote-def][data-footnote-id="${CSS.escape(id)}"]`,
+              );
+              defEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+              return true;
+            }
+          }
+          const backEl = target?.closest<HTMLElement>("[data-ygdria-footnote-back]");
+          if (backEl) {
+            const id = backEl.getAttribute("data-ygdria-footnote-back");
+            if (id) {
+              const refTarget = _view.dom.querySelector<HTMLElement>(
+                `[data-ygdria-footnote-ref][data-footnote-id="${CSS.escape(id)}"]`,
+              );
+              refTarget?.scrollIntoView({ behavior: "smooth", block: "center" });
+              return true;
+            }
+          }
+          return activateNoteReference(event, onNavigateNoteRef.current);
+        },
         keydown: (_view, event) => event.key === "Enter" && activateNoteReference(event, onNavigateNoteRef.current),
+        copy: (view, event) => {
+          const sel = view.state.selection as { from: number; node?: { type?: { name?: string }; attrs?: Record<string, unknown> } };
+          if (sel.node?.type?.name === "image") {
+            event.preventDefault();
+            void copySelectedImage();
+            return true;
+          }
+          return false;
+        },
+        cut: (view, event) => {
+          const sel = view.state.selection as { from: number; node?: { type?: { name?: string }; attrs?: Record<string, unknown> } };
+          if (sel.node?.type?.name === "image") {
+            event.preventDefault();
+            void copySelectedImage().then((ok) => {
+              if (ok && view.editable && !view.isDestroyed) {
+                view.dispatch(view.state.tr.deleteSelection());
+              }
+            });
+            return true;
+          }
+          return false;
+        },
         contextmenu: (view, event) => {
           event.preventDefault();
           window.dispatchEvent(new Event("ygdria:editor-context-menu-open"));
@@ -562,7 +658,69 @@ export function YgdriaEditor({
     const selected = editor.state.doc.cut(from, to).toJSON() as NoteContent;
     return tiptapToMarkdown(selected).markdown;
   };
-  const clipboardCommand = (command: "cut" | "copy") => {
+  const copySelectedImage = async (): Promise<boolean> => {
+    if (!editor) return false;
+    const sel = editor.state.selection as { from: number; node?: { type?: { name?: string }; attrs?: Record<string, unknown> } };
+    if (sel.node?.type?.name !== "image") return false;
+    const src = String(sel.node.attrs?.src ?? "");
+    const alt = String(sel.node.attrs?.alt ?? "");
+    const imgEl = editor.view.nodeDOM(sel.from) as HTMLElement | null;
+    const targetImg =
+      imgEl?.tagName === "IMG"
+        ? (imgEl as HTMLImageElement)
+        : (imgEl?.querySelector?.("img") as HTMLImageElement | null);
+    if (
+      targetImg &&
+      targetImg.complete &&
+      targetImg.naturalWidth > 0 &&
+      typeof ClipboardItem !== "undefined" &&
+      navigator.clipboard?.write
+    ) {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = targetImg.naturalWidth;
+        canvas.height = targetImg.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(targetImg, 0, 0);
+          const blob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, "image/png"),
+          );
+          if (blob) {
+            const htmlBlob = new Blob(
+              [`<img src="${src.replace(/"/g, "&quot;")}" alt="${alt.replace(/"/g, "&quot;")}">`],
+              { type: "text/html" },
+            );
+            await navigator.clipboard.write([
+              new ClipboardItem({ "image/png": blob, "text/html": htmlBlob }),
+            ]);
+            return true;
+          }
+        }
+      } catch {
+        // Fall through to markdown / execCommand fallback
+      }
+    }
+    if (src) {
+      await doWriteText(`![${alt}](${src})`);
+      return true;
+    }
+    return false;
+  };
+  const clipboardCommand = async (command: "cut" | "copy") => {
+    if (editor) {
+      const sel = editor.state.selection as { from: number; node?: { type?: { name?: string } } };
+      if (sel.node?.type?.name === "image") {
+        const copied = await copySelectedImage();
+        if (copied) {
+          if (command === "cut" && !readOnly) {
+            editor.chain().focus().deleteSelection().run();
+          }
+          closeMenu();
+          return;
+        }
+      }
+    }
     editor?.commands.focus();
     document.execCommand(command);
     closeMenu();

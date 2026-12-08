@@ -45,10 +45,10 @@ export class RemoteProxyClient {
     /* no-op: main process holds the token */
   }
 
-  private async request(
+  private async requestRaw(
     path: string,
     init?: { method?: string; body?: string | ArrayBuffer; headers?: Record<string, string> },
-  ): Promise<unknown> {
+  ): Promise<RemoteResponse> {
     const method = init?.method ?? "GET";
     const headers = { ...init?.headers };
     if (path.startsWith("/api/v1/sync/")) headers["X-Ygdria-Sync-Protocol"] = "2";
@@ -90,7 +90,14 @@ export class RemoteProxyClient {
       if (code) (error as Error & { code?: string }).code = code;
       throw error;
     }
-    return response.body;
+    return response;
+  }
+
+  private async request(
+    path: string,
+    init?: { method?: string; body?: string | ArrayBuffer; headers?: Record<string, string> },
+  ): Promise<unknown> {
+    return (await this.requestRaw(path, init)).body;
   }
 
   health() {
@@ -256,14 +263,7 @@ export class RemoteProxyClient {
     return this.request(`/api/v1/attachments/by-hash/${encodeURIComponent(hash)}/exists`) as Promise<{ exists: boolean; id: string | null }>;
   }
   async downloadAttachmentByHash(hash: string) {
-    const response: RemoteResponse = await window.ygdria!.remote!.request({
-      method: "GET",
-      path: `/api/v1/attachments/by-hash/${encodeURIComponent(hash)}`,
-    });
-    if (response.status >= 400) {
-      const body = response.body as { error?: { message?: string } } | null;
-      throw new Error(body?.error?.message ?? `HTTP ${response.status}`);
-    }
+    const response = await this.requestRaw(`/api/v1/attachments/by-hash/${encodeURIComponent(hash)}`);
     const blob = new Blob([response.body as ArrayBuffer]);
     return {
       blob,
@@ -280,20 +280,17 @@ export class RemoteProxyClient {
     attachmentId?: string,
   ) {
     const body = data instanceof Blob ? await data.arrayBuffer() : data;
-    const response: RemoteResponse = await window.ygdria!.remote!.request({
-      method: "POST",
-      path: `/api/v1/attachments/by-hash/${encodeURIComponent(hash)}?noteId=${encodeURIComponent(noteId)}&filename=${encodeURIComponent(filename)}${attachmentId ? `&attachmentId=${encodeURIComponent(attachmentId)}` : ""}`,
-      body,
-      headers: {
-        "Content-Type": "application/octet-stream",
-        ...(syncOrigin ? { "X-Ygdria-Sync-Origin": syncOrigin } : {}),
+    return (await this.requestRaw(
+      `/api/v1/attachments/by-hash/${encodeURIComponent(hash)}?noteId=${encodeURIComponent(noteId)}&filename=${encodeURIComponent(filename)}${attachmentId ? `&attachmentId=${encodeURIComponent(attachmentId)}` : ""}`,
+      {
+        method: "POST",
+        body,
+        headers: {
+          "Content-Type": "application/octet-stream",
+          ...(syncOrigin ? { "X-Ygdria-Sync-Origin": syncOrigin } : {}),
+        },
       },
-    });
-    if (response.status >= 400) {
-      const errBody = response.body as { error?: { message?: string } } | null;
-      throw new Error(errBody?.error?.message ?? `HTTP ${response.status}`);
-    }
-    return response.body as {
+    )).body as {
       id: string;
       url: string;
       filename: string;

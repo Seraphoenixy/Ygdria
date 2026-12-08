@@ -333,14 +333,40 @@ export function App({
       const { markdownToTiptap } = await import("@ygdria/editor");
       const { document, warnings } = markdownToTiptap(text);
       if (activeEditor && !activeEditor.isDestroyed) {
-        // Insert after the cursor (or after a non-collapsed selection) rather
-        // than appending to the end of the document. The editor update
-        // callback persists the inserted content.
-        activeEditor
-          .chain()
-          .focus()
-          .insertContentAt(activeEditor.state.selection.to, document.content ?? [])
-          .run();
+        const nodes = document.content ?? [];
+        try {
+          activeEditor
+            .chain()
+            .focus()
+            .insertContentAt(activeEditor.state.selection.to, nodes)
+            .run();
+        } catch {
+          // If cursor is inside a restricted node or a single block fails schema validation,
+          // insert at the end of the document block-by-block with a plain-text fallback.
+          let inserted = false;
+          for (const node of nodes) {
+            const endPos = activeEditor.state.doc.content.size;
+            try {
+              activeEditor.chain().focus().insertContentAt(endPos, node).run();
+              inserted = true;
+            } catch {
+              const fallbackText = JSON.stringify(node);
+              if (fallbackText) {
+                activeEditor
+                  .chain()
+                  .focus()
+                  .insertContentAt(endPos, {
+                    type: "paragraph",
+                    content: [{ type: "text", text }],
+                  })
+                  .run();
+                inserted = true;
+                break;
+              }
+            }
+          }
+          if (!inserted) throw new Error(t(locale, "markdownParseFailed"));
+        }
       } else {
         showToast(t(locale, "markdownImportFailed", { reason: t(locale, "editorUnavailable") }));
         return;
@@ -1322,10 +1348,11 @@ export function App({
             ? async (serverUrl, password, label) => {
                 // Desktop: main process holds the token; renderer uses IPC proxy.
                 // Browser: direct YgdriaClient with token in sessionStorage.
-                if (isDesktopApp) await window.ygdria!.remote!.configure(serverUrl);
+                const normalizedServerUrl = isDesktopApp ? new URL(serverUrl).origin : serverUrl;
+                if (isDesktopApp) await window.ygdria!.remote!.configure(normalizedServerUrl);
                 const remote = isDesktopApp
-                  ? new RemoteProxyClient(serverUrl, locale)
-                  : new YgdriaClient(serverUrl);
+                  ? new RemoteProxyClient(normalizedServerUrl, locale)
+                  : new YgdriaClient(normalizedServerUrl);
                 if (desktopMigration) {
                   // A first-run desktop client attaches to an existing remote
                   // knowledge base, then pulls it into its empty local store.

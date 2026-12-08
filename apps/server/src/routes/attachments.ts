@@ -96,7 +96,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       throw httpError(400, "hash, noteId, and filename are required");
     if (query.attachmentId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(query.attachmentId))
       throw httpError(400, "attachmentId must be a UUID");
-    attachments.assertUploadAllowed(noteId);
+    attachments.assertUploadAllowed(noteId, { allowTrashed: true });
     const existing = sqlite
       .prepare(
         "SELECT id,filename,mime_type mimeType,size,storage_key storageKey,content_hash contentHash,created_at createdAt FROM attachments WHERE content_hash=? LIMIT 1",
@@ -167,6 +167,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       tempFilePath: tempFile,
       maxSizeBytes: MAX_ATTACHMENT_BYTES,
       recordSyncChange: !recordOutbound(req),
+      allowTrashed: true,
     });
     req.log.info({ attachmentDeduplicated: false, contentHash: hash, bytes: attachment.size }, "stored synced attachment");
     reply.code(201);

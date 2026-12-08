@@ -331,6 +331,7 @@ export function useSync({
         client.getSyncCursor(`out:${peer}`),
         client.getSyncCursor(`in:${peer}`),
       ]);
+      if (incomingCursor.advancedAt === null) return "pending";
       // Probing the remote under our own peer id doubles as the liveness ping
       // for a device that only ever pulls: a peer that stays caught up never
       // calls /advance, so without this it would eventually look abandoned and
@@ -469,13 +470,14 @@ export function useSync({
         source: AttachmentTransferClient,
         destination: AttachmentTransferClient,
         destinationOrigin?: "remote",
+        rejectedNoteIds?: ReadonlySet<string>,
       ) => {
         // Collect unique attachment references, deduplicating by contentHash
         const refsByHash = new Map<string, { id: string; contentHash: string; filename: string; noteId: string }>();
         for (const change of changes) {
           if (change.entityType !== "note" || change.changeKind === "deleted" || !change.data) continue;
           const noteId = typeof change.data.id === "string" ? change.data.id : undefined;
-          if (!noteId) continue;
+          if (!noteId || rejectedNoteIds?.has(noteId)) continue;
           const refs = Array.isArray(change.data.attachmentRefs)
             ? (change.data.attachmentRefs as Array<{ id?: string; contentHash?: string; filename?: string }>)
             : [];
@@ -514,14 +516,28 @@ export function useSync({
               }
 
               const file = await source.downloadAttachmentByHash(ref.contentHash);
-              await destination.uploadAttachmentByHash(
-                ref.contentHash,
-                ref.noteId,
-                ref.filename,
-                file.blob,
-                destinationOrigin,
-                ref.id,
-              );
+              try {
+                await destination.uploadAttachmentByHash(
+                  ref.contentHash,
+                  ref.noteId,
+                  ref.filename,
+                  file.blob,
+                  destinationOrigin,
+                  ref.id,
+                );
+              } catch (error) {
+                // If the destination skipped materializing the note (for example,
+                // it was already permanently deleted there), skip its attachment.
+                if (
+                  (error as { statusCode?: number } | null)?.statusCode === 404 &&
+                  error instanceof Error &&
+                  /note not found/i.test(error.message)
+                ) {
+                  updateProgress();
+                  continue;
+                }
+                throw error;
+              }
               updateProgress();
             }
           }),
@@ -637,9 +653,12 @@ export function useSync({
           const hydrated = await hydrateNoteContents(snapshot.changes, remoteClient, sessionId);
           for (const change of snapshot.changes)
             if (change.entityType === "note" && change.changeKind !== "deleted") presentIds.push(change.entityId);
-          await client.pushSyncChanges(hydrated, "remote", undefined,
+          const pushResult = await client.pushSyncChanges(hydrated, "remote", undefined,
             (rejected) => persistConflict(rejected, "download"), peer);
-          await copyAttachments(snapshot.changes, remoteClient, client, "remote");
+          const rejectedNotes = new Set(
+            pushResult.rejected.filter((r) => r.entityType === "note").map((r) => r.entityId),
+          );
+          await copyAttachments(snapshot.changes, remoteClient, client, "remote", rejectedNotes);
           if (!snapshot.hasMore) break;
           snapshot = await remoteClient.syncSnapshot(snapshot.cursor, 500, true, selfPeer, sessionId);
         }
@@ -676,13 +695,16 @@ export function useSync({
           );
           setSyncItemCount((current) => ({ out: outgoing.changes.length, in: current.in }));
           const hydrated = await hydrateNoteContents(outgoing.changes, client);
-          await remoteClient.pushSyncChanges(
+          const pushResult = await remoteClient.pushSyncChanges(
             hydrated,
             undefined,
             selfPeer,
             (rejected) => persistConflict(rejected, "upload"),
           );
-          await copyAttachments(outgoing.changes, client, remoteClient);
+          const rejectedNotes = new Set(
+            pushResult.rejected.filter((r) => r.entityType === "note").map((r) => r.entityId),
+          );
+          await copyAttachments(outgoing.changes, client, remoteClient, undefined, rejectedNotes);
           await client.advanceSyncCursor(`out:${peer}`, outgoing.cursor);
           if (!outgoing.hasMore) break;
           outgoing = await client.syncChanges(outgoing.cursor, 500, undefined, true);
@@ -703,14 +725,17 @@ export function useSync({
           // The local database also applies last-write-wins: a newer local note
           // rejects the incoming remote change. Surface that divergence too —
           // the next upload would otherwise overwrite the remote edit silently.
-          await client.pushSyncChanges(
+          const pushResult = await client.pushSyncChanges(
             hydrated,
             "remote",
             undefined,
             (rejected) => persistConflict(rejected, "download"),
             peer,
           );
-          await copyAttachments(incoming.changes, remoteClient, client, "remote");
+          const rejectedNotes = new Set(
+            pushResult.rejected.filter((r) => r.entityType === "note").map((r) => r.entityId),
+          );
+          await copyAttachments(incoming.changes, remoteClient, client, "remote", rejectedNotes);
           await client.advanceSyncCursor(`in:${peer}`, incoming.cursor);
           // Mirror the position back to the remote. Without this the server
           // never learns that anyone consumed the batch, so its change log and
@@ -984,6 +1009,14 @@ export function useSync({
         localProtected.verifier,
         label,
       );
+      // Register this peer's initial baseline on the freshly initialized empty
+      // server so the subsequent sync pass does not hit `unknown-peer` and
+      // run `reconcileSnapshot` against an empty server snapshot.
+      const selfPeer = localSyncPeerId();
+      const sessionId = crypto.randomUUID();
+      const snapshot = await remote.syncSnapshot(0, 1, true, selfPeer, sessionId);
+      await remote.advanceSyncCursor(selfPeer, snapshot.maxChangeId, sessionId);
+      await client.advanceSyncCursor(`in:${target.origin}`, snapshot.maxChangeId);
       setRemoteClient(remote);
       setPendingSyncServerUrl(target.origin);
       setProtectedSession((current) => ({ ...current, configured: true, unlocked: true }));

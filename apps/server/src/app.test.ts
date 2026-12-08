@@ -239,7 +239,7 @@ describe("ETAPI", () => {
     const note = (
       await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "附件" } })
     ).json();
-    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
     const hash = `sha256:${createHash("sha256").update(png).digest("hex")}`;
     const uploaded = await app.inject({
       method: "POST",
@@ -271,6 +271,22 @@ describe("ETAPI", () => {
     const downloaded = await app.inject(`/api/v1/attachments/${uploaded.json().id}`);
     expect(downloaded.headers["content-type"]).toContain("image/svg+xml");
     expect(downloaded.headers["x-content-type-options"]).toBe("nosniff");
+  });
+  it("accepts by-hash attachment sync uploads for soft-deleted notes", async () => {
+    const note = (
+      await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "已删附件笔记" } })
+    ).json();
+    const deleted = await app.inject({ method: "DELETE", url: `/api/v1/notes/${note.id}` });
+    expect(deleted.statusCode).toBe(200);
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
+    const hash = `sha256:${createHash("sha256").update(png).digest("hex")}`;
+    const uploaded = await app.inject({
+      method: "POST",
+      url: `/api/v1/attachments/by-hash/${encodeURIComponent(hash)}?noteId=${note.id}&filename=trashed.png`,
+      headers: { "content-type": "application/octet-stream" },
+      payload: png,
+    });
+    expect(uploaded.statusCode, uploaded.body).toBe(201);
   });
   it("accepts unknown attachment formats and serves them as downloads", async () => {
     const note = (

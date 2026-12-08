@@ -235,6 +235,15 @@
   color: inherit;
 }
 
+/* ── Underline ── */
+.ygdria-document u {
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 42%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.24em;
+  text-decoration-skip-ink: auto;
+}
+
 /* ── Preformatted text (plain pre) ── */
 .ygdria-document pre {
   margin: 0.8em 0;
@@ -515,8 +524,42 @@
   display: block;
   max-width: 100%;
   height: auto;
-  margin: var(--space-lg) 0;
+  margin: var(--space-lg) auto;
   border-radius: 8px;
+}
+
+/* ── Footnotes ── */
+.ygdria-document .ygdria-footnote-ref {
+  color: var(--doc-link);
+  font-weight: 600;
+  cursor: pointer;
+  margin: 0 1px;
+}
+.ygdria-document .ygdria-footnote-def {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.9em;
+  color: var(--doc-muted);
+  margin: 4px 0;
+  padding: 2px 0;
+}
+.ygdria-document .ygdria-footnote-label {
+  color: var(--doc-link);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.ygdria-document .ygdria-footnote-body {
+  flex: 1;
+  min-width: 0;
+}
+.ygdria-document .ygdria-footnote-back {
+  border: none;
+  background: transparent;
+  color: var(--doc-link);
+  cursor: pointer;
+  padding: 0 4px;
+  font-size: 0.9em;
 }
 
 /* ── Table wrapper & resize handles ── */

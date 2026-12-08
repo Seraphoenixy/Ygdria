@@ -60,7 +60,7 @@ export function blockNodes(nodes: RichNode[], preserveWhitespace = false): RichN
     inline = [];
   };
   for (const node of nodes) {
-    if (["text", "hardBreak", "noteReference", "mathInline"].includes(node.type)) inline.push(node);
+    if (["text", "hardBreak", "noteReference", "mathInline", "footnoteRef"].includes(node.type)) inline.push(node);
     else {
       flush();
       result.push(node);
@@ -137,6 +137,18 @@ export function htmlToRichNodes(html: string, warnings: string[]): RichNode[] {
         });
       warn("Unsafe link destination was omitted.");
       return children();
+    }
+    if (name === "sup" && "data-ygdria-footnote-ref" in attrs) {
+      return [{ type: "footnoteRef", attrs: { id: attrs["data-footnote-id"] ?? "1" } }];
+    }
+    if (name === "div" && "data-ygdria-footnote-def" in attrs) {
+      return [
+        {
+          type: "footnoteDef",
+          attrs: { id: attrs["data-footnote-id"] ?? "1" },
+          content: children(),
+        },
+      ];
     }
     if (name === "br") return [{ type: "hardBreak" }];
     if (name === "hr") return [{ type: "horizontalRule" }];
@@ -313,6 +325,10 @@ export function richNodeToHtml(node: RichNode, warnings: string[]): string {
   if (node.type === "horizontalRule") return "<hr>";
   if (node.type === "image")
     return `<img${["src", "alt", "title", "width", "height"].map((key) => attr(key, attrs[key])).join("")}>`;
+  if (node.type === "footnoteRef")
+    return `<sup data-ygdria-footnote-ref data-footnote-id="${escapeHtml(String(attrs.id ?? "1"))}">[${escapeHtml(String(attrs.id ?? "1"))}]</sup>`;
+  if (node.type === "footnoteDef")
+    return `<div data-ygdria-footnote-def data-footnote-id="${escapeHtml(String(attrs.id ?? "1"))}">${kids()}</div>`;
   if (node.type === "codeBlock")
     return `<pre><code${attr("class", attrs.language ? `language-${attrs.language}` : undefined)}${attr("data-language", attrs.language)}>${escapeHtml((node.content ?? []).map((n) => n.text ?? "").join(""))}</code></pre>`;
   if (node.type === "table")

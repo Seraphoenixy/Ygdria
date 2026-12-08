@@ -111,4 +111,20 @@ describe("Markdown conversion", () => {
     expect(JSON.stringify(document)).toContain("shortcut");
     expect(warnings.some((warning) => warning.includes("Unsupported Markdown token"))).toBe(true);
   });
+  it("round-trips GFM footnotes including inline math", () => {
+    const source = "Body text[^1] with more[^note].\n\n[^1]: First footnote with $D_i - J_i$.\n\n[^note]: Second footnote.";
+    const { document, warnings } = markdownToTiptap(source);
+
+    expect(warnings).toEqual([]);
+    const refs = JSON.stringify(document).match(/"type":"footnoteRef"/g);
+    const defs = JSON.stringify(document).match(/"type":"footnoteDef"/g);
+    expect(refs).toHaveLength(2);
+    expect(defs).toHaveLength(2);
+
+    const exported = tiptapToMarkdown(document);
+    expect(exported.warnings).toEqual([]);
+    expect(exported.markdown).toContain("Body text[^1] with more[^note]");
+    expect(exported.markdown).toContain("[^1]: First footnote with $D_i - J_i$");
+    expect(exported.markdown).toContain("[^note]: Second footnote");
+  });
 });

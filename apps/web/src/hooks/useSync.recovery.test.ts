@@ -168,4 +168,26 @@ describe("sync failure recovery", () => {
       calls[2][4],
     );
   });
+
+  it("reports pending when the incoming baseline cursor has never been established", async () => {
+    state.client.getSyncCursor.mockImplementation((peer: string) =>
+      Promise.resolve({
+        advancedAt: peer.startsWith("in:") ? null : 1,
+        lastAdvanceId: 0,
+      }),
+    );
+    const hook = useSync({
+      client: state.client,
+      locale: "zh-CN",
+      refreshTree: vi.fn(),
+      openSettings: vi.fn(),
+      deviceAccess: "ready",
+      session: {} as any,
+      setProtectedSession: vi.fn(),
+      showToast: vi.fn(),
+      isDesktopApp: true,
+      editing: false,
+    });
+    expect(await hook.checkSyncState()).toBe("pending");
+  });
 });

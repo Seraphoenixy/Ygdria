@@ -32,6 +32,8 @@ export interface AddAttachmentInput {
   allowedMimeTypes?: readonly string[];
   /** False when materializing an attachment that was pulled from a sync peer. */
   recordSyncChange?: boolean;
+  /** Allow attaching to a soft-deleted note during sync materialization. */
+  allowTrashed?: boolean;
 }
 
 export class AttachmentService {
@@ -56,10 +58,13 @@ export class AttachmentService {
 
   /** Protected documents are opaque to the server, so they cannot participate
    * in content-derived attachment lifetime management. */
-  assertUploadAllowed(noteId: string) {
-    const note = this.store.sqlite
-      .prepare("SELECT is_protected isProtected FROM notes WHERE id=? AND deleted_at IS NULL")
-      .get(noteId) as { isProtected: number } | undefined;
+  assertUploadAllowed(noteId: string, options?: { allowTrashed?: boolean }) {
+    const query = options?.allowTrashed
+      ? "SELECT is_protected isProtected FROM notes WHERE id=?"
+      : "SELECT is_protected isProtected FROM notes WHERE id=? AND deleted_at IS NULL";
+    const note = this.store.sqlite.prepare(query).get(noteId) as
+      | { isProtected: number }
+      | undefined;
     if (!note) throw new NotFoundError("Note not found");
     if (note.isProtected) throw new Error("Protected notes cannot contain attachments");
   }
@@ -85,7 +90,7 @@ export class AttachmentService {
       throw new Error(`Attachment MIME type ${file.mimeType} is not allowed`);
     }
 
-    this.assertUploadAllowed(input.noteId);
+    this.assertUploadAllowed(input.noteId, { allowTrashed: input.allowTrashed });
 
     if (input.attachmentId) {
       const idCollision = this.store.sqlite

@@ -71,12 +71,82 @@ const parser = new Marked({
           ? escapeHtml(token.raw)
           : `<span data-note-id="${escapeHtml(token.noteId)}" data-note-title="${escapeHtml(token.title)}"></span>`,
     },
+    {
+      name: "ygdriaFootnoteDef",
+      level: "block",
+      start: (src) => src.search(/^ {0,3}\[\^[^\]]+\]:/m),
+      tokenizer(src) {
+        const match = /^ {0,3}\[\^([^\]]+)\]:[ \t]*(.+(?:\n(?: {2,}|\t).+)*)[ \t]*(?:\n|$)/.exec(
+          src,
+        );
+        if (match) {
+          const body = match[2].replace(/\n(?: {2,}|\t)/g, " ").trim();
+          return {
+            type: "ygdriaFootnoteDef",
+            raw: match[0],
+            id: match[1].trim(),
+            text: body,
+            tokens: this.lexer.inlineTokens(body),
+          };
+        }
+      },
+      renderer: (token) =>
+        `<div data-ygdria-footnote-def data-footnote-id="${escapeHtml(token.id)}">${escapeHtml(token.text)}</div>`,
+    },
+    {
+      name: "ygdriaFootnoteRef",
+      level: "inline",
+      start: (src) => src.indexOf("[^"),
+      tokenizer(src) {
+        const match = /^\[\^([^\]]+)\](?!:)/.exec(src);
+        if (match) {
+          return {
+            type: "ygdriaFootnoteRef",
+            raw: match[0],
+            id: match[1].trim(),
+          };
+        }
+      },
+      renderer: (token) =>
+        `<sup data-ygdria-footnote-ref data-footnote-id="${escapeHtml(token.id)}">[${escapeHtml(token.id)}]</sup>`,
+    },
   ],
 });
 
 /** Append imported nodes without changing the existing document or attributes. */
 export function appendTiptapDocument(existing: NoteContent, imported: NoteContent): NoteContent {
   return { ...existing, content: [...(existing.content ?? []), ...(imported.content ?? [])] };
+}
+
+function sanitizeTiptapNodes(nodes: RichNode[]): RichNode[] {
+  const out: RichNode[] = [];
+  for (const node of nodes) {
+    if (node.type === "text") {
+      if (node.text && node.text.length > 0) out.push(node);
+      continue;
+    }
+    const next: RichNode = { ...node };
+    if (Array.isArray(next.content)) {
+      next.content = sanitizeTiptapNodes(next.content);
+    }
+    if (next.type === "blockquote") {
+      if (!next.content || next.content.length === 0) {
+        next.content = [{ type: "paragraph" }];
+      }
+    } else if (next.type === "listItem" || next.type === "taskItem") {
+      const children = next.content ?? [];
+      if (children.length === 0) {
+        next.content = [{ type: "paragraph" }];
+      } else if (children[0].type !== "paragraph") {
+        next.content = [{ type: "paragraph" }, ...children];
+      }
+    } else if (next.type === "heading") {
+      const level = Number(next.attrs?.level ?? 1);
+      next.attrs = { ...next.attrs, level: Math.min(6, Math.max(1, level)) };
+    }
+    out.push(next);
+  }
+  return out;
 }
 
 export function markdownToTiptap(markdown: string): ConversionResult {
@@ -91,7 +161,8 @@ export function markdownToTiptap(markdown: string): ConversionResult {
     }
     source = source.slice(fm[0].length);
   }
-  const content = parser.lexer(source).flatMap((token) => markdownTokenToNodes(token, warnings));
+  const rawContent = parser.lexer(source).flatMap((token) => markdownTokenToNodes(token, warnings));
+  const content = sanitizeTiptapNodes(rawContent);
   return {
     document: {
       type: "doc",
@@ -217,6 +288,14 @@ function markdownTokenToNodes(token: any, warnings: string[]): RichNode[] {
       return blockNodes(htmlToRichNodes(String(token.text), warnings));
     case "ygdriaMathBlock":
       return [{ type: "mathBlock", attrs: { formula: token.formula } }];
+    case "ygdriaFootnoteDef":
+      return [
+        {
+          type: "footnoteDef",
+          attrs: { id: token.id },
+          content: inlineNodes(token.tokens, warnings),
+        },
+      ];
     default: {
       const raw = String(token.raw ?? token.text ?? "");
       if (!raw.trim()) return [];
@@ -376,6 +455,10 @@ export function tiptapToMarkdown(document: NoteContent): { markdown: string; war
         return `$${node.attrs?.formula ?? ""}$`;
       case "mathBlock":
         return `$$\n${node.attrs?.formula ?? ""}\n$$\n\n`;
+      case "footnoteRef":
+        return `[^${node.attrs?.id ?? "1"}]`;
+      case "footnoteDef":
+        return `[^${node.attrs?.id ?? "1"}]: ${kids()}\n\n`;
       case "table": {
         const rows = children;
         const complex =

@@ -29,9 +29,12 @@ type UseNotesOptions = {
   onNoteRestored: (noteId: string) => void;
 };
 
+type NoteSnapshot = Awaited<ReturnType<YgdriaClient["getNote"]>>;
+
 type ContentSaveRequest = {
   noteId: string;
   expectedVersion: number;
+  baseNote?: NoteSnapshot;
   type?: "text" | "code";
   isProtected?: boolean;
   content: any;
@@ -87,16 +90,10 @@ export function useNotes({
   // Editor updates only replace this draft while editing. It is written once
   // when the user intentionally exits editing mode.
   const pendingAutoSaveRef = useRef<ContentSaveRequest | undefined>(undefined);
-  // Track the latest known version for the selected note. After a successful
-  // save the React Query cache may still be stale; using the higher of the
-  // cached version and this ref avoids spurious conflict errors.
-  const autoSaveVersionRef = useRef<number>(0);
-  // Writes to one note must be ordered: a title blur and the final editor
-  // flush often happen in the same interaction on mobile. Keep the last
-  // server-issued version alongside the per-note promise chain so each write
-  // starts with the version produced by its predecessor.
+  // Serialize writes to each note. Only writes based on the same fetched
+  // snapshot can reuse a version returned by an earlier local write.
   const noteWriteQueueRef = useRef(new Map<string, Promise<void>>());
-  const noteVersionRef = useRef(new Map<string, number>());
+  const writtenVersionsRef = useRef(new WeakMap<NoteSnapshot, number>());
   // Mutation callbacks can settle after the user toggles editing. Keep the
   // current mode in a ref so conflict handling uses the mode at completion.
   const editingRef = useRef(editing);
@@ -124,22 +121,6 @@ export function useNotes({
     queryFn: () => (selectedTrashed ? client.getTrashedNote(selected!) : client.getNote(selected!)),
     enabled: dataAccessReady && !!selected && !settingsOpen,
   });
-
-  // Keep the version ref in sync with the latest fetched note data.
-  useEffect(() => {
-    if (note.data && note.data.id === selected) {
-      autoSaveVersionRef.current = Math.max(autoSaveVersionRef.current, note.data.version);
-      noteVersionRef.current.set(
-        note.data.id,
-        Math.max(noteVersionRef.current.get(note.data.id) ?? 0, note.data.version),
-      );
-    }
-  }, [note.data, selected]);
-
-  // Reset the version ref when switching notes.
-  useEffect(() => {
-    autoSaveVersionRef.current = 0;
-  }, [selected]);
 
   const history = useQuery({
     queryKey: ["history"],
@@ -191,28 +172,21 @@ export function useNotes({
     },
   });
 
-  const enqueueNoteWrite = <T>(
+  const enqueueNoteWrite = (
     noteId: string,
-    fallbackVersion: number,
-    write: (expectedVersion: number) => Promise<T>,
-  ): Promise<T> => {
+    expectedVersion: number,
+    baseNote: NoteSnapshot | undefined,
+    write: (expectedVersion: number) => Promise<NoteSnapshot>,
+  ) => {
     const previous = noteWriteQueueRef.current.get(noteId) ?? Promise.resolve();
     const operation = previous
       // A rejected write must not permanently block later user-initiated
       // writes. Its error remains attached to the mutation that created it.
       .catch(() => undefined)
       .then(async () => {
-        const expectedVersion = Math.max(fallbackVersion, noteVersionRef.current.get(noteId) ?? 0);
-        const updated = await write(expectedVersion);
-        const version = (updated as { version?: unknown } | null)?.version;
-        if (typeof version === "number") {
-          noteVersionRef.current.set(
-            noteId,
-            Math.max(noteVersionRef.current.get(noteId) ?? 0, version),
-          );
-          if (noteId === selected)
-            autoSaveVersionRef.current = Math.max(autoSaveVersionRef.current, version);
-        }
+        const writtenVersion = baseNote && writtenVersionsRef.current.get(baseNote);
+        const updated = await write(writtenVersion ?? expectedVersion);
+        if (baseNote) writtenVersionsRef.current.set(baseNote, updated.version);
         return updated;
       });
     const tail = operation.then(
@@ -230,6 +204,7 @@ export function useNotes({
     mutationFn: ({
       noteId,
       expectedVersion,
+      baseNote,
       type,
       isProtected,
       content: contentOrCiphertext,
@@ -239,44 +214,42 @@ export function useNotes({
         settings.revisionIntervalMinutes,
         settings.revisionIntervalUnit,
       );
-      if (isProtected && typeof contentOrCiphertext === "string") {
-        return enqueueNoteWrite(noteId, expectedVersion, (version) =>
-          client.updateNote(noteId, {
+      return enqueueNoteWrite(noteId, expectedVersion, baseNote, (version) => {
+        if (isProtected && typeof contentOrCiphertext === "string") {
+          return client.updateNote(noteId, {
             contentCiphertext: contentOrCiphertext,
             expectedVersion: version,
-          }),
-        );
-      }
-      if (type === "code" && typeof contentOrCiphertext === "string") {
-        return enqueueNoteWrite(noteId, expectedVersion, (version) =>
-          client.updateNote(noteId, {
+          });
+        }
+        if (type === "code" && typeof contentOrCiphertext === "string") {
+          return client.updateNote(noteId, {
             code: contentOrCiphertext,
             revisionIntervalMs,
             expectedVersion: version,
-          }),
-        );
-      }
-      if (type === "code" && contentOrCiphertext && typeof contentOrCiphertext.code === "string") {
-        return enqueueNoteWrite(noteId, expectedVersion, (version) =>
-          client.updateNote(noteId, {
+          });
+        }
+        if (type === "code" && contentOrCiphertext && typeof contentOrCiphertext.code === "string") {
+          return client.updateNote(noteId, {
             code: contentOrCiphertext.code,
             codeLanguage: contentOrCiphertext.codeLanguage,
             tags: contentOrCiphertext.tags,
             revisionIntervalMs,
             expectedVersion: version,
-          }),
-        );
-      }
-      if (contentOrCiphertext && typeof contentOrCiphertext === "object" && "tags" in contentOrCiphertext && !("content" in contentOrCiphertext) && !("code" in contentOrCiphertext)) {
-        return enqueueNoteWrite(noteId, expectedVersion, (version) =>
-          client.updateNote(noteId, {
+          });
+        }
+        if (
+          contentOrCiphertext &&
+          typeof contentOrCiphertext === "object" &&
+          "tags" in contentOrCiphertext &&
+          !("content" in contentOrCiphertext) &&
+          !("code" in contentOrCiphertext)
+        ) {
+          return client.updateNote(noteId, {
             tags: contentOrCiphertext.tags,
             expectedVersion: version,
-          }),
-        );
-      }
-      return enqueueNoteWrite(noteId, expectedVersion, (version) =>
-        client.updateNote(noteId, {
+          });
+        }
+        return client.updateNote(noteId, {
           // NoteContent wraps rich-text editor updates as `{ content, tags }`
           // so tags can be saved atomically with the document. The API's
           // `content` field expects the TipTap document itself, not that
@@ -286,8 +259,8 @@ export function useNotes({
           tags: contentOrCiphertext?.tags,
           revisionIntervalMs,
           expectedVersion: version,
-        }),
-      );
+        });
+      });
     },
     onSuccess: async (updated, request) => {
       const noteQuery = { queryKey: ["note", request.noteId] };
@@ -301,11 +274,6 @@ export function useNotes({
       );
       qc.invalidateQueries(noteQuery);
       qc.invalidateQueries({ queryKey: ["history"] });
-      // Bump the tracked version so the next autosave won't use a stale
-      // expectedVersion from the React Query cache.
-      if (updated?.version != null) {
-        autoSaveVersionRef.current = Math.max(autoSaveVersionRef.current, updated.version);
-      }
     },
     onError: (error, request) => {
       // The note was modified elsewhere (another device via sync, or a second
@@ -332,10 +300,8 @@ export function useNotes({
       }
       void (async () => {
         try {
-          // Version-only divergence (sync applied another device's save of the
-          // same text, a second tab bumped the version, ...): the conflict
-          // dialog would show "no diff" and only alarm the user. Absorb it
-          // silently and refresh the tracked version instead.
+          // When the saved fields already match the server response, refresh
+          // the note query without opening the conflict dialog.
           const serverNote = await client.getNote(request.noteId);
           const raw = request.content as
             | { content?: unknown; code?: string; tags?: string[]; codeLanguage?: string }
@@ -359,12 +325,6 @@ export function useNotes({
             codeLanguageUnchanged &&
             isSameDiffContent(localForCompare, serverNote.content)
           ) {
-            noteVersionRef.current.set(
-              request.noteId,
-              Math.max(noteVersionRef.current.get(request.noteId) ?? 0, serverNote.version),
-            );
-            if (request.noteId === selectedRef.current)
-              autoSaveVersionRef.current = Math.max(autoSaveVersionRef.current, serverNote.version);
             qc.invalidateQueries({ queryKey: ["note", request.noteId] });
             return;
           }
@@ -408,42 +368,30 @@ export function useNotes({
   };
 
   const saveTitle = useMutation({
-    mutationFn: (nextTitle: string) => {
-      const noteId = selected!;
-      const expectedVersion = Math.max(
-        note.data?.version ?? 0,
-        autoSaveVersionRef.current,
-        noteVersionRef.current.get(noteId) ?? 0,
-      );
-      return enqueueNoteWrite(noteId, expectedVersion, (version) =>
-        client.updateNote(noteId, {
+    mutationFn: ({ baseNote, nextTitle }: { baseNote: NoteSnapshot; nextTitle: string }) =>
+      enqueueNoteWrite(baseNote.id, baseNote.version, baseNote, (version) =>
+        client.updateNote(baseNote.id, {
           title: nextTitle.trim() || "Untitled note",
           expectedVersion: version,
         }),
-      );
-    },
-    onSuccess: (updated) => {
-      qc.invalidateQueries({ queryKey: ["note", selected] });
+      ),
+    onSuccess: (_updated, { baseNote }) => {
+      qc.invalidateQueries({ queryKey: ["note", baseNote.id] });
       qc.invalidateQueries({ queryKey: ["tree"] });
       qc.invalidateQueries({ queryKey: ["history"] });
-      if (updated?.version != null) {
-        autoSaveVersionRef.current = Math.max(autoSaveVersionRef.current, updated.version);
-      }
     },
-    onError: (error, nextTitle) => {
-      // Title save failures (409 conflict, network error) must not be silent.
-      // Surface them so the user knows the title was not persisted.
+    onError: (error, { baseNote, nextTitle }) => {
       if (!isConflictError(error)) return;
-      const noteId = selectedRef.current!;
+      const noteId = baseNote.id;
       const surface = () => {
         setConflict({
           noteId,
-          type: note.data?.type === "code" ? "code" : "text",
-          isProtected: note.data?.isProtected,
-          localContent: note.data?.content,
+          type: baseNote.type === "code" ? "code" : "text",
+          isProtected: baseNote.isProtected,
+          localContent: baseNote.content,
         });
       };
-      if (note.data?.isProtected) {
+      if (baseNote.isProtected) {
         surface();
         return;
       }
@@ -457,22 +405,14 @@ export function useNotes({
           if (
             serverNote &&
             typeof serverNote.version === "number" &&
-            isSameDiffContent(note.data?.content, serverNote.content)
+            isSameDiffContent(baseNote.content, serverNote.content)
           ) {
-            noteVersionRef.current.set(
-              noteId,
-              Math.max(noteVersionRef.current.get(noteId) ?? 0, serverNote.version),
+            await enqueueNoteWrite(noteId, serverNote.version, undefined, (version) =>
+              client.updateNote(noteId, {
+                title: nextTitle.trim() || "Untitled note",
+                expectedVersion: version,
+              }),
             );
-            autoSaveVersionRef.current = Math.max(autoSaveVersionRef.current, serverNote.version);
-            const updated = await client.updateNote(noteId, {
-              title: nextTitle.trim() || "Untitled note",
-              expectedVersion: serverNote.version,
-            });
-            const version = (updated as { version?: unknown } | null)?.version;
-            if (typeof version === "number") {
-              noteVersionRef.current.set(noteId, Math.max(noteVersionRef.current.get(noteId) ?? 0, version));
-              autoSaveVersionRef.current = Math.max(autoSaveVersionRef.current, version);
-            }
             qc.invalidateQueries({ queryKey: ["note", noteId] });
             qc.invalidateQueries({ queryKey: ["tree"] });
             qc.invalidateQueries({ queryKey: ["history"] });
@@ -542,18 +482,11 @@ export function useNotes({
     qc.invalidateQueries({ queryKey: ["archived"] });
   };
 
-  // Protection conversion is performed outside the regular save mutation but
-  // also increments the server version. Publish its response so the next
-  // editor save never uses the pre-conversion version.
+  // Protection conversion writes outside the save queue. Publish that
+  // response as the snapshot for subsequent editor updates.
   const publishExternalNoteUpdate = async (updated: any) => {
     if (!updated?.id || typeof updated.version !== "number") return;
     const noteId = updated.id as string;
-    noteVersionRef.current.set(
-      noteId,
-      Math.max(noteVersionRef.current.get(noteId) ?? 0, updated.version),
-    );
-    if (noteId === selectedRef.current)
-      autoSaveVersionRef.current = Math.max(autoSaveVersionRef.current, updated.version);
     const noteQuery = { queryKey: ["note", noteId] };
     await qc.cancelQueries(noteQuery);
     qc.setQueriesData(noteQuery, (current: any) =>
@@ -576,11 +509,8 @@ export function useNotes({
 
     pendingAutoSaveRef.current = {
       noteId: selected,
-      expectedVersion: Math.max(
-        note.data.version,
-        autoSaveVersionRef.current,
-        noteVersionRef.current.get(selected) ?? 0,
-      ),
+      expectedVersion: note.data.version,
+      baseNote: note.data,
       type: note.data.type,
       isProtected: note.data.isProtected,
       content,
@@ -643,7 +573,13 @@ export function useNotes({
     archiveNote,
     createNote,
     save,
-    saveTitle,
+    saveTitle: {
+      mutate: (nextTitle: string) => {
+        if (note.data && note.data.id === selected) {
+          saveTitle.mutate({ baseNote: note.data, nextTitle });
+        }
+      },
+    },
     convertNote,
     restoreNote,
     purgeTrash,
