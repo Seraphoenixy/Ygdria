@@ -77,15 +77,21 @@ export async function mapWithConcurrency<T, R>(
   const results = new Array<R>(items.length);
   let nextIndex = 0;
   const workerCount = Math.min(Math.max(1, limit), items.length);
+  let failure: { error: unknown } | undefined;
   await Promise.all(
     Array.from({ length: workerCount }, async () => {
-      while (nextIndex < items.length) {
+      while (!failure && nextIndex < items.length) {
         const index = nextIndex;
         nextIndex += 1;
-        results[index] = await mapper(items[index], index);
+        try {
+          results[index] = await mapper(items[index], index);
+        } catch (error) {
+          failure ??= { error };
+        }
       }
     }),
   );
+  if (failure) throw failure.error;
   return results;
 }
 
@@ -447,18 +453,37 @@ export function useSync({
           const ids = chunk.map((p) => p.id);
           const hashes = chunk.map((p) => p.hash);
           const batch = await source.syncNoteContentBatch(ids, hashes, snapshotSession);
-          for (const entry of chunk) {
-            const content = batch.contents[entry.id];
-            if (content) {
-              result[entry.index] = { ...result[entry.index], data: { ...result[entry.index].data!, ...content } } as T;
-            } else if (batch.truncated) {
-              // Fall back to individual fetch for truncated entries
-              const fallback = await source.syncNoteContent(entry.id, entry.hash, snapshotSession);
-              result[entry.index] = { ...result[entry.index], data: { ...result[entry.index].data!, ...fallback } } as T;
-            }
-          }
+          await mapWithConcurrency(chunk, 3, async (entry) => {
+            const content = batch.contents[entry.id] ??
+              await source.syncNoteContent(entry.id, entry.hash, snapshotSession);
+            if (content.contentHash !== entry.hash)
+              throw new Error("Sync note content hash differs from metadata");
+            result[entry.index] = { ...result[entry.index], data: { ...result[entry.index].data!, ...content } } as T;
+          });
         }
         return result;
+      };
+      const readIncrementalPage = async (
+        source: AttachmentTransferClient,
+        read: () => ReturnType<YgdriaClient["syncChanges"]>,
+        direction: "out" | "in",
+      ) => {
+        for (let attempt = 0; ; attempt++) {
+          const page = await read();
+          if (page.changes.length) {
+            const label = t(locale, direction === "out" ? "syncUploadMeta" : "syncDownloadMeta");
+            setSyncProgress(`${label} · ${page.changes.length} · ${formatSyncBytes(page.stats?.serializedBytes ?? 0)}`);
+            setSyncItemCount((current) => ({ ...current, [direction]: page.changes.length }));
+          }
+          try {
+            return { ...page, hydrated: await hydrateNoteContents(page.changes, source) };
+          } catch (error) {
+            // A concurrent save or deletion can invalidate a hash between
+            // reading metadata and fetching the body. Refresh the same page.
+            if ((error as { statusCode?: number } | null)?.statusCode !== 404 || attempt >= 2)
+              throw error;
+          }
+        }
       };
       const ATTACHMENT_TRANSFER_CONCURRENCY = 6;
       const copyAttachments = async (
@@ -472,8 +497,8 @@ export function useSync({
         destinationOrigin?: "remote",
         rejectedNoteIds?: ReadonlySet<string>,
       ) => {
-        // Collect unique attachment references, deduplicating by contentHash
-        const refsByHash = new Map<string, { id: string; contentHash: string; filename: string; noteId: string }>();
+        // References use stable IDs even when several IDs share the same bytes.
+        const refsById = new Map<string, { id: string; contentHash: string; filename: string; noteId: string }>();
         for (const change of changes) {
           if (change.entityType !== "note" || change.changeKind === "deleted" || !change.data) continue;
           const noteId = typeof change.data.id === "string" ? change.data.id : undefined;
@@ -483,13 +508,12 @@ export function useSync({
             : [];
           for (const ref of refs) {
             if (!ref.id || !ref.contentHash || !ref.filename) continue;
-            // First occurrence wins (preserves reference order)
-            if (!refsByHash.has(ref.contentHash)) {
-              refsByHash.set(ref.contentHash, { id: ref.id, contentHash: ref.contentHash, filename: ref.filename, noteId });
+            if (!refsById.has(ref.id)) {
+              refsById.set(ref.id, { id: ref.id, contentHash: ref.contentHash, filename: ref.filename, noteId });
             }
           }
         }
-        const entries = [...refsByHash.values()];
+        const entries = [...refsById.values()];
         const total = entries.length;
         if (total === 0) return;
 
@@ -499,49 +523,42 @@ export function useSync({
           setSyncProgress(`${t(locale, "syncAttachments")} ${completed}/${total}`);
         }
 
-        // Bounded concurrent pipeline: check existence → download missing → upload
-        let nextIndex = 0;
-        const workers = Math.min(ATTACHMENT_TRANSFER_CONCURRENCY, total);
-        await Promise.all(
-          Array.from({ length: workers }, async () => {
-            while (nextIndex < total) {
-              const index = nextIndex;
-              nextIndex += 1;
-              const ref = entries[index];
-
-              const existing = await destination.hasAttachmentByHash(ref.contentHash);
-              if (existing.exists && existing.id === ref.id) {
-                updateProgress();
-                continue;
-              }
-
-              const file = await source.downloadAttachmentByHash(ref.contentHash);
-              try {
-                await destination.uploadAttachmentByHash(
-                  ref.contentHash,
-                  ref.noteId,
-                  ref.filename,
-                  file.blob,
-                  destinationOrigin,
-                  ref.id,
-                );
-              } catch (error) {
-                // If the destination skipped materializing the note (for example,
-                // it was already permanently deleted there), skip its attachment.
-                if (
-                  (error as { statusCode?: number } | null)?.statusCode === 404 &&
-                  error instanceof Error &&
-                  /note not found/i.test(error.message)
-                ) {
-                  updateProgress();
+        // Serialize IDs for the same bytes so the first transfer can supply
+        // later references without downloading the file again.
+        const byHash = new Map<string, typeof entries>();
+        for (const ref of entries) {
+          const group = byHash.get(ref.contentHash);
+          if (group) group.push(ref);
+          else byHash.set(ref.contentHash, [ref]);
+        }
+        await mapWithConcurrency([...byHash.values()], ATTACHMENT_TRANSFER_CONCURRENCY, async (group) => {
+          for (const ref of group) {
+            try {
+              const existing = await destination.hasAttachmentByHash(ref.contentHash, ref.id);
+              if (existing.id === ref.id) continue;
+              const upload = (data: Blob | null) => destination.uploadAttachmentByHash(
+                ref.contentHash, ref.noteId, ref.filename, data, destinationOrigin, ref.id,
+              );
+              if (existing.canReuse) {
+                try {
+                  await upload(null);
                   continue;
+                } catch (error) {
+                  // The reusable file can disappear between the check and copy.
+                  if ((error as { statusCode?: number } | null)?.statusCode !== 404 ||
+                      !(error instanceof Error) || !/attachment.*not found/i.test(error.message)) throw error;
                 }
-                throw error;
               }
+              await upload((await source.downloadAttachmentByHash(ref.contentHash)).blob);
+            } catch (error) {
+              // A permanently deleted note may have rejected the change.
+              if ((error as { statusCode?: number } | null)?.statusCode !== 404 ||
+                  !(error instanceof Error) || !/note not found/i.test(error.message)) throw error;
+            } finally {
               updateProgress();
             }
-          }),
-        );
+          }
+        });
       };
       const peer = remoteClient.peerId();
       // Edits rejected by last-write-wins during this sync, in either push
@@ -688,15 +705,12 @@ export function useSync({
         // Repair an interrupted remote acknowledgement, even on an empty pull.
         await remoteClient.advanceSyncCursor(selfPeer, incomingCursor.lastAdvanceId);
         const outgoingCursor = await client.getSyncCursor(`out:${peer}`);
-        let outgoing = await client.syncChanges(outgoingCursor.lastAdvanceId, 500, undefined, true);
+        const readOutgoing = (cursor: number) => readIncrementalPage(client,
+          () => client.syncChanges(cursor, 500, undefined, true), "out");
+        let outgoing = await readOutgoing(outgoingCursor.lastAdvanceId);
         while (outgoing.changes.length) {
-          setSyncProgress(
-            `${t(locale, "syncUploadMeta")} · ${outgoing.changes.length} · ${formatSyncBytes(outgoing.stats?.serializedBytes ?? 0)}`,
-          );
-          setSyncItemCount((current) => ({ out: outgoing.changes.length, in: current.in }));
-          const hydrated = await hydrateNoteContents(outgoing.changes, client);
           const pushResult = await remoteClient.pushSyncChanges(
-            hydrated,
+            outgoing.hydrated,
             undefined,
             selfPeer,
             (rejected) => persistConflict(rejected, "upload"),
@@ -707,26 +721,17 @@ export function useSync({
           await copyAttachments(outgoing.changes, client, remoteClient, undefined, rejectedNotes);
           await client.advanceSyncCursor(`out:${peer}`, outgoing.cursor);
           if (!outgoing.hasMore) break;
-          outgoing = await client.syncChanges(outgoing.cursor, 500, undefined, true);
+          outgoing = await readOutgoing(outgoing.cursor);
         }
-        let incoming = await remoteClient.syncChanges(
-          incomingCursor.lastAdvanceId,
-          500,
-          undefined,
-          true,
-          selfPeer,
-        );
+        const readIncoming = (cursor: number) => readIncrementalPage(remoteClient,
+          () => remoteClient.syncChanges(cursor, 500, undefined, true, selfPeer), "in");
+        let incoming = await readIncoming(incomingCursor.lastAdvanceId);
         while (incoming.changes.length) {
-          setSyncProgress(
-            `${t(locale, "syncDownloadMeta")} · ${incoming.changes.length} · ${formatSyncBytes(incoming.stats?.serializedBytes ?? 0)}`,
-          );
-          setSyncItemCount((current) => ({ out: current.out, in: incoming.changes.length }));
-          const hydrated = await hydrateNoteContents(incoming.changes, remoteClient);
           // The local database also applies last-write-wins: a newer local note
           // rejects the incoming remote change. Surface that divergence too —
           // the next upload would otherwise overwrite the remote edit silently.
           const pushResult = await client.pushSyncChanges(
-            hydrated,
+            incoming.hydrated,
             "remote",
             undefined,
             (rejected) => persistConflict(rejected, "download"),
@@ -742,7 +747,7 @@ export function useSync({
           // the tombstones behind it could never be pruned.
           await remoteClient.advanceSyncCursor(selfPeer, incoming.cursor);
           if (!incoming.hasMore) break;
-          incoming = await remoteClient.syncChanges(incoming.cursor, 500, undefined, true, selfPeer);
+          incoming = await readIncoming(incoming.cursor);
         }
       };
       try {

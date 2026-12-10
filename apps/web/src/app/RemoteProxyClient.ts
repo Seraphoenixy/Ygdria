@@ -259,8 +259,11 @@ export class RemoteProxyClient {
       advancedAt: number | null;
     }>;
   }
-  hasAttachmentByHash(hash: string) {
-    return this.request(`/api/v1/attachments/by-hash/${encodeURIComponent(hash)}/exists`) as Promise<{ exists: boolean; id: string | null }>;
+  hasAttachmentByHash(hash: string, attachmentId?: string) {
+    const id = attachmentId ? `?attachmentId=${encodeURIComponent(attachmentId)}` : "";
+    return this.request(`/api/v1/attachments/by-hash/${encodeURIComponent(hash)}/exists${id}`) as Promise<{
+      exists: boolean; id: string | null; canReuse?: boolean;
+    }>;
   }
   async downloadAttachmentByHash(hash: string) {
     const response = await this.requestRaw(`/api/v1/attachments/by-hash/${encodeURIComponent(hash)}`);
@@ -275,13 +278,13 @@ export class RemoteProxyClient {
     hash: string,
     noteId: string,
     filename: string,
-    data: Blob | ArrayBuffer,
+    data: Blob | ArrayBuffer | null,
     syncOrigin?: "remote",
     attachmentId?: string,
   ) {
-    const body = data instanceof Blob ? await data.arrayBuffer() : data;
+    const body = data instanceof Blob ? await data.arrayBuffer() : data ?? undefined;
     return (await this.requestRaw(
-      `/api/v1/attachments/by-hash/${encodeURIComponent(hash)}?noteId=${encodeURIComponent(noteId)}&filename=${encodeURIComponent(filename)}${attachmentId ? `&attachmentId=${encodeURIComponent(attachmentId)}` : ""}`,
+      `/api/v1/attachments/by-hash/${encodeURIComponent(hash)}?noteId=${encodeURIComponent(noteId)}&filename=${encodeURIComponent(filename)}${attachmentId ? `&attachmentId=${encodeURIComponent(attachmentId)}` : ""}${data === null ? "&reuse=1" : ""}`,
       {
         method: "POST",
         body,

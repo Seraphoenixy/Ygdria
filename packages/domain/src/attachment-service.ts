@@ -29,6 +29,7 @@ export interface AddAttachmentInput {
   filename: string;
   tempFilePath: string;
   maxSizeBytes?: number;
+  expectedContentHash?: string;
   allowedMimeTypes?: readonly string[];
   /** False when materializing an attachment that was pulled from a sync peer. */
   recordSyncChange?: boolean;
@@ -37,6 +38,7 @@ export interface AddAttachmentInput {
 }
 
 export class AttachmentService {
+  private syncedWrites = new Map<string, Promise<unknown>>();
   private pendingStorageKeys = new Set<string>();
   private cleanupInFlight = new Map<string, Promise<void>>();
   private cleanupRun: Promise<{ deletedKeys: string[] }> | undefined;
@@ -77,11 +79,27 @@ export class AttachmentService {
    * 4. 若数据库事务失败，删除正式文件。
    */
   async addAttachment(input: AddAttachmentInput) {
+    const attachmentId = input.attachmentId;
+    if (!attachmentId) return this.storeAttachment(input);
+    const previous = this.syncedWrites.get(attachmentId);
+    const write = Promise.resolve(previous).catch(() => {}).then(() => this.storeAttachment(input));
+    this.syncedWrites.set(attachmentId, write);
+    try {
+      return await write;
+    } finally {
+      if (this.syncedWrites.get(attachmentId) === write) this.syncedWrites.delete(attachmentId);
+    }
+  }
+
+  private async storeAttachment(input: AddAttachmentInput) {
     if (!input.filename || !input.tempFilePath) throw new Error("Invalid attachment input");
 
     const file = await this.adapter.inspectTemporaryFile(input.tempFilePath);
     if (!Number.isSafeInteger(file.size) || file.size < 0 || !file.contentHash || !file.mimeType) {
       throw new Error("Invalid attachment file metadata");
+    }
+    if (input.expectedContentHash !== undefined && file.contentHash !== input.expectedContentHash) {
+      throw new Error("Attachment content hash mismatch");
     }
     if (input.maxSizeBytes !== undefined && file.size > input.maxSizeBytes) {
       throw new Error(`Attachment size ${file.size} exceeds maximum ${input.maxSizeBytes}`);
@@ -104,9 +122,10 @@ export class AttachmentService {
     // The hash is calculated from the upload before the temporary file moves.
     const existing = this.store.sqlite
       .prepare(
-        "SELECT id,filename,mime_type mimeType,size,storage_key storageKey,content_hash contentHash,created_at createdAt FROM attachments WHERE content_hash=? AND size=? LIMIT 1",
+        `SELECT id,filename,mime_type mimeType,size,storage_key storageKey,content_hash contentHash,created_at createdAt
+         FROM attachments WHERE content_hash=? AND size=? AND (? IS NULL OR id=?) LIMIT 1`,
       )
-      .get(file.contentHash, file.size) as
+      .get(file.contentHash, file.size, input.attachmentId ?? null, input.attachmentId ?? null) as
       | {
           id: string;
           filename: string;
@@ -117,7 +136,7 @@ export class AttachmentService {
           createdAt: number;
         }
       | undefined;
-    if (existing && (!input.attachmentId || input.attachmentId === existing.id)) {
+    if (existing) {
       await this.adapter.deleteTemporaryFile(input.tempFilePath);
       return { ...existing, createdAt: new Date(existing.createdAt).toISOString() };
     }

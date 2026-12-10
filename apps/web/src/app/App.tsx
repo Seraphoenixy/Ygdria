@@ -87,6 +87,37 @@ function defaultTreePanelWidth(viewportWidth: number) {
   );
 }
 
+function trackPanelResize(pointerId: number, setWidthAt: (x: number) => void) {
+  let frame: number | undefined;
+  let x = 0;
+  const update = () => {
+    frame = undefined;
+    setWidthAt(x);
+  };
+  const move = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) return;
+    x = event.clientX;
+    frame ??= requestAnimationFrame(update);
+  };
+  const finish = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) return;
+    cancel();
+    if (event.type === "pointerup") setWidthAt(event.clientX);
+  };
+  const cancel = () => {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    window.removeEventListener("blur", cancel);
+    document.removeEventListener("pointermove", move);
+    document.removeEventListener("pointerup", finish);
+    document.removeEventListener("pointercancel", finish);
+  };
+  window.addEventListener("blur", cancel);
+  document.addEventListener("pointermove", move);
+  document.addEventListener("pointerup", finish);
+  document.addEventListener("pointercancel", finish);
+  return cancel;
+}
+
 /** Persist the freshly issued device token to every location a later launch
  *  might read from. `sessionStorage` is enough for the same-tab refresh path
  *  used by browsers; the OS-secure-store copy is what survives a cold start of
@@ -155,6 +186,8 @@ export function App({
     () => typeof window !== "undefined" && (isNativePhone() || window.innerWidth <= 680),
   );
   const [treePanelWidth, setTreePanelWidth] = useState(() => defaultTreePanelWidth(window.innerWidth));
+  const cancelPanelResizeRef = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => cancelPanelResizeRef.current?.(), []);
   const treePanelManuallyResizedRef = useRef(false);
   // On the phone / compact layout the inspector is an off-canvas drawer, so it
   // starts collapsed too — otherwise, the moment `note.data` resolves,
@@ -219,12 +252,20 @@ export function App({
   // takes precedence for the rest of the session. Phone layouts use their own
   // drawer width and are intentionally unaffected by this desktop default.
   useEffect(() => {
+    let frame: number | undefined;
     const applyDefaultWidth = () => {
+      frame = undefined;
       if (treePanelManuallyResizedRef.current || isPhoneLayout()) return;
       setTreePanelWidth(defaultTreePanelWidth(window.innerWidth));
     };
-    window.addEventListener("resize", applyDefaultWidth);
-    return () => window.removeEventListener("resize", applyDefaultWidth);
+    const schedule = () => {
+      frame ??= requestAnimationFrame(applyDefaultWidth);
+    };
+    window.addEventListener("resize", schedule);
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      window.removeEventListener("resize", schedule);
+    };
   }, []);
 
   // Keep the inspector's collapsed state in sync with the layout mode. In the
@@ -966,20 +1007,15 @@ export function App({
     treePanelManuallyResizedRef.current = true;
     const startX = event.clientX;
     const startWidth = treePanelWidth;
-    const onPointerMove = (moveEvent: PointerEvent) => {
+    cancelPanelResizeRef.current?.();
+    cancelPanelResizeRef.current = trackPanelResize(event.pointerId, (x) => {
       setTreePanelWidth(
         Math.min(
           TREE_PANEL_MAX_WIDTH,
-          Math.max(TREE_PANEL_MIN_WIDTH, startWidth + moveEvent.clientX - startX),
+          Math.max(TREE_PANEL_MIN_WIDTH, startWidth + x - startX),
         ),
       );
-    };
-    const onPointerUp = () => {
-      document.removeEventListener("pointermove", onPointerMove);
-      document.removeEventListener("pointerup", onPointerUp);
-    };
-    document.addEventListener("pointermove", onPointerMove);
-    document.addEventListener("pointerup", onPointerUp);
+    });
   };
 
   useEffect(() => {
@@ -1059,15 +1095,10 @@ export function App({
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = inspectorPanelWidth;
-    const onPointerMove = (moveEvent: PointerEvent) => {
-      setInspectorPanelWidth(Math.min(420, Math.max(200, startWidth + startX - moveEvent.clientX)));
-    };
-    const onPointerUp = () => {
-      document.removeEventListener("pointermove", onPointerMove);
-      document.removeEventListener("pointerup", onPointerUp);
-    };
-    document.addEventListener("pointermove", onPointerMove);
-    document.addEventListener("pointerup", onPointerUp);
+    cancelPanelResizeRef.current?.();
+    cancelPanelResizeRef.current = trackPanelResize(event.pointerId, (x) => {
+      setInspectorPanelWidth(Math.min(420, Math.max(200, startWidth + startX - x)));
+    });
   };
 
   // `showInspector` drives both the inspector column and the drawer-scrim.

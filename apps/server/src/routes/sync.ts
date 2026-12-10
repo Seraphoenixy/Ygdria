@@ -2,7 +2,6 @@ import type { FastifyInstance } from "fastify";
 import { Buffer } from "node:buffer";
 import {
   getCoalescedChangesSince,
-  getChangesSince,
   hasChangesAfter,
   getMaxChangeId,
   canResumeChangeLog,
@@ -82,7 +81,10 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
     const pending = getCoalescedChangesSince(sqlite, cursorId, limit);
     const resolved = await resolveChangeEntities(sqlite, attachmentRoot, pending, query.metadataOnly !== "1");
     const maxChangeId = getMaxChangeId(sqlite);
-    const coalescedChanges = Math.max(0, getChangesSince(sqlite, cursorId, 5000).filter((change) => change.id <= (pending.at(-1)?.id ?? cursorId)).length - pending.length);
+    const { count } = sqlite
+      .prepare("SELECT COUNT(*) count FROM sync_change_log WHERE id>? AND id<=?")
+      .get(cursorId, pending.at(-1)?.id ?? cursorId) as { count: number };
+    const coalescedChanges = Math.max(0, count - pending.length);
     const serializedChanges = resolved.map((change) => Buffer.byteLength(JSON.stringify(change)));
     const serializedResponseBytes = (
       changesBytes: number,

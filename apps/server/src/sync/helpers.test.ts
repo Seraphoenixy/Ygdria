@@ -140,6 +140,30 @@ describe("cross-device purge propagation", () => {
     ).toBe("Saved");
   });
 
+  it("only reports older note snapshots that differ in user-visible state", () => {
+    const source = freshDb();
+    const destination = freshDb();
+    const note = new NoteService(source).create({ title: "Shared note" });
+    sync(source, destination, { id: 0 });
+    destination.sqlite
+      .prepare("UPDATE notes SET version=9,updated_at=updated_at+100,properties_json=? WHERE id=?")
+      .run('{"tags":["shared"],"codeLanguage":"text"}', note.id);
+    source.sqlite.prepare("UPDATE notes SET properties_json=? WHERE id=?")
+      .run('{"codeLanguage":"text","tags":["shared"]}', note.id);
+    const snapshot = resolveChangeEntities(source.sqlite, "", getCoalescedChangesSince(source.sqlite, 0))
+      .find((change) => change.entityId === note.id && change.entityType === "note")!;
+
+    expect(applySyncChanges(destination.sqlite, [snapshot], false)).toEqual({
+      applied: 0, rejected: [],
+    });
+    expect(applySyncChanges(destination.sqlite, [
+      { ...snapshot, data: { ...snapshot.data, title: "Different title" } },
+    ], false).rejected).toMatchObject([{ entityId: note.id, localVersion: 9 }]);
+    expect(applySyncChanges(destination.sqlite, [
+      { ...snapshot, data: { ...snapshot.data, propertiesJson: '{"tags":["different"]}' } },
+    ], false).rejected).toMatchObject([{ entityId: note.id, localVersion: 9 }]);
+  });
+
   it("hard-deletes a locally-trashed note when the peer purges its trash", () => {
     const peerA = freshDb();
     const peerB = freshDb();

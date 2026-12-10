@@ -23,6 +23,8 @@ import { EDITOR_OPEN_SEARCH_EVENT } from "./search-events.js";
 import { Redacted } from "./Redacted.js";
 import { NoteReference, activateNoteReference } from "./NoteReference.js";
 import { selectTable, selectTableColumn, selectTableRow, TABLE_ACTION_LABELS } from "./table-actions.js";
+import { LargeTableResize, TABLE_CELL_MIN_WIDTH } from "./large-table-resize.js";
+import { AutoWidthTableView } from "./table-auto-width.js";
 import katex from "katex";
 // @ts-ignore
 import "katex/dist/katex.min.css";
@@ -290,7 +292,14 @@ export function YgdriaEditor({
       FontSize,
       Highlight.configure({ multicolor: true }),
       TextAlign.configure({ types: ["heading", "paragraph"] }),
-      Table.configure({ resizable: true }),
+      LargeTableResize,
+      // Columns without a stored width are sized from their content instead
+      // of the browser's auto table layout; see table-auto-width.ts.
+      Table.configure({
+        resizable: true,
+        cellMinWidth: TABLE_CELL_MIN_WIDTH,
+        View: AutoWidthTableView,
+      }),
       TableRow,
       TableHeader,
       TableCell,

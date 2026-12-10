@@ -492,6 +492,8 @@
   border-bottom: 1px solid var(--doc-border);
   vertical-align: middle;
   position: relative;
+  /* Wrap long URLs when calculating a column's minimum content width. */
+  overflow-wrap: anywhere;
   user-select: text;
 }
 .ygdria-document td > :first-child,
@@ -568,6 +570,15 @@
   width: 100%;
   margin: 0.8em 0;
   overflow-x: auto;
+}
+.ygdria-document .table-column-guide {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 2px;
+  background-color: var(--doc-link);
+  pointer-events: none;
+  z-index: 21;
 }
 .ygdria-document .tableWrapper .tableResizeHandle {
   position: absolute;

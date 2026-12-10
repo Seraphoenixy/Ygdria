@@ -262,6 +262,27 @@ Web 前端（`apps/web`）实现三栏布局，所有组件在 `App.tsx` 中编�
 
 **已知边界**：该对话框只拦截「直接保存」这条 HTTP 路径的 409。多设备经增量同步推送（`POST /api/v1/sync/push`）并发修改同一笔记时，服务端按 last-write-wins 时间戳合并（见 [认证、受保护笔记与同步边界 §5](auth-and-sync.md#5-同步机制)），不会返回 409，也**不会**弹出此对话框——该路径的静默覆盖目前仍未消除。
 
+### 4.1.8 表格自动列宽
+
+没有存储 `colwidth` 的表格（Markdown 导入、工具栏新建）由 `packages/editor/src/table-auto-width.ts` 的 `AutoWidthTableView` 在渲染层按内容分配列宽；宽度只写入 DOM 的 `<colgroup>` 与 `<table>` 样式，不进入 Tiptap JSON，因此这类表格导出时仍走 GFM，不会因为自动布局退化为 HTML。
+
+**度量**
+- 每个单元格按文本节点测量不换行宽度：字体取自该单元格的 `getComputedStyle`，优先用 canvas `measureText`，无 canvas 时按 `estimateTextWidth` 估算（CJK 记 1 em，拉丁字符更窄）；图片取 `width` 属性或 120px 默认值。
+- 块级子节点与 `<br>` 视为换行点，取最宽一行的宽度；加上 `cellPadding`（左右内边距与边框，默认 23px）。
+- 大表格按行采样：前 40 行、跨余下部分均匀分布的 10 行、末尾 5 行。
+
+**分配**（`computeColumnWidths`，纯函数）
+- 每列首选宽度取该列未合并单元格的最大值；跨列单元格超出所跨列首选宽度之和时，按比例把差额分摊给所跨列。
+- 首选宽度钳制在 `minColumnWidth`（默认 64px）与单列上限（多列表格取容器宽度的 55% 与 560px 的较小值；单列表格可用满容器）。
+- 首选宽度之和不超过容器时直接采用，短表格保持窄于正文；超过时各列从最小值起步，剩余空间按各列缺口比例分配（water-fill）；最小值之和也超过容器时返回最小值，由 `.tableWrapper` 横向滚动。
+- 结果取整到像素，舍入差加在最宽的列上，保证总和精确。
+
+**渲染与交互**
+- `TableView` 子类在 `requestAnimationFrame` 中度量并写入宽度，`ResizeObserver` 监听容器宽度、`document.fonts.ready` 在字体加载后重算；`update` 时先同步复用上一次布局，避免表格在一帧内塌陷。
+- 首行存在任何 `colwidth` 时视为显式宽度（HTML 导入或手动拖拽），不再自动布局。
+- 拖拽列宽前把当前计算宽度写入文档的 `colwidth`，使其余列保持原尺寸；此后该表格按显式宽度渲染，导出走 HTML 分支，与用户主动调整宽度的既有语义一致。
+- 静态预览 `StaticDocument` 不使用该视图，仍按 `colwidth` 或浏览器 auto 布局渲染。
+
 ## 5. 生命周期与安全
 
 服务端始终仅监听 `127.0.0.1`；远端访问需经反向代理。收到 `SIGINT` 或 `SIGTERM` 时，入口会依次关闭 Fastify、执行 `onClose` 钩子（先 `wal_checkpoint(TRUNCATE)` 再关闭 SQLite），然后退出，避免 `tsx watch` 开发时遗留端口或数据库句柄。

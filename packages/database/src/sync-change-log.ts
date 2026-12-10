@@ -146,10 +146,11 @@ export function advanceCursor(
       .prepare(
         `INSERT INTO sync_peer_objects(peer_id,entity_id)
       SELECT ?,l.entity_id FROM sync_change_log l
-      WHERE l.entity_type='note' AND l.id<=? AND EXISTS(SELECT 1 FROM notes WHERE id=l.entity_id)
+      WHERE l.id>COALESCE((SELECT last_advance_id FROM sync_cursors WHERE peer_id=?),0)
+        AND l.id<=? AND l.entity_type='note' AND EXISTS(SELECT 1 FROM notes WHERE id=l.entity_id)
       ON CONFLICT(peer_id,entity_id) DO UPDATE SET pending_generation=NULL`,
       )
-      .run(peerId.slice(4), toAdvanceId);
+      .run(peerId.slice(4), peerId, toAdvanceId);
   }
   sqlite
     .prepare(
@@ -378,15 +379,12 @@ export function getCoalescedChangesSince(
       `
     SELECT l.id,l.entity_type entityType,l.entity_id entityId,l.change_kind changeKind,l.created_at createdAt
     FROM sync_change_log l
-    JOIN (
-      SELECT entity_type,entity_id,MAX(id) id
-      FROM sync_change_log
-      WHERE id > ?
-      GROUP BY entity_type,entity_id
-      ORDER BY id
-      LIMIT ?
-    ) latest ON latest.id=l.id
+    WHERE l.id > ? AND NOT EXISTS (
+      SELECT 1 FROM sync_change_log newer
+      WHERE newer.entity_type=l.entity_type AND newer.entity_id=l.entity_id AND newer.id>l.id
+    )
     ORDER BY l.id
+    LIMIT ?
   `,
     )
     .all(cursorId, limit) as SyncChange[];

@@ -145,6 +145,60 @@ describe("sync failure recovery", () => {
     await run();
     expect(state.remote.advanceSyncCursor).toHaveBeenCalledWith(expect.any(String), 9);
   });
+
+  it("refreshes incremental metadata after a concurrent edit invalidates the body hash", async () => {
+    const noteChange = (hash: string, changeId: number) => ({
+      entityType: "note", changeKind: "updated", entityId: "n", changeId,
+      data: { id: "n", contentHash: hash },
+    });
+    state.remote.syncChanges
+      .mockResolvedValueOnce({ changes: [noteChange("old", 10)], cursor: 10, hasMore: false })
+      .mockResolvedValueOnce({ changes: [noteChange("new", 11)], cursor: 11, hasMore: false });
+    state.remote.syncNoteContentBatch = vi.fn()
+      .mockResolvedValueOnce({ contents: { n: null }, truncated: true })
+      .mockResolvedValueOnce({ contents: { n: { contentHash: "new", contentData: "body" } } });
+    state.remote.syncNoteContent = vi.fn().mockRejectedValue(
+      Object.assign(new Error("Note content version not found"), { statusCode: 404 }),
+    );
+    state.client.pushSyncChanges = vi.fn().mockResolvedValue({ applied: 1, rejected: [] });
+
+    await run();
+    const incrementalReads = state.remote.syncChanges.mock.calls.filter(([, limit]: number[]) => limit === 500);
+    expect(incrementalReads.map(([cursor]: number[]) => cursor)).toEqual([9, 9]);
+    expect(state.client.pushSyncChanges).toHaveBeenCalledOnce();
+    expect(state.client.pushSyncChanges.mock.calls[0][0][0].data).toMatchObject({ contentHash: "new" });
+    expect(state.client.advanceSyncCursor.mock.calls).toEqual([["in:remote", 11]]);
+  });
+
+  it("reuses a destination file for another referenced ID without downloading the bytes", async () => {
+    const attachmentRefs = [
+      { id: "existing", contentHash: "same-hash", filename: "one.png" },
+      { id: "alias", contentHash: "same-hash", filename: "two.png" },
+    ];
+    state.remote.syncChanges.mockResolvedValueOnce({
+      changes: [{
+        entityType: "note", entityId: "n", changeKind: "updated",
+        data: { id: "n", attachmentRefs },
+      }],
+      cursor: 10, hasMore: false,
+    });
+    state.client.pushSyncChanges = vi.fn().mockResolvedValue({ applied: 1, rejected: [] });
+    state.client.hasAttachmentByHash = vi.fn()
+      .mockResolvedValueOnce({ exists: true, id: "existing" })
+      .mockResolvedValueOnce({ exists: true, id: "existing", canReuse: true });
+    state.client.uploadAttachmentByHash = vi.fn().mockResolvedValue({ id: "alias" });
+    state.remote.downloadAttachmentByHash = vi.fn();
+
+    await run();
+    expect(state.client.hasAttachmentByHash.mock.calls).toEqual([
+      ["same-hash", "existing"], ["same-hash", "alias"],
+    ]);
+    expect(state.client.uploadAttachmentByHash).toHaveBeenCalledWith(
+      "same-hash", "n", "two.png", null, "remote", "alias",
+    );
+    expect(state.remote.downloadAttachmentByHash).not.toHaveBeenCalled();
+    expect(state.client.advanceSyncCursor.mock.calls).toEqual([["in:remote", 10]]);
+  });
   it("restarts an expired snapshot from page zero with a new session", async () => {
     state.client.getSyncCursor.mockResolvedValueOnce({ advancedAt: null, lastAdvanceId: 0 });
     state.client.pushSyncChanges = vi.fn().mockResolvedValue({ applied: 1, rejected: [] });
