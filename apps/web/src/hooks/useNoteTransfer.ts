@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { unzipSync, zipSync } from "fflate";
 import type { YgdriaClient } from "@ygdria/api-client";
 import { SYSTEM_ROOT_PLACEMENT_ID, type NoteContent } from "@ygdria/shared";
@@ -13,7 +13,7 @@ export type ImportSummary = {
   notes: number;
   attachments: number;
   failed: number;
-  /** One line per failed item, prefixed with its archive path or file name. */
+  /** One line per failed item, identified by file name and any archive path. */
   errors: string[];
   estimatedBytes: number;
 };
@@ -171,13 +171,24 @@ function replaceImportedNoteLinks(
   return result;
 }
 
+async function attemptImport(summary: ImportSummary, label: string, unit: () => Promise<void>) {
+  try {
+    await unit();
+  } catch (error) {
+    summary.failed += 1;
+    const reason = error instanceof Error ? error.message : String(error);
+    summary.errors.push(`${label}: ${reason}`);
+    console.error(`Import failed for ${label}`, error);
+  }
+}
+
 /** Imports and exports notes without coupling the transfer workflow to workspace UI state. */
 export function useNoteTransfer({ client, tree, locale, refreshTree, session, unlocked, onImportComplete }: UseNoteTransferOptions) {
   const importInputRef = useRef<HTMLInputElement>(null);
-  const [importTargetPlacementId, setImportTargetPlacementId] = useState<string>();
+  const importTargetRef = useRef<string>(undefined);
 
   const openImportDialog = (targetPlacementId: string) => {
-    setImportTargetPlacementId(targetPlacementId);
+    importTargetRef.current = targetPlacementId;
     importInputRef.current?.click();
   };
 
@@ -258,10 +269,11 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
     URL.revokeObjectURL(link.href);
   };
 
-  const importNotes = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const summary: ImportSummary = { notes: 0, attachments: 0, failed: 0, errors: [], estimatedBytes: file.size };
+  const importFile = async (
+    file: File,
+    importTargetPlacementId: string | undefined,
+    summary: ImportSummary,
+  ) => {
     // One child-list fetch per created note instead of one whole-tree fetch
     // (the old approach was O(n²) in payload size for large archives).
     const childrenCache = new Map<string, Map<string, string>>();
@@ -281,19 +293,10 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
       childrenCache.delete(input.parentPlacementId ?? SYSTEM_ROOT_PLACEMENT_ID);
       return note;
     };
-    /** Isolate one import unit: a failure is reported and the batch continues. */
-    const attempt = async (label: string, unit: () => Promise<void>) => {
-      try {
-        await unit();
-      } catch (error) {
-        summary.failed += 1;
-        const reason = error instanceof Error ? error.message : String(error);
-        summary.errors.push(`${label}: ${reason}`);
-        console.error(`Import failed for ${label}`, error);
-      }
-    };
-    const text = await file.text();
-    if (file.name.toLowerCase().endsWith(".zip")) {
+    const attempt = (label: string, unit: () => Promise<void>) =>
+      attemptImport(summary, `${file.name}/${label}`, unit);
+    const filename = file.name.toLowerCase();
+    if (filename.endsWith(".zip")) {
       const files = unzipSync(new Uint8Array(await file.arrayBuffer()));
       const decoder = new TextDecoder();
       const triliumMeta = files["!!!meta.json"];
@@ -412,8 +415,8 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
             });
         });
       }
-    } else if (file.name.toLowerCase().endsWith(".json")) {
-      const parsed = JSON.parse(text) as { notes?: Array<{ title: string; content?: any }>; entries?: Array<{ sourcePlacementId: string; parentSourceId: string | null; title: string; content?: any }> };
+    } else if (filename.endsWith(".json")) {
+      const parsed = JSON.parse(await file.text()) as { notes?: Array<{ title: string; content?: any }>; entries?: Array<{ sourcePlacementId: string; parentSourceId: string | null; title: string; content?: any }> };
       const importedParents = new Map<string, string | undefined>();
       for (const item of parsed.entries ?? []) {
         await attempt(item.title || item.sourcePlacementId, async () => {
@@ -429,21 +432,35 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
         );
       }
     } else {
-      await attempt(file.name, async () => {
-        const parsed = parseFrontMatter(text);
-        const note = await createImportedNote({
-          title: parsed.data.title || file.name.replace(/\.[^.]+$/, "") || t(locale, "untitledNote"),
-          parentPlacementId: importTargetPlacementId,
-          ...(parsed.data.tags.length ? { tags: parsed.data.tags } : {}),
-        });
-        if (parsed.body.trim())
-          await client.updateNote(note.id, {
-            content: markdownToTiptap(parsed.body).document,
-            expectedVersion: note.version,
-          });
+      const parsed = parseFrontMatter(await file.text());
+      const note = await createImportedNote({
+        title: parsed.data.title || file.name.replace(/\.[^.]+$/, "") || t(locale, "untitledNote"),
+        parentPlacementId: importTargetPlacementId,
+        ...(parsed.data.tags.length ? { tags: parsed.data.tags } : {}),
       });
+      if (parsed.body.trim())
+        await client.updateNote(note.id, {
+          content: markdownToTiptap(parsed.body).document,
+          expectedVersion: note.version,
+        });
     }
-    event.target.value = "";
+  };
+
+  const importNotes = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    if (files.length === 0) return;
+    const parentPlacementId = importTargetRef.current;
+    input.value = "";
+    const summary: ImportSummary = {
+      notes: 0,
+      attachments: 0,
+      failed: 0,
+      errors: [],
+      estimatedBytes: files.reduce((total, file) => total + file.size, 0),
+    };
+    for (const file of files)
+      await attemptImport(summary, file.name, () => importFile(file, parentPlacementId, summary));
     refreshTree();
     onImportComplete(summary);
   };

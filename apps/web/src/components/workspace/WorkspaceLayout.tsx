@@ -45,6 +45,7 @@ export function WorkspaceLayout({
         className="file-import-input"
         type="file"
         accept={importAccept}
+        multiple
         onChange={onImport}
       />
       {toastMessage && (

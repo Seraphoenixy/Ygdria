@@ -1528,7 +1528,6 @@ export function App({
         importAccept=".zip,.json,.md,.markdown,application/zip,text/markdown,application/json"
         onImport={(event) => {
           void importNotes(event).catch((error) => {
-            event.target.value = "";
             const reason = error instanceof Error ? error.message : String(error);
             console.error("Unable to import notes", error);
             showToast(t(locale, "importFailed", { reason }));
@@ -1924,6 +1923,9 @@ export function App({
             locale={locale}
             onResolve={(noteId) => {
               removeSyncConflict(noteId);
+              void queryClient.invalidateQueries({ queryKey: ["note", noteId] });
+              void queryClient.invalidateQueries({ queryKey: ["tree"] });
+              void queryClient.invalidateQueries({ queryKey: ["history"] });
               showToast(t(locale, "syncConflictResolved"));
             }}
             onClose={() => setShowSyncConflicts(false)}
