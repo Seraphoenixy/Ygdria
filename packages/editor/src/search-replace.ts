@@ -1,4 +1,5 @@
 import { Extension } from "@tiptap/core";
+import type { Node } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
@@ -10,6 +11,7 @@ export interface SearchOptionsState {
 export interface SearchMatch {
   from: number;
   to: number;
+  node?: boolean;
 }
 
 interface SearchState {
@@ -28,6 +30,7 @@ declare module "@tiptap/core" {
       setSearchOptions: (options: Partial<SearchOptionsState>) => ReturnType;
       searchNext: () => ReturnType;
       searchPrev: () => ReturnType;
+      revealSearchSnippet: (snippet: string) => ReturnType;
       replaceCurrent: (replacement: string) => ReturnType;
       replaceAll: (replacement: string) => ReturnType;
       clearSearch: () => ReturnType;
@@ -71,8 +74,50 @@ export function computeMatches(doc: any, term: string, options: SearchOptionsSta
   return matches;
 }
 
+function findSnippetMatch(doc: Node, snippet: string): SearchMatch | undefined {
+  const marked = /<mark>([\s\S]+?)<\/mark>/.exec(snippet);
+  if (!marked) return;
+
+  // The search index joins text and note reference titles with a single space.
+  let indexedText = "";
+  const spans: Array<{ start: number; end: number; position: number; atomSize?: number }> = [];
+  doc.descendants((node, position) => {
+    const reference = node.type.name === "noteReference";
+    const text = reference ? node.attrs.title : node.text;
+    if (typeof text !== "string" || !text) return;
+    if (spans.length) indexedText += " ";
+    const start = indexedText.length;
+    indexedText += text;
+    spans.push({
+      start,
+      end: indexedText.length,
+      position,
+      atomSize: reference ? node.nodeSize : undefined,
+    });
+  });
+
+  const context = snippet.replaceAll(/<\/?mark>/g, "").replace(/^…|…$/g, "");
+  const beforeMatch = snippet.slice(0, marked.index).replace(/^…/, "");
+  const contextIndex = indexedText.indexOf(context);
+  const offset =
+    contextIndex >= 0 ? contextIndex + beforeMatch.length : indexedText.indexOf(marked[1]);
+  if (offset < 0) return;
+  if (contextIndex < 0 && indexedText.indexOf(marked[1], offset + 1) >= 0) return;
+
+  const span = spans.find(({ start, end }) => offset >= start && offset < end);
+  if (!span) return;
+  if (span.atomSize) {
+    return { from: span.position, to: span.position + span.atomSize, node: true };
+  }
+  return {
+    from: span.position + offset - span.start,
+    to: span.position + Math.min(offset + marked[1].length, span.end) - span.start,
+  };
+}
+
 type SearchMeta =
   | { type: "setTerm"; term: string }
+  | { type: "reveal"; match: SearchMatch }
   | { type: "setOptions"; options: Partial<SearchOptionsState> }
   | { type: "next" }
   | { type: "prev" }
@@ -109,6 +154,14 @@ export const SearchReplace = Extension.create({
         () =>
         ({ dispatch, tr }: { dispatch?: (tr: Transaction) => void; tr: Transaction }) => {
           if (dispatch) tr.setMeta(searchPluginKey, { type: "prev" } as SearchMeta);
+          return true;
+        },
+      revealSearchSnippet:
+        (snippet) =>
+        ({ dispatch, tr }) => {
+          const match = findSnippetMatch(tr.doc, snippet);
+          if (!match) return false;
+          if (dispatch) tr.setMeta(searchPluginKey, { type: "reveal", match } satisfies SearchMeta);
           return true;
         },
       replaceCurrent:
@@ -164,6 +217,11 @@ export const SearchReplace = Extension.create({
             let syncSelection = false;
             if (meta) {
               switch (meta.type) {
+                case "reveal":
+                  next.term = "";
+                  next.matches = [meta.match];
+                  next.current = 0;
+                  break;
                 case "setTerm":
                   next.term = meta.term;
                   next.matches = computeMatches(tr.doc, next.term, next.options);
@@ -205,6 +263,14 @@ export const SearchReplace = Extension.create({
                   syncSelection = false;
                   break;
               }
+            } else if (tr.docChanged && !next.term && next.matches.length) {
+              const match = next.matches[0];
+              const from = tr.mapping.mapResult(match.from, 1);
+              const to = tr.mapping.mapResult(match.to, -1);
+              next.matches = from.deleted || to.deleted || from.pos >= to.pos
+                ? []
+                : [{ ...match, from: from.pos, to: to.pos }];
+              next.current = next.matches.length ? 0 : -1;
             } else if (tr.docChanged) {
               // Content was edited: recompute matches but keep the active match
               // in place without hijacking the user's caret.
@@ -224,11 +290,14 @@ export const SearchReplace = Extension.create({
             if (!s || s.matches.length === 0) return DecorationSet.empty;
             return DecorationSet.create(
               state.doc,
-              s.matches.map((m, i) =>
-                Decoration.inline(m.from, m.to, {
+              s.matches.map((m, i) => {
+                const attrs = {
                   class: i === s.current ? "ygdria-search-current" : "ygdria-search-match",
-                }),
-              ),
+                };
+                return m.node
+                  ? Decoration.node(m.from, m.to, attrs)
+                  : Decoration.inline(m.from, m.to, attrs);
+              }),
             );
           },
         },

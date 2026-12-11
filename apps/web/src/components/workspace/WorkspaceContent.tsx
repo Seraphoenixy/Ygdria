@@ -75,6 +75,8 @@ export interface WorkspaceContentProps {
 
   // Search
   client: YgdriaClient;
+  openSearchResult: (noteId: string, snippet?: string) => void;
+  searchSnippet?: string;
   openNote: (noteId: string, isTrashed?: boolean, editing?: boolean, openInNewTab?: boolean, placementId?: string) => void;
 
   // Archive
@@ -177,6 +179,8 @@ export function WorkspaceContent({
   onToggleEditing,
   importMarkdown,
   client,
+  openSearchResult,
+  searchSnippet,
   openNote,
   archivedNotes,
   treeData,
@@ -318,7 +322,7 @@ export function WorkspaceContent({
       {tabs.some((tab) => tab.id === "search") && (
         <div className="document-scroll" data-tab-id="search" hidden={activeTabId !== "search"}>
           <Suspense fallback={<PageSuspenseFallback />}>
-            <SearchPage client={client} locale={locale} isActive={activeTabId === "search"} onOpenNote={(noteId, openInNewTab) => openNote(noteId, false, false, openInNewTab)} initialTag={searchInitialTag} />
+            <SearchPage client={client} locale={locale} isActive={activeTabId === "search"} onOpenNote={openSearchResult} initialTag={searchInitialTag} />
           </Suspense>
         </div>
       )}
@@ -432,6 +436,7 @@ export function WorkspaceContent({
         <div ref={documentScrollRef} className="document-scroll" data-tab-id={activeTabId}>
           <NoteContent
             note={noteData}
+            searchSnippet={activeTab?.kind === "note" && activeTab.noteId === noteData.id ? searchSnippet : undefined}
             editing={editing}
             isTrashed={selectedTrashed}
             locale={locale}

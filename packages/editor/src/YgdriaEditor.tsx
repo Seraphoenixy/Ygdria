@@ -236,6 +236,7 @@ export function YgdriaEditor({
   markdownNotices,
   onUploadError,
   documentId,
+  searchSnippet,
   readClipboardText,
   readClipboardHtml,
   writeClipboardText,
@@ -257,6 +258,7 @@ export function YgdriaEditor({
   onUploadError?: (message: string) => void;
   /** Stable owning-note identity; protects a reused editor from stale content. */
   documentId?: string;
+  searchSnippet?: string;
   /** Optional clipboard read function for plain text (defaults to navigator.clipboard.readText). */
   readClipboardText?: () => Promise<string>;
   /** Optional clipboard read function for HTML (defaults to navigator.clipboard.read). */
@@ -276,6 +278,7 @@ export function YgdriaEditor({
   const lastEditableOnSaveRef = useRef(onSave);
   const onUploadErrorRef = useRef(onUploadError);
   const documentIdRef = useRef(documentId);
+  const revealedSnippet = useRef<string | undefined>(undefined);
   onSaveRef.current = onSave;
   if (onSave) lastEditableOnSaveRef.current = onSave;
   onUploadErrorRef.current = onUploadError;
@@ -492,6 +495,16 @@ export function YgdriaEditor({
     editor.commands.setContent(normalizedContent as any, { emitUpdate: false });
     documentIdRef.current = documentId;
   }, [normalizedContent, documentId, editor]);
+  useEffect(() => {
+    if (!editor || markdownView || !searchSnippet || revealedSnippet.current === searchSnippet) return;
+    const frame = requestAnimationFrame(() => {
+      if (editor.isDestroyed || !editor.commands.revealSearchSnippet(searchSnippet)) return;
+      const match = editor.view.dom.querySelector(".ygdria-search-current");
+      match?.scrollIntoView({ block: "center" });
+      revealedSnippet.current = searchSnippet;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editor, markdownView, searchSnippet, normalizedContent]);
   useEffect(() => () => editor?.destroy(), [editor]);
   useEffect(() => {
     if (!editor || !resolveImageSrc) return;

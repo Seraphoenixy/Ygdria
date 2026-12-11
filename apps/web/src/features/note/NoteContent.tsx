@@ -21,8 +21,9 @@ export type NoteContentData = {
   tags?: string[];
 };
 
-export function NoteContent({ note, editing, isTrashed, locale, childNotes, childrenByParent, client, onSaveContent, onSaveTitle, onOpenChild, onChildMore, onUnarchive, onEditorReady, onNavigateNote, session, markdownView, onUnlock, onUploadError }: {
+export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, childNotes, childrenByParent, client, onSaveContent, onSaveTitle, onOpenChild, onChildMore, onUnarchive, onEditorReady, onNavigateNote, session, markdownView, onUnlock, onUploadError }: {
   note: NoteContentData;
+  searchSnippet?: string;
   editing: boolean;
   isTrashed: boolean;
   locale: Locale;
@@ -246,6 +247,7 @@ export function NoteContent({ note, editing, isTrashed, locale, childNotes, chil
                 key={`${note.id}:${displayCodeLanguage}`}
                 content={codeNoteDocument(typeof displayContent === "string" ? displayContent : "", displayCodeLanguage)}
                 documentId={note.id}
+                searchSnippet={searchSnippet}
                 locale={locale}
                 readOnly={!editing || isTrashed}
                 onSave={editing && !isTrashed ? (document) => {
@@ -261,6 +263,7 @@ export function NoteContent({ note, editing, isTrashed, locale, childNotes, chil
               key={note.id}
               content={displayContent}
               documentId={note.id}
+              searchSnippet={searchSnippet}
               onSave={editing && !isTrashed ? handleSaveContent : undefined}
               locale={locale}
               onUploadImage={note.isProtected ? undefined : uploadImage}

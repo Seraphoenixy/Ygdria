@@ -493,9 +493,11 @@ export function App({
   const hasWindowControls = Boolean(window.ygdria?.windowControl);
   const tabEditingRef = useRef<Map<string, boolean>>(new Map());
   const activeTabIdRef = useRef<string | undefined>(undefined);
+  const [searchSnippet, setSearchSnippet] = useState<string>();
 
   const workspaceTabs = useWorkspaceTabs({
     onActivate: (tab, nextEditing) => {
+      setSearchSnippet(undefined);
       // Save the current tab's editing state and scroll position before switching away.
       if (activeTabIdRef.current) {
         tabEditingRef.current.set(activeTabIdRef.current, editing);
@@ -542,9 +544,14 @@ export function App({
     moveTab,
   } = workspaceTabs;
 
+  const openSearchResult = (noteId: string, snippet?: string) => {
+    openNote(noteId, false, false, true);
+    setSearchSnippet(snippet);
+  };
+
   // Restore scroll position after the tab's view has been rendered.
   useLayoutEffect(() => {
-    if (!activeTabId) return;
+    if (!activeTabId || searchSnippet !== undefined) return;
     const position = tabScrollPositionsRef.current.get(activeTabId);
     const scroll = getScrollContainer(activeTabId);
     if (!position || !scroll) return;
@@ -1644,6 +1651,8 @@ export function App({
             onToggleEditing={toggleEditing}
             importMarkdown={importMarkdown}
             client={client}
+            openSearchResult={openSearchResult}
+            searchSnippet={searchSnippet}
             openNote={openNote}
             archivedNotes={archivedNotes}
             treeData={tree.data}
