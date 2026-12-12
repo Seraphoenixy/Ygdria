@@ -16,7 +16,19 @@ vi.mock("@capacitor/core", () => ({
   Capacitor: { isNativePlatform: () => true },
 }));
 
-import { registerAndroidBackHandler } from "./androidBack";
+import { handleNoteBack, registerAndroidBackHandler } from "./androidBack";
+
+it("dismisses the keyboard before leaving edit mode, focus mode and the note", () => {
+  const order: string[] = [];
+  const keyboard = () => order.push("keyboard");
+  const editor = () => order.push("editor");
+  const focus = () => order.push("focus");
+  expect(handleNoteBack(true, keyboard, editor, focus)).toBe(true);
+  expect(handleNoteBack(false, keyboard, editor, focus)).toBe(true);
+  expect(handleNoteBack(false, keyboard, undefined, focus)).toBe(true);
+  expect(handleNoteBack(false, keyboard)).toBe(false);
+  expect(order).toEqual(["keyboard", "editor", "focus"]);
+});
 
 describe("Android back dispatcher", () => {
   const unregister: Array<() => void> = [];

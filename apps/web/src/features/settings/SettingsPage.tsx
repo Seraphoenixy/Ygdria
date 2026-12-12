@@ -185,6 +185,11 @@ export function SettingsPage({
             <option value="system">{t(locale, "themeSystem")}</option>
           </select>
         </div></div>
+        <label className="settings-card settings-row">
+          <span><strong>{t(locale, "doubleClickEdit")}</strong><p>{t(locale, "doubleClickEditHint")}</p></span>
+          <input type="checkbox" checked={settings.doubleClickEdit}
+            onChange={(event) => updateSettings({ doubleClickEdit: event.target.checked })} />
+        </label>
       </section>
       <h2 id="settings-connection" className="settings-category">{t(locale, "settingsConnection")}</h2>
       <SettingsSection id="settings-sync" title={t(locale, "syncServer")} hint={t(locale, "syncServerHint")} rows={[

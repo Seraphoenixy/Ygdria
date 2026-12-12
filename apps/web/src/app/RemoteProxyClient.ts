@@ -245,12 +245,12 @@ export class RemoteProxyClient {
       truncated: boolean;
     }>;
   }
-  advanceSyncCursor(peerId: string, cursor: number, snapshotSession?: string) {
+  advanceSyncCursor(peerId: string, cursor: number, snapshotSession?: string, receipt?: string) {
     return this.request("/api/v1/sync/advance", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ peerId, cursor, snapshotSession }),
-    }) as Promise<{ peerId: string; lastAdvanceId: number; advancedAt: number }>;
+      body: JSON.stringify({ peerId, cursor, snapshotSession, receipt }),
+    }) as Promise<{ peerId: string; lastAdvanceId: number; advancedAt: number; receipt?: string }>;
   }
   getSyncCursor(peerId: string) {
     return this.request(`/api/v1/sync/cursor?peerId=${encodeURIComponent(peerId)}`) as Promise<{

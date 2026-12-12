@@ -252,15 +252,41 @@ export function expireInactivePeers(
   return expired;
 }
 
-/** Whether a peer is currently gated behind a mandatory snapshot re-baseline. */
+/** Before v22 desktop installations used a random UUID but had no receipt.
+ * Only accept an exact, pre-upgrade acknowledgement for that installation. */
+export function hasLegacySyncPosition(sqlite: Database.Database, peer: string, cursor: number) {
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(peer))
+    return false;
+  return Boolean(
+    sqlite
+      .prepare(
+        `SELECT 1 FROM sync_cursors
+         WHERE peer_id GLOB ? AND last_advance_id=?
+           AND advanced_at < (SELECT applied_at FROM schema_migrations WHERE version=22)
+         LIMIT 1`,
+      )
+      .get(`device:${"?".repeat(36)}:peer:${peer}`, cursor),
+  );
+}
+
+/** Unobserved history can be compacted by entity. A returning reader must
+ * have every change after its receipt, including any intervening deletions. */
+export function hasCompleteSyncHistory(sqlite: Database.Database, cursor: number): boolean {
+  const remaining = sqlite
+    .prepare("SELECT COUNT(*) FROM sync_change_log WHERE id > ?")
+    .pluck()
+    .get(cursor);
+  return remaining === getMaxChangeId(sqlite) - cursor;
+}
+
+/** Incremental requests require a confirmed receipt or a completed snapshot. */
 export function isPeerRebaselineRequired(sqlite: Database.Database, peerId: string): boolean {
   return Boolean(
     sqlite.prepare("SELECT 1 FROM sync_rebaseline_required WHERE peer_id=?").get(peerId),
   );
 }
 
-/** Record the head of a fully delivered snapshot. Only this proof may unlock
- * a gated peer; an arbitrary /advance request must never bypass the reset. */
+/** Record the head of a fully delivered snapshot for the subsequent confirmation. */
 export function markPeerSnapshotCompleted(
   sqlite: Database.Database,
   peerId: string,

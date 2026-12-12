@@ -8,6 +8,7 @@ export type ThemePreference = "light" | "dark" | "system";
 export type StoredSettings = {
   locale: Locale;
   theme: ThemePreference;
+  doubleClickEdit: boolean;
   trashRetentionDays: number;
   trashRetentionUnit: TimeUnit;
   attachmentRetentionDays: number;
@@ -23,6 +24,7 @@ export type StoredSettings = {
 const defaultSettings: StoredSettings = {
   locale: detectLocale(),
   theme: "system",
+  doubleClickEdit: true,
   trashRetentionDays: 7,
   trashRetentionUnit: "days",
   attachmentRetentionDays: 0,

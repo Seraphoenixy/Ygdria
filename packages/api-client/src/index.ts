@@ -269,13 +269,13 @@ export class YgdriaClient {
    * calls this to advance the cursor. On interruption, the client can
    * restart from the last advanced cursor.
    */
-  advanceSyncCursor(peerId: string, cursor: number, snapshotSession?: string) {
-    return this.request<{ peerId: string; lastAdvanceId: number; advancedAt: number }>(
+  advanceSyncCursor(peerId: string, cursor: number, snapshotSession?: string, receipt?: string) {
+    return this.request<{ peerId: string; lastAdvanceId: number; advancedAt: number; receipt?: string }>(
       "/api/v1/sync/advance",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ peerId, cursor, snapshotSession }),
+        body: JSON.stringify({ peerId, cursor, snapshotSession, receipt }),
       },
     );
   }

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { BookOpen, Ellipsis, FileCode2, FileText, History, Home, Lock, Menu, PanelRight, RotateCcw, Unlock } from "lucide-react";
+import { Check, Ellipsis, FileCode2, FileText, History, Home, Lock, Maximize2, Menu, Minimize2, PanelRight, Pencil, RotateCcw, Unlock } from "lucide-react";
+import type { SaveState } from "../../hooks/useNoteDrafts";
 import { t, type Locale } from "../../lib/i18n";
 
 type BreadcrumbSegment =
@@ -31,6 +32,10 @@ type ToolbarProps = {
   onProtectedSessionToggle?: () => void;
   readingMode?: boolean;
   onToggleReadingMode?: () => void;
+  editing?: boolean;
+  onToggleEditing?: () => void;
+  saveState?: SaveState;
+  retrySave?: () => void;
 };
 
 export function Toolbar({
@@ -40,6 +45,7 @@ export function Toolbar({
   noteType, canConvertNote, onConvertNote, canViewRevisionHistory, onViewRevisionHistory,
   onToggleMarkdownView, markdownView,
   protectedSession, onProtectedSessionToggle, readingMode, onToggleReadingMode,
+  editing, onToggleEditing, saveState, retrySave,
 }: ToolbarProps) {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
@@ -51,7 +57,10 @@ export function Toolbar({
       if (!moreMenuRef.current?.contains(event.target as Node)) setMoreOpen(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMoreOpen(false);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMoreOpen(false);
+      }
     };
     document.addEventListener("pointerdown", closeOnOutsidePointerDown);
     document.addEventListener("keydown", closeOnEscape);
@@ -81,7 +90,11 @@ export function Toolbar({
             <React.Fragment key={segment.type === "page" ? `page-${index}` : segment.placementId}>
               {index > 0 && <span className="crumb-separator">&gt;</span>}
               {segment.type === "root" ? (
-                <button className="crumb-link crumb-root" onClick={onNavigateHome} title={segment.title}>
+                <button
+                  className="crumb-link crumb-root"
+                  onClick={onNavigateHome}
+                  title={segment.title}
+                >
                   <Home size={14} />
                 </button>
               ) : segment.type === "page" || isLast ? (
@@ -100,6 +113,46 @@ export function Toolbar({
         })}
       </div>
       <div className="toolbar-actions">
+        {saveState && (
+          <span className={`note-save-state is-${saveState}`} role="status">
+            {saveState === "failed" || saveState === "conflict" ? (
+              <button type="button" onClick={retrySave}>
+                {t(locale, saveState === "failed" ? "retrySave" : "reviewConflict")}
+              </button>
+            ) : (
+              t(locale, saveState === "pending" ? "pendingSave" : saveState)
+            )}
+          </span>
+        )}
+        {onToggleEditing && (
+          <button
+            type="button"
+            className="note-mode-action"
+            onClick={onToggleEditing}
+            aria-label={t(locale, editing ? "finishEditing" : "edit")}
+            aria-keyshortcuts="Control+E Meta+E"
+            title={t(locale, editing ? "finishEditing" : "edit")}
+          >
+            {editing ? <Check size={15} /> : <Pencil size={15} />}
+            <span>{t(locale, editing ? "finishEditing" : "edit")}</span>
+          </button>
+        )}
+        {onToggleReadingMode && (
+          <button
+            type="button"
+            className="toolbar-icon focus-action"
+            onClick={(event) => {
+              if (event.detail) event.currentTarget.blur();
+              onToggleReadingMode();
+            }}
+            title={t(locale, readingMode ? "exitReadingMode" : "readingMode")}
+            aria-label={t(locale, readingMode ? "exitReadingMode" : "readingMode")}
+            aria-pressed={readingMode}
+            aria-keyshortcuts="F11"
+          >
+            {readingMode ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          </button>
+        )}
         {onToggleMarkdownView && (
           <button
             type="button"
@@ -117,7 +170,9 @@ export function Toolbar({
             <RotateCcw size={17} /> {t(locale, "restoreNote")}
           </button>
         )}
-        {((canConvertNote && onConvertNote) || (canViewRevisionHistory && onViewRevisionHistory) || onProtectedSessionToggle || onToggleReadingMode) && (
+        {((canConvertNote && onConvertNote) ||
+          (canViewRevisionHistory && onViewRevisionHistory) ||
+          onProtectedSessionToggle) && (
           <div ref={moreMenuRef} className="toolbar-more">
             <button
               type="button"
@@ -131,12 +186,37 @@ export function Toolbar({
             </button>
             {moreOpen && (
               <div className="action-menu toolbar-more-menu" role="menu">
-                {canViewRevisionHistory && onViewRevisionHistory && <button role="menuitem" onClick={() => { onViewRevisionHistory(); setMoreOpen(false); }}><History size={16} /> <span>{t(locale, "viewRevisionHistory")}</span></button>}
-                {canConvertNote && onConvertNote && <button role="menuitem" onClick={() => { onConvertNote(); setMoreOpen(false); }}>
-                  {noteType === "code" ? <FileText size={16} /> : <FileCode2 size={16} />} <span>{convertLabel}</span>
-                </button>}
+                {canViewRevisionHistory && onViewRevisionHistory && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      onViewRevisionHistory();
+                      setMoreOpen(false);
+                    }}
+                  >
+                    <History size={16} /> <span>{t(locale, "viewRevisionHistory")}</span>
+                  </button>
+                )}
+                {canConvertNote && onConvertNote && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      onConvertNote();
+                      setMoreOpen(false);
+                    }}
+                  >
+                    {noteType === "code" ? <FileText size={16} /> : <FileCode2 size={16} />}{" "}
+                    <span>{convertLabel}</span>
+                  </button>
+                )}
                 {onProtectedSessionToggle && (
-                  <button role="menuitem" onClick={() => { onProtectedSessionToggle(); setMoreOpen(false); }}>
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      onProtectedSessionToggle();
+                      setMoreOpen(false);
+                    }}
+                  >
                     {protectedSession?.unlocked ? <Unlock size={16} /> : <Lock size={16} />}{" "}
                     <span>
                       {protectedSession?.unlocked
@@ -145,11 +225,6 @@ export function Toolbar({
                           ? t(locale, "unlockProtectedSession")
                           : t(locale, "setupProtectedSession")}
                     </span>
-                  </button>
-                )}
-                {onToggleReadingMode && (
-                  <button role="menuitem" onClick={() => { onToggleReadingMode(); setMoreOpen(false); }}>
-                    <BookOpen size={16} /> <span>{readingMode ? t(locale, "exitReadingMode") : t(locale, "readingMode")}</span>
                   </button>
                 )}
               </div>

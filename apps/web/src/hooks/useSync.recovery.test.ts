@@ -26,22 +26,25 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 import { useSync } from "./useSync.js";
 
-function run() {
-  return new Promise<void>((resolve) => {
-    const hook = useSync({
-      client: state.client,
-      locale: "zh-CN",
-      refreshTree: vi.fn(),
-      openSettings: vi.fn(),
-      deviceAccess: "ready",
-      session: {} as any,
-      setProtectedSession: vi.fn(),
-      showToast: () => resolve(),
-      isDesktopApp: false,
-      editing: false,
-    });
-    hook.syncNow();
+function createHook(blocked: () => string | undefined) {
+  return useSync({
+    client: state.client,
+    locale: "zh-CN",
+    refreshTree: vi.fn(),
+    openSettings: vi.fn(),
+    deviceAccess: "ready",
+    session: {} as any,
+    setProtectedSession: vi.fn(),
+    showToast: vi.fn(),
+    isDesktopApp: false,
+    isBlocked: (id) => id === blocked(),
+    hasDrafts: () => !!blocked(),
+    draftBase: (id) =>
+      id === blocked() ? { version: 1, updatedAt: new Date(10).toISOString() } : undefined,
   });
+}
+function run(blocked?: string) {
+  return createHook(() => blocked).syncNow();
 }
 beforeEach(() => {
   state.index = 0;
@@ -60,12 +63,10 @@ beforeEach(() => {
     getNote: vi
       .fn()
       .mockResolvedValue({ title: "Theirs", content: { type: "doc" }, version: 2, updatedAt: 20 }),
-    pushSyncChanges: vi
-      .fn()
-      .mockResolvedValue({
-        applied: 0,
-        rejected: [{ entityType: "note", entityId: "n", localUpdatedAt: 20, localVersion: 2 }],
-      }),
+    pushSyncChanges: vi.fn().mockResolvedValue({
+      applied: 0,
+      rejected: [{ entityType: "note", entityId: "n", localUpdatedAt: 20, localVersion: 2 }],
+    }),
   };
   state.client = {
     getSyncCursor: vi
@@ -80,6 +81,148 @@ beforeEach(() => {
 });
 
 describe("sync failure recovery", () => {
+  it("captures both versions before uploading an edit that overlapped a remote revision", async () => {
+    let typing = true;
+    const hook = createHook(() => (typing ? "n" : undefined));
+    const page = {
+      changes: [
+        {
+          entityId: "n",
+          entityType: "note",
+          changeId: 10,
+          changeKind: "updated",
+          data: { id: "n", version: 2, updatedAt: 20 },
+        },
+      ],
+      cursor: 10,
+      hasMore: false,
+    };
+    state.remote.syncChanges.mockResolvedValue(page);
+    await hook.syncNow();
+    typing = false;
+    state.client.syncChanges.mockResolvedValue(page);
+    await hook.syncNow();
+    const stored = JSON.parse(window.localStorage.getItem("ygdria.sync.conflicts") ?? "{}");
+    expect(stored.remote?.[0]).toMatchObject({
+      noteId: "n",
+      theirsVersion: 2,
+      theirsTitle: "Theirs",
+      title: "Mine",
+    });
+    expect(state.remote.pushSyncChanges).not.toHaveBeenCalled();
+    expect(state.client.advanceSyncCursor).not.toHaveBeenCalled();
+  });
+  it("keeps a conflicted note and its relation pending while applying later pages", async () => {
+    window.localStorage.setItem(
+      "ygdria.sync.conflicts",
+      JSON.stringify({
+        remote: [{ noteId: "busy", peerId: "remote" }],
+      }),
+    );
+    const independent = {
+      changeId: 12,
+      entityType: "note",
+      entityId: "free",
+      changeKind: "updated",
+      data: { id: "free" },
+    };
+    state.remote.syncChanges
+      .mockResolvedValueOnce({
+        changes: [
+          { changeId: 10, entityType: "note", entityId: "busy", changeKind: "deleted", data: null },
+          { changeId: 11, entityType: "relation", entityId: "r", data: { targetNoteId: "busy" } },
+        ],
+        cursor: 11,
+        hasMore: true,
+      })
+      .mockResolvedValueOnce({ changes: [independent], cursor: 12, hasMore: false });
+    state.client.pushSyncChanges = vi.fn().mockResolvedValue({ applied: 1, rejected: [] });
+    await run();
+    expect(state.client.pushSyncChanges).toHaveBeenCalledOnce();
+    expect(state.client.pushSyncChanges.mock.calls[0][0]).toEqual([independent]);
+    expect(state.client.advanceSyncCursor).not.toHaveBeenCalled();
+    expect(state.remote.advanceSyncCursor).toHaveBeenCalledExactlyOnceWith(expect.any(String), 9);
+  });
+
+  it("transfers unrelated notes without advancing past a pending edit", async () => {
+    const changes = ["dirty", "other"].map((entityId, index) => ({
+      changeId: index + 10,
+      entityType: "note",
+      entityId,
+      changeKind: "updated",
+      data: { id: entityId },
+      createdAt: 2,
+    }));
+    const page = { changes, cursor: 11, hasMore: false };
+    state.remote.syncChanges.mockResolvedValueOnce(page);
+    state.client.syncChanges.mockResolvedValueOnce(page);
+    state.client.pushSyncChanges = vi.fn().mockResolvedValue({ applied: 1, rejected: [] });
+    state.remote.pushSyncChanges.mockResolvedValue({ applied: 1, rejected: [] });
+    await run("dirty");
+    for (const target of [state.client, state.remote])
+      expect(target.pushSyncChanges.mock.calls[0][0]).toEqual([changes[1]]);
+    expect(state.client.advanceSyncCursor).not.toHaveBeenCalled();
+    expect(state.remote.advanceSyncCursor).toHaveBeenCalledTimes(1);
+    state.index = 0;
+    state.remote.syncChanges.mockResolvedValueOnce(page);
+    await run();
+    expect(state.client.advanceSyncCursor).toHaveBeenCalledWith("in:remote", 11);
+  });
+
+  it("postpones an authoritative snapshot while local drafts exist", async () => {
+    state.client.getSyncCursor.mockResolvedValueOnce({ advancedAt: null, lastAdvanceId: 0 });
+    state.remote.syncSnapshot = vi.fn();
+    await run("dirty");
+    expect(state.remote.syncSnapshot).not.toHaveBeenCalled();
+    expect(state.client.advanceSyncCursor).not.toHaveBeenCalled();
+  });
+
+  it("repairs a restart between local application and remote acknowledgement", async () => {
+    state.remote.advanceSyncCursor.mockResolvedValue({ receipt: "saved" });
+    state.remote.syncSnapshot = vi.fn();
+    await run();
+    state.index = 0;
+    state.client.getSyncCursor.mockResolvedValueOnce({ advancedAt: 1, lastAdvanceId: 10 });
+    state.remote.advanceSyncCursor.mockRejectedValueOnce(
+      Object.assign(new Error("new login"), { code: "SYNC_REBASELINE_REQUIRED" }),
+    );
+    await run();
+    expect(state.remote.advanceSyncCursor.mock.calls.map((args: unknown[]) => args[1])).toEqual([
+      9, 10, 9, 10,
+    ]);
+    expect(state.remote.syncSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("confirms a previously acknowledged position before attempting a snapshot", async () => {
+    state.remote.advanceSyncCursor.mockResolvedValue({ receipt: "saved" });
+    state.remote.syncSnapshot = vi.fn();
+    await run();
+    state.index = 0;
+    await run();
+    expect(state.remote.advanceSyncCursor).toHaveBeenLastCalledWith(
+      expect.any(String),
+      9,
+      undefined,
+      "saved",
+    );
+    expect(state.remote.syncSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("takes one snapshot when the server cannot resume the saved position", async () => {
+    state.remote.advanceSyncCursor.mockRejectedValueOnce(
+      Object.assign(new Error("history unavailable"), { code: "SYNC_REBASELINE_REQUIRED" }),
+    );
+    state.remote.syncSnapshot = vi.fn().mockResolvedValue({
+      changes: [],
+      cursor: 0,
+      maxChangeId: 9,
+      hasMore: false,
+    });
+    await run();
+    expect(state.remote.syncSnapshot).toHaveBeenCalledOnce();
+    expect(state.remote.advanceSyncCursor).toHaveBeenCalledTimes(3);
+  });
+
   it("persists a rejected edit before a later download failure", async () => {
     state.client.syncChanges.mockResolvedValueOnce({
       changes: [{ entityType: "note", changeKind: "updated", entityId: "n", data: { id: "n" } }],
@@ -148,25 +291,35 @@ describe("sync failure recovery", () => {
 
   it("refreshes incremental metadata after a concurrent edit invalidates the body hash", async () => {
     const noteChange = (hash: string, changeId: number) => ({
-      entityType: "note", changeKind: "updated", entityId: "n", changeId,
+      entityType: "note",
+      changeKind: "updated",
+      entityId: "n",
+      changeId,
       data: { id: "n", contentHash: hash },
     });
     state.remote.syncChanges
       .mockResolvedValueOnce({ changes: [noteChange("old", 10)], cursor: 10, hasMore: false })
       .mockResolvedValueOnce({ changes: [noteChange("new", 11)], cursor: 11, hasMore: false });
-    state.remote.syncNoteContentBatch = vi.fn()
+    state.remote.syncNoteContentBatch = vi
+      .fn()
       .mockResolvedValueOnce({ contents: { n: null }, truncated: true })
       .mockResolvedValueOnce({ contents: { n: { contentHash: "new", contentData: "body" } } });
-    state.remote.syncNoteContent = vi.fn().mockRejectedValue(
-      Object.assign(new Error("Note content version not found"), { statusCode: 404 }),
-    );
+    state.remote.syncNoteContent = vi
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error("Note content version not found"), { statusCode: 404 }),
+      );
     state.client.pushSyncChanges = vi.fn().mockResolvedValue({ applied: 1, rejected: [] });
 
     await run();
-    const incrementalReads = state.remote.syncChanges.mock.calls.filter(([, limit]: number[]) => limit === 500);
+    const incrementalReads = state.remote.syncChanges.mock.calls.filter(
+      ([, limit]: number[]) => limit === 500,
+    );
     expect(incrementalReads.map(([cursor]: number[]) => cursor)).toEqual([9, 9]);
     expect(state.client.pushSyncChanges).toHaveBeenCalledOnce();
-    expect(state.client.pushSyncChanges.mock.calls[0][0][0].data).toMatchObject({ contentHash: "new" });
+    expect(state.client.pushSyncChanges.mock.calls[0][0][0].data).toMatchObject({
+      contentHash: "new",
+    });
     expect(state.client.advanceSyncCursor.mock.calls).toEqual([["in:remote", 11]]);
   });
 
@@ -176,14 +329,20 @@ describe("sync failure recovery", () => {
       { id: "alias", contentHash: "same-hash", filename: "two.png" },
     ];
     state.remote.syncChanges.mockResolvedValueOnce({
-      changes: [{
-        entityType: "note", entityId: "n", changeKind: "updated",
-        data: { id: "n", attachmentRefs },
-      }],
-      cursor: 10, hasMore: false,
+      changes: [
+        {
+          entityType: "note",
+          entityId: "n",
+          changeKind: "updated",
+          data: { id: "n", attachmentRefs },
+        },
+      ],
+      cursor: 10,
+      hasMore: false,
     });
     state.client.pushSyncChanges = vi.fn().mockResolvedValue({ applied: 1, rejected: [] });
-    state.client.hasAttachmentByHash = vi.fn()
+    state.client.hasAttachmentByHash = vi
+      .fn()
       .mockResolvedValueOnce({ exists: true, id: "existing" })
       .mockResolvedValueOnce({ exists: true, id: "existing", canReuse: true });
     state.client.uploadAttachmentByHash = vi.fn().mockResolvedValue({ id: "alias" });
@@ -191,10 +350,16 @@ describe("sync failure recovery", () => {
 
     await run();
     expect(state.client.hasAttachmentByHash.mock.calls).toEqual([
-      ["same-hash", "existing"], ["same-hash", "alias"],
+      ["same-hash", "existing"],
+      ["same-hash", "alias"],
     ]);
     expect(state.client.uploadAttachmentByHash).toHaveBeenCalledWith(
-      "same-hash", "n", "two.png", null, "remote", "alias",
+      "same-hash",
+      "n",
+      "two.png",
+      null,
+      "remote",
+      "alias",
     );
     expect(state.remote.downloadAttachmentByHash).not.toHaveBeenCalled();
     expect(state.client.advanceSyncCursor.mock.calls).toEqual([["in:remote", 10]]);
@@ -240,7 +405,6 @@ describe("sync failure recovery", () => {
       setProtectedSession: vi.fn(),
       showToast: vi.fn(),
       isDesktopApp: true,
-      editing: false,
     });
     expect(await hook.checkSyncState()).toBe("pending");
   });

@@ -15,3 +15,4 @@
 @import "./styles/features/command-palette.css";
 @import "./styles/responsive/breakpoints.css";
 @import "./styles/responsive/capacitor.css";
+@import "./styles/workspace/note-interaction.css";

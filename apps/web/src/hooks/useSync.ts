@@ -15,7 +15,7 @@ import {
   SYSTEM_ROOT_NOTE_ID,
   SYSTEM_TRASH_NOTE_ID,
 } from "@ygdria/shared";
-import { localSyncPeerId, isRebaselineRequiredError } from "../lib/syncIdentity";
+import { confirmRemoteCursor, localSyncPeerId, isRebaselineRequiredError } from "../lib/syncIdentity";
 import {
   assertAuthConfigSupported,
   deriveAccessSecret,
@@ -136,15 +136,15 @@ type UseSyncOptions = {
   ) => void;
   showToast: (message: string) => void;
   isDesktopApp: boolean;
-  /** Whether the user is currently editing a note. Auto-sync is suppressed while true. */
-  editing: boolean;
+  dirty?: boolean;
+  isBlocked?: (id: string) => boolean;
+  hasDrafts?: () => boolean;
+  draftBase?: (id: string) => { version: number; updatedAt: string } | undefined;
 };
 
 export type AutoSyncOptions = {
   state: "unconfigured" | "synced" | "pending";
-  editing: boolean;
   syncing: boolean;
-  syncConflictsLen: number;
   remoteReauthRequired: boolean;
   remoteClientAvailable: boolean;
   isDesktop: boolean;
@@ -177,10 +177,8 @@ export function protectedSessionSyncAction(
 export function shouldAutoSync(opts: AutoSyncOptions): boolean {
   return opts.state === "pending" &&
     opts.isDesktop &&
-    !opts.editing &&
     !opts.syncing &&
     !opts.syncLocked &&
-    opts.syncConflictsLen === 0 &&
     !opts.remoteReauthRequired &&
     opts.remoteClientAvailable;
 }
@@ -200,7 +198,7 @@ export function useSync({
   setProtectedSession,
   showToast,
   isDesktopApp,
-  editing,
+  dirty = false, isBlocked, hasDrafts, draftBase,
 }: UseSyncOptions) {
   const queryClient = useQueryClient();
   // --- Remote client state ---
@@ -262,10 +260,6 @@ export function useSync({
   }, [syncConflictsByPeer, lastSyncedAtByPeer]);
   const syncEpochRef = useRef(0);
   const [syncAfterBootstrap, setSyncAfterBootstrap] = useState(false);
-  // Keep a ref to `editing` so the 15 s interval callback always reads the
-  // latest value instead of a stale closure captured at effect creation time.
-  const editingRef = useRef(editing);
-  editingRef.current = editing;
   // Refs mirror the corresponding state values so the periodic-check effect
   // can read the latest values without listing them as dependencies (which
   // would re-run the effect and add extra checks beyond the 15 s tick).
@@ -273,8 +267,6 @@ export function useSync({
   syncingRef.current = syncing;
   const syncConflictsByPeerRef = useRef(syncConflictsByPeer);
   syncConflictsByPeerRef.current = syncConflictsByPeer;
-  const syncConflictsRef = useRef(syncConflicts);
-  syncConflictsRef.current = syncConflicts;
   const remoteReauthRequiredRef = useRef(remoteReauthRequired);
   remoteReauthRequiredRef.current = remoteReauthRequired;
   const remoteClientRef = useRef(remoteClient);
@@ -282,6 +274,7 @@ export function useSync({
   // Synchronous lock shared by every sync entry point, including the manual,
   // bootstrap and auto-sync paths.
   const syncLockRef = useRef(false);
+  const overlappingEdits = useRef(new Map<string, Map<string, RejectedSyncChange>>());
 
   // --- Remote client init ---
   useEffect(() => {
@@ -380,7 +373,7 @@ export function useSync({
     const syncEpoch = ++syncEpochRef.current;
     setSyncing(true);
     setSyncProgress(t(locale, "syncPreparing"));
-    void (async () => {
+    return (async () => {
       // A desktop mirror is a separate SQLite library. Sync deliberately does
       // not replicate protected_session_* settings. The first configured
       // device seeds an empty server; once present, the server record is
@@ -423,6 +416,23 @@ export function useSync({
           }));
         }
       }
+      const peer = remoteClient.peerId();
+      const overlaps = overlappingEdits.current.get(peer) ?? new Map<string, RejectedSyncChange>();
+      overlappingEdits.current.set(peer, overlaps);
+      const blocked = (id: string) =>
+        Boolean(
+          isBlocked?.(id) ||
+          syncConflictsByPeerRef.current[remoteClient.peerId()]?.some((item) => item.noteId === id),
+        );
+      type Change = Awaited<ReturnType<YgdriaClient["syncChanges"]>>["changes"][number];
+      const canTransfer = (change: Change) => {
+        if (change.entityType === "note") return !blocked(change.entityId);
+        const row = change.data;
+        return ![row?.noteId, row?.sourceNoteId, row?.targetNoteId].some(
+          (id) => typeof id === "string" && blocked(id),
+        );
+      };
+      let deferred = false;
       const BATCH_CONTENT_CHUNK_SIZE = 80;
       const hydrateNoteContents = async <
         T extends { entityType: string; changeKind: string; data: Record<string, unknown> | null },
@@ -476,7 +486,30 @@ export function useSync({
             setSyncItemCount((current) => ({ ...current, [direction]: page.changes.length }));
           }
           try {
-            return { ...page, hydrated: await hydrateNoteContents(page.changes, source) };
+            const ready = page.changes.filter(canTransfer);
+            const hydrated = (await hydrateNoteContents(ready, source)).filter(canTransfer);
+            // Each direction has a single durable cursor. Process independent rows
+            // but never acknowledge a page containing a deferred change.
+            const held = hydrated.length !== page.changes.length;
+            if (held && direction === "in") {
+              // Preserve the remote revision seen during typing before a later
+              // upload of the just-saved draft can win by timestamp alone.
+              for (const change of page.changes) {
+                if (change.entityType !== "note" || !change.data) continue;
+                const base = draftBase?.(change.entityId);
+                const version = Number(change.data.version);
+                const updated = Number(change.data.updatedAt);
+                if (base && Number.isFinite(version) && Number.isFinite(updated) &&
+                    (version > base.version || updated > Date.parse(base.updatedAt))) {
+                  overlaps.set(change.entityId, {
+                    entityId: change.entityId, entityType: "note",
+                    localVersion: version, localUpdatedAt: updated,
+                  });
+                }
+              }
+            }
+            if (held) deferred = true;
+            return { ...page, hydrated, held };
           } catch (error) {
             // A concurrent save or deletion can invalidate a hash between
             // reading metadata and fetching the body. Refresh the same page.
@@ -560,20 +593,32 @@ export function useSync({
           }
         });
       };
-      const peer = remoteClient.peerId();
       // Edits rejected by last-write-wins during this sync, in either push
       // direction. Captured here (upload rejections before the download phase
       // can overwrite the losing local edit; download rejections before the
       // next upload can overwrite the losing remote edit) so the panel can
       // show exactly what was discarded.
-      const persistConflict = async (rejected: RejectedSyncChange[], direction: SyncConflictDirection) => {
+      const persistConflict = async (
+        rejected: RejectedSyncChange[],
+        direction: SyncConflictDirection,
+        onlyIfDifferent = false,
+      ) => {
         for (const change of rejected) {
           if (change.entityType !== "note") continue;
           // A server that has not been upgraded yet can still report system
           // notes as rejected; they are provisioned locally and cannot be
           // resolved through the note API, so they are not user conflicts.
           if (SYSTEM_NOTE_IDS.has(change.entityId)) continue;
-          const conflict = await buildConflict(change, peer, direction);
+          const conflict = await buildConflict(change, peer, direction, onlyIfDifferent);
+          if (
+            onlyIfDifferent &&
+            (conflict.isProtected ||
+              conflict.theirsContent === undefined ||
+              !conflict.mineVersion ||
+              (conflict.title === conflict.theirsTitle &&
+                JSON.stringify(conflict.mineContent) === JSON.stringify(conflict.theirsContent)))
+          )
+            continue;
           const current = syncConflictsByPeerRef.current;
           const byId = new Map((current[peer] ?? []).map((item) => [item.noteId, item]));
           byId.set(conflict.noteId, conflict);
@@ -588,6 +633,7 @@ export function useSync({
         rejected: RejectedSyncChange,
         peerId: string,
         direction: SyncConflictDirection,
+        requireSnapshots = false,
       ): Promise<SyncConflict> => {
         const base = {
           noteId: rejected.entityId,
@@ -610,7 +656,8 @@ export function useSync({
             theirsTitle = typeof remoteNote.title === "string" ? remoteNote.title : undefined;
             theirsContent = remoteNote.content ?? null;
           }
-        } catch {
+        } catch (error) {
+          if (requireSnapshots && (error as { statusCode?: number })?.statusCode !== 404) throw error;
           /* the dialog falls back to a live remote fetch */
         }
         try {
@@ -633,7 +680,8 @@ export function useSync({
               ...(theirsContent !== undefined ? { theirsContent } : {}),
             };
           }
-        } catch {
+        } catch (error) {
+          if (requireSnapshots && (error as { statusCode?: number })?.statusCode !== 404) throw error;
           /* fall through to a metadata-only conflict record */
         }
         return {
@@ -661,13 +709,16 @@ export function useSync({
        * cursor confirmation is what lifts that gate and re-registers this
        * device, so it must run even when the snapshot came back empty.
        */
+      const snapshotBlocked = () => hasDrafts?.() || syncConflictsByPeerRef.current[peer]?.length;
       const rebaselineFromSnapshotAttempt = async () => {
+        if (snapshotBlocked()) { deferred = true; return; }
         const sessionId = crypto.randomUUID();
         const presentIds: string[] = [];
         let snapshot = await remoteClient.syncSnapshot(0, 500, true, selfPeer, sessionId);
         while (snapshot.changes.length) {
           setSyncProgress(`${t(locale, "syncDownloadBaseline")} · ${snapshot.changes.length}`);
           const hydrated = await hydrateNoteContents(snapshot.changes, remoteClient, sessionId);
+          if (snapshotBlocked()) { deferred = true; return; }
           for (const change of snapshot.changes)
             if (change.entityType === "note" && change.changeKind !== "deleted") presentIds.push(change.entityId);
           const pushResult = await client.pushSyncChanges(hydrated, "remote", undefined,
@@ -679,12 +730,13 @@ export function useSync({
           if (!snapshot.hasMore) break;
           snapshot = await remoteClient.syncSnapshot(snapshot.cursor, 500, true, selfPeer, sessionId);
         }
+        if (snapshotBlocked()) { deferred = true; return; }
         if (snapshot.authoritative) {
           const result = await client.reconcileSnapshot(peer, presentIds, t(locale, "syncRecoverySuffix"), snapshot.generation ?? 0);
           if (result.recovered.length) showToast(t(locale, "syncRecoveredNotes", { count: String(result.recovered.length) }));
         }
         await client.advanceSyncCursor(`in:${peer}`, snapshot.maxChangeId);
-        await remoteClient.advanceSyncCursor(selfPeer, snapshot.maxChangeId, sessionId);
+        await confirmRemoteCursor(remoteClient, selfPeer, snapshot.maxChangeId, sessionId);
       };
       const rebaselineFromSnapshot = async () => {
         for (let attempt = 0; ; attempt++) {
@@ -697,55 +749,85 @@ export function useSync({
         }
       };
       const runSyncPass = async () => {
+        for (const [id, change] of overlaps) {
+          if (blocked(id)) continue;
+          await persistConflict([change], "download", true);
+          overlaps.delete(id);
+        }
         let incomingCursor = await client.getSyncCursor(`in:${peer}`);
         if (incomingCursor.advancedAt === null) {
           await rebaselineFromSnapshot();
+          if (deferred) return;
           incomingCursor = await client.getSyncCursor(`in:${peer}`);
         }
         // Repair an interrupted remote acknowledgement, even on an empty pull.
-        await remoteClient.advanceSyncCursor(selfPeer, incomingCursor.lastAdvanceId);
+        await confirmRemoteCursor(remoteClient, selfPeer, incomingCursor.lastAdvanceId);
         const outgoingCursor = await client.getSyncCursor(`out:${peer}`);
-        const readOutgoing = (cursor: number) => readIncrementalPage(client,
-          () => client.syncChanges(cursor, 500, undefined, true), "out");
+        const readOutgoing = (cursor: number) =>
+          readIncrementalPage(
+            client,
+            () => client.syncChanges(cursor, 500, undefined, true),
+            "out",
+          );
         let outgoing = await readOutgoing(outgoingCursor.lastAdvanceId);
+        let holdUpload = false;
         while (outgoing.changes.length) {
-          const pushResult = await remoteClient.pushSyncChanges(
-            outgoing.hydrated,
-            undefined,
-            selfPeer,
-            (rejected) => persistConflict(rejected, "upload"),
-          );
-          const rejectedNotes = new Set(
-            pushResult.rejected.filter((r) => r.entityType === "note").map((r) => r.entityId),
-          );
-          await copyAttachments(outgoing.changes, client, remoteClient, undefined, rejectedNotes);
-          await client.advanceSyncCursor(`out:${peer}`, outgoing.cursor);
+          holdUpload ||= outgoing.held;
+          if (outgoing.hydrated.length) {
+            const pushResult = await remoteClient.pushSyncChanges(
+              outgoing.hydrated,
+              undefined,
+              selfPeer,
+              (rejected) => persistConflict(rejected, "upload"),
+            );
+            const rejectedNotes = new Set(
+              pushResult.rejected.filter((r) => r.entityType === "note").map((r) => r.entityId),
+            );
+            await copyAttachments(
+              outgoing.hydrated,
+              client,
+              remoteClient,
+              undefined,
+              rejectedNotes,
+            );
+          }
+          if (!holdUpload) await client.advanceSyncCursor(`out:${peer}`, outgoing.cursor);
           if (!outgoing.hasMore) break;
           outgoing = await readOutgoing(outgoing.cursor);
         }
-        const readIncoming = (cursor: number) => readIncrementalPage(remoteClient,
-          () => remoteClient.syncChanges(cursor, 500, undefined, true, selfPeer), "in");
+        const readIncoming = (cursor: number) =>
+          readIncrementalPage(
+            remoteClient,
+            () => remoteClient.syncChanges(cursor, 500, undefined, true, selfPeer),
+            "in",
+          );
         let incoming = await readIncoming(incomingCursor.lastAdvanceId);
+        let holdDownload = false;
         while (incoming.changes.length) {
-          // The local database also applies last-write-wins: a newer local note
-          // rejects the incoming remote change. Surface that divergence too —
-          // the next upload would otherwise overwrite the remote edit silently.
-          const pushResult = await client.pushSyncChanges(
-            incoming.hydrated,
-            "remote",
-            undefined,
-            (rejected) => persistConflict(rejected, "download"),
-            peer,
-          );
-          const rejectedNotes = new Set(
-            pushResult.rejected.filter((r) => r.entityType === "note").map((r) => r.entityId),
-          );
-          await copyAttachments(incoming.changes, remoteClient, client, "remote", rejectedNotes);
-          await client.advanceSyncCursor(`in:${peer}`, incoming.cursor);
-          // Mirror the position back to the remote. Without this the server
-          // never learns that anyone consumed the batch, so its change log and
-          // the tombstones behind it could never be pruned.
-          await remoteClient.advanceSyncCursor(selfPeer, incoming.cursor);
+          holdDownload ||= incoming.held;
+          if (incoming.hydrated.length) {
+            // The local database also applies last-write-wins: a newer local note
+            // rejects the incoming remote change. Surface that divergence too —
+            // the next upload would otherwise overwrite the remote edit silently.
+            const pushResult = await client.pushSyncChanges(
+              incoming.hydrated,
+              "remote",
+              undefined,
+              (rejected) => persistConflict(rejected, "download"),
+              peer,
+            );
+            const rejectedNotes = new Set(
+              pushResult.rejected.filter((r) => r.entityType === "note").map((r) => r.entityId),
+            );
+            await copyAttachments(incoming.hydrated, remoteClient, client, "remote", rejectedNotes);
+          }
+          if (!holdDownload) {
+            await client.advanceSyncCursor(`in:${peer}`, incoming.cursor);
+            // Mirror the position back to the remote. Without this the server
+            // never learns that anyone consumed the batch, so its change log and
+            // the tombstones behind it could never be pruned.
+            await confirmRemoteCursor(remoteClient, selfPeer, incoming.cursor);
+          }
           if (!incoming.hasMore) break;
           incoming = await readIncoming(incoming.cursor);
         }
@@ -754,18 +836,22 @@ export function useSync({
         await runSyncPass();
       } catch (error) {
         if (!isRebaselineRequiredError(error, SYNC_REBASELINE_REQUIRED)) throw error;
-        // The server dropped this device's cursor after a long silence and now
-        // refuses incremental traffic from it. Rebuild from the snapshot rather
-        // than reporting a failure the user has no way to act on.
-        setSyncProgress(t(locale, "syncRebaselining"));
+        if (!snapshotBlocked()) setSyncProgress(t(locale, "syncRebaselining"));
         await rebaselineFromSnapshot();
-        await runSyncPass();
+        if (!deferred) await runSyncPass();
       }
       await refreshTree();
       // Sync writes remote changes directly into the local database. Refresh
       // the note queries as well so an already-open note does not keep showing
       // the pre-sync content from React Query's cache.
       await queryClient.invalidateQueries({ queryKey: ["note"] });
+      if (deferred) {
+        if (syncEpoch === syncEpochRef.current) {
+          setSyncState("pending");
+          setSyncItemCount({ out: 0, in: 0 });
+        }
+        return;
+      }
       const finalState = await computeSyncState(peer);
       if (syncEpoch === syncEpochRef.current) setSyncState(finalState);
       if (syncEpoch === syncEpochRef.current) {
@@ -813,31 +899,12 @@ export function useSync({
     queryClient,
     remoteClient,
     showSyncComplete,
+    isBlocked, hasDrafts, draftBase,
     showToast,
   ]);
 
-  // --- Periodic sync state check + auto-sync (desktop only) ---
-  //
-  // Runs checkSyncState() every 15 s and on window focus. After the check
-  // completes, if all auto-sync preconditions are met, syncNow() is called.
-  //
-  // Auto-sync preconditions (all must be true):
-  //   1. checkSyncState returned "pending"
-  //   2. isDesktopApp === true (auto-sync is desktop-only)
-  //   3. User is NOT currently editing (editingRef)
-  //   4. No sync is already in progress (syncingRef)
-  //   5. syncLockRef is not held (prevents concurrent auto-sync calls)
-  //   6. No pending sync conflicts (syncConflictsRef)
-  //   7. Remote does not require re-authentication (remoteReauthRequiredRef)
-  //   8. Remote client is configured and available (remoteClientRef)
-  //
-  // Effect dependencies are deliberately limited to [checkSyncState, isDesktopApp]
-  // so the interval is not restarted or re-triggered by syncing / conflict /
-  // reauth state changes. All of those are read via refs at call time.
-  //
-  // Failure handling: a failed sync sets syncState back to "pending" and the
-  // next 15 s tick will retry. Conflicts or auth failures suppress auto-sync
-  // until the user resolves them manually.
+  // Poll independently of view mode. Each batch checks draft and conflict state.
+  const checkAfterWrite = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     let cancelled = false;
     const refreshSyncState = () => {
@@ -848,9 +915,7 @@ export function useSync({
           if (
             !shouldAutoSync({
               state,
-              editing: editingRef.current,
               syncing: syncingRef.current,
-              syncConflictsLen: syncConflictsRef.current.length,
               remoteReauthRequired: remoteReauthRequiredRef.current,
               remoteClientAvailable: Boolean(remoteClientRef.current),
               isDesktop: isDesktopApp,
@@ -877,56 +942,23 @@ export function useSync({
     refreshSyncState();
     const interval = window.setInterval(refreshSyncState, 15_000);
     window.addEventListener("focus", refreshSyncState);
+    checkAfterWrite.current = refreshSyncState;
     return () => {
       cancelled = true;
       window.clearInterval(interval);
       window.removeEventListener("focus", refreshSyncState);
+      checkAfterWrite.current = undefined;
     };
   }, [checkSyncState, isDesktopApp]);
 
-  // --- Auto-sync on editing exit (desktop only) ---
-  //
-  // When the user finishes editing (editing transitions from true to false),
-  // immediately run a sync state check. If the check returns "pending" and all
-  // auto-sync preconditions are met (same rules as the periodic check above),
-  // trigger syncNow() without waiting for the next 15 s tick.
-  const prevEditingRef = useRef(editing);
+  // Check immediately when the last local write or conflict has settled.
+  const busy = dirty || syncConflicts.length > 0;
+  const previousBusy = useRef(busy);
   useEffect(() => {
-    const wasEditing = prevEditingRef.current;
-    prevEditingRef.current = editing;
-    // Only act on the true → false transition, and only on desktop.
-    if (!wasEditing || editing || !isDesktopApp) return;
-    const authEpoch = remoteAuthEpochRef.current;
-    // Immediately check sync state and auto-sync if pending.
-    void checkSyncState()
-      .then((state) => {
-        if (
-          !shouldAutoSync({
-            state,
-            editing: editingRef.current,
-            syncing: syncingRef.current,
-            syncConflictsLen: syncConflictsRef.current.length,
-            remoteReauthRequired: remoteReauthRequiredRef.current,
-            remoteClientAvailable: Boolean(remoteClientRef.current),
-            isDesktop: isDesktopApp,
-            syncLocked: syncLockRef.current,
-          })
-        )
-          return;
-        syncNow();
-      })
-      .catch((error) => {
-        console.error("Unable to check sync status on editing exit", error);
-        setSyncState("pending");
-        if (
-          isDesktopApp &&
-          isInvalidDeviceToken(error) &&
-          authEpoch === remoteAuthEpochRef.current &&
-          !remoteReauthInProgressRef.current
-        )
-          setRemoteReauthRequired(true);
-      });
-  }, [editing, isDesktopApp, checkSyncState, syncNow]);
+    const wasBusy = previousBusy.current;
+    previousBusy.current = busy;
+    if (wasBusy && !busy && isDesktopApp) checkAfterWrite.current?.();
+  }, [busy, isDesktopApp]);
 
   // --- Sync after bootstrap ---
   useEffect(() => {
@@ -1020,7 +1052,7 @@ export function useSync({
       const selfPeer = localSyncPeerId();
       const sessionId = crypto.randomUUID();
       const snapshot = await remote.syncSnapshot(0, 1, true, selfPeer, sessionId);
-      await remote.advanceSyncCursor(selfPeer, snapshot.maxChangeId, sessionId);
+      await confirmRemoteCursor(remote, selfPeer, snapshot.maxChangeId, sessionId);
       await client.advanceSyncCursor(`in:${target.origin}`, snapshot.maxChangeId);
       setRemoteClient(remote);
       setPendingSyncServerUrl(target.origin);

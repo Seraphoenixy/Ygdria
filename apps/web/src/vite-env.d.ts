@@ -9,6 +9,7 @@ declare module "jsdom" {
 interface Window {
   ygdria?: {
     connection: () => Promise<{ baseUrl: string; token?: string }>;
+    onBeforeClose?: (flush: () => Promise<boolean>) => () => void;
     windowControl?: (action: "minimize" | "toggle-maximize" | "close") => Promise<boolean>;
     openTabWindow?: (tab: unknown) => Promise<void>;
     zoom?: (direction: number) => Promise<number | undefined>;

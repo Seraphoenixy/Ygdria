@@ -17,6 +17,19 @@ import { Capacitor } from "@capacitor/core";
  */
 export type AndroidBackHandler = () => boolean;
 
+/** A single press consumes one layer. Tab navigation runs after these actions. */
+export function handleNoteBack(
+  keyboardOpen: boolean,
+  hideKeyboard: () => void,
+  finishEditing?: () => void,
+  exitFocus?: () => void,
+): boolean {
+  const action = keyboardOpen ? hideKeyboard : finishEditing ?? exitFocus;
+  if (!action) return false;
+  action();
+  return true;
+}
+
 const handlers = new Set<AndroidBackHandler>();
 let listening = false;
 

@@ -1,4 +1,5 @@
 import { Capacitor } from "@capacitor/core";
+import { App } from "@capacitor/app";
 import { StatusBar, Style } from "@capacitor/status-bar";
 import { Keyboard, KeyboardResize } from "@capacitor/keyboard";
 import { SplashScreen } from "@capacitor/splash-screen";
@@ -29,6 +30,9 @@ export async function initCapacitor(): Promise<void> {
   if (initialized || !isNative()) return;
   initialized = true;
   document.body.classList.add("capacitor-native");
+  // Native suspension can precede visibilitychange in the WebView.
+  void App.addListener("pause", () => window.dispatchEvent(new Event("ygdria:pause")))
+    .catch(() => { /* Browser visibility and pagehide still flush drafts. */ });
 
   // Status bar: let content run underneath and follow the system appearance.
   try {

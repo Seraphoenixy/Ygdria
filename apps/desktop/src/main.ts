@@ -322,6 +322,30 @@ async function createWindow(initialTab?: unknown) {
       sandbox: true,
     },
   });
+  const target = window;
+  let ready = false;
+  let waiting = false;
+  target.webContents.on("did-start-navigation", (_event, _url, sameDocument, mainFrame) => {
+    if (mainFrame && !sameDocument) ready = waiting = false;
+  });
+  target.webContents.ipc.on("ygdria:flush-ready", (event, value) => {
+    if (event.senderFrame === target.webContents.mainFrame) ready = value === true;
+  });
+  target.webContents.ipc.on("ygdria:flush-result", (event, saved) => {
+    if (event.senderFrame !== target.webContents.mainFrame || !waiting) return;
+    waiting = false;
+    if (saved === true) {
+      ready = false;
+      target.close();
+    }
+  });
+  target.on("close", (event) => {
+    if (!ready || target.webContents.isCrashed() || isQuitting()) return;
+    event.preventDefault();
+    if (waiting) return;
+    waiting = true;
+    target.webContents.send("ygdria:flush");
+  });
   // A note is rendered in the app's own origin.  Its hyperlinks must never
   // replace that renderer or create an untrusted Electron window.
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -573,6 +597,12 @@ app
   });
 app.on("before-quit", (event) => {
   if (isQuitting()) return;
+  const windows = BrowserWindow.getAllWindows();
+  if (windows.length) {
+    event.preventDefault();
+    for (const target of windows) target.close();
+    return;
+  }
   // Keep Electron alive until Fastify closes its sole SQLite connection. The
   // close hook checkpoints and truncates the WAL before releasing the database.
   event.preventDefault();

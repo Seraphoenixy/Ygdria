@@ -1,0 +1,225 @@
+.content .note-toolbar .toolbar-actions {
+  flex: none;
+}
+.draft-alert {
+  position: fixed;
+  bottom: calc(12px + var(--sab, 0px) + var(--mt-tabbar-h, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 86vw;
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--elevation-2);
+  background: var(--color-surface);
+  color: var(--color-danger);
+  z-index: 35;
+}
+.content .note-toolbar .toolbar-actions > button.note-mode-action {
+  min-height: 28px;
+  margin: 0;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-accent-strong);
+  background: var(--color-accent-soft);
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
+}
+.content .note-toolbar .toolbar-actions > button.note-mode-action:hover,
+.content.is-editing .note-toolbar .toolbar-actions > button.note-mode-action {
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+}
+.content .note-toolbar .toolbar-actions > button.focus-action {
+  background: transparent;
+  color: var(--color-fg-muted);
+  margin: 0;
+  padding: 7px;
+}
+.content .note-toolbar .toolbar-actions > button.focus-action:hover,
+.content .note-toolbar .toolbar-actions > button.focus-action[aria-pressed="true"] {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+.note-save-state {
+  color: var(--color-fg-muted);
+  white-space: nowrap;
+  font-size: 12px;
+  margin-inline-end: 4px;
+}
+.note-save-state.is-saved {
+  color: var(--color-success);
+}
+.content .note-toolbar .toolbar-actions .note-save-state button {
+  color: var(--color-danger);
+  text-decoration: underline;
+  font: inherit;
+  padding: 5px;
+}
+.ygdria-editor[contenteditable="false"] img {
+  cursor: zoom-in;
+}
+.note-image-preview {
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: auto;
+  max-width: 96vw;
+  max-height: 94dvh;
+  cursor: zoom-out;
+}
+.note-image-preview::backdrop {
+  background: color-mix(in srgb, var(--color-fg) 64%, transparent);
+}
+.note-image-preview img {
+  display: block;
+  object-fit: contain;
+  max-width: 96vw;
+  max-height: 94dvh;
+}
+.note-image-preview button {
+  position: absolute;
+  inset: 8px 8px auto auto;
+  background: var(--color-surface);
+  color: var(--color-fg);
+  border-radius: var(--radius-circle);
+  padding: 8px;
+}
+
+body.reading-mode main:not(.device-access-shell) {
+  grid-template-columns: minmax(0, 1fr);
+}
+body.reading-mode
+  main
+  > :is(
+    .quickbar,
+    .note-tree-panel,
+    .sidebar-resizer,
+    .note-inspector,
+    .inspector-resizer,
+    .mobile-tab-bar,
+    .tree-drawer-scrim,
+    .inspector-drawer-scrim
+  ),
+body.reading-mode .note-tabs,
+body.reading-mode .note-toolbar :is(.mobile-tree-toggle, .inspector-toolbar-toggle) {
+  display: none !important;
+}
+body.reading-mode main > .content {
+  position: relative;
+  grid-area: 1 / 1;
+  padding-bottom: var(--sab, 0px);
+}
+body.reading-mode .document-scroll > article.note-content {
+  max-width: 840px;
+  margin-inline: auto;
+  padding-inline: clamp(16px, 4vw, 40px);
+  padding-bottom: 12vh;
+}
+body.reading-mode .content .note-toolbar {
+  top: 0;
+}
+body.reading-mode .desktop-window-content .note-toolbar {
+  padding-right: 148px;
+  -webkit-app-region: drag;
+}
+body.reading-mode .note-toolbar :is(button, .toolbar-actions, .crumb) {
+  -webkit-app-region: no-drag;
+}
+@media (hover: hover) and (min-width: 681px) {
+  body.reading-mode .content .note-toolbar {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 42px;
+    opacity: 0;
+    transition: opacity 140ms;
+    background: var(--color-surface);
+    box-shadow: var(--elevation-1);
+  }
+  body.reading-mode
+    .content
+    .note-toolbar:is(:hover, :focus-within, :has([role="menu"], .is-failed, .is-conflict)) {
+    opacity: 1;
+  }
+  body.reading-mode .document-scroll > article.note-content {
+    margin-top: 52px;
+  }
+  body.reading-mode .content > .editor-toolbar {
+    position: absolute;
+    inset: 42px 0 auto;
+    z-index: 9;
+    visibility: hidden;
+  }
+  body.reading-mode .note-toolbar:is(:hover, :focus-within) + .editor-toolbar[aria-hidden="false"],
+  body.reading-mode .content > .editor-toolbar:is(:hover, :focus-within),
+  body.reading-mode .content:has(.editor-toolbar:hover) .note-toolbar {
+    visibility: visible;
+    opacity: 1;
+  }
+  body.reading-mode .content:has(> .editor-toolbar) .document-scroll > article.note-content {
+    margin-top: 98px;
+  }
+}
+
+.phone .content .note-toolbar {
+  backdrop-filter: none;
+  padding-inline: 8px;
+  gap: 4px;
+}
+.phone .content .note-toolbar .toolbar-actions {
+  gap: 2px;
+}
+.phone .content .note-toolbar .toolbar-actions > button.note-mode-action {
+  min-height: 36px;
+  padding-inline: 10px;
+}
+.phone .content:not(.is-editing) .note-toolbar .toolbar-actions > button.note-mode-action {
+  position: fixed;
+  right: calc(16px + var(--sar, 0px));
+  bottom: calc(16px + var(--mt-tabbar-h) + var(--sab, 0px));
+  min-height: 46px;
+  padding-inline: 16px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  box-shadow: var(--elevation-2);
+}
+.phone
+  body.reading-mode
+  .content:not(.is-editing)
+  .note-toolbar
+  .toolbar-actions
+  > button.note-mode-action {
+  bottom: calc(16px + var(--sab, 0px));
+}
+.phone .content > .editor-toolbar {
+  order: 5;
+  border-top: 1px solid var(--color-border);
+  border-bottom: 0;
+}
+.phone .note-save-state {
+  font-size: 11px;
+  margin: 0;
+}
+.phone .content:has(.note-save-state:is(.is-failed, .is-conflict)) .crumb {
+  display: none;
+}
+.phone .document-scroll > article.note-content {
+  padding-bottom: 80px;
+}
+.phone .ygdria-editor {
+  scroll-margin-bottom: 64px;
+}
+@media (max-width: 380px) {
+  .phone .content.is-editing .note-mode-action span,
+  .phone .content.is-editing .crumb-root {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.reading-mode .content .note-toolbar {
+    transition: none;
+  }
+}

@@ -1,10 +1,13 @@
 import { mkdtemp, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyMigrations,
+  advanceCursor,
   createDatabase,
+  expireInactivePeers,
   getMaxChangeId,
   recordChange,
   runSyncDataMaintenance,
@@ -19,6 +22,97 @@ afterEach(async () => {
 });
 
 describe("server retention scheduling", () => {
+  it("recognizes the exact installation position saved before the receipt migration", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ygdria-upgrade-"));
+    roots.push(root);
+    const path = join(root, "notes.db");
+    const { sqlite } = createDatabase(path);
+    applyMigrations(sqlite);
+    const peerId = randomUUID();
+    const cursor = getMaxChangeId(sqlite);
+    advanceCursor(sqlite, `device:${randomUUID()}:peer:${peerId}`, cursor);
+    sqlite.exec("UPDATE sync_cursors SET advanced_at=0");
+    recordChange(sqlite, "note", "later", "deleted");
+    sqlite.close();
+    const app = buildApp({ databaseUrl: path, maintenanceIntervalMs: 0 });
+    const id = randomUUID();
+    app.addHook("onRequest", async (req) => {
+      req.device = { id, label: "test", createdAt: 0, lastActiveAt: 0 };
+    });
+    const confirm = (position: number, peer = peerId) =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/sync/advance",
+        headers: { "x-ygdria-sync-protocol": "2" },
+        payload: { peerId: peer, cursor: position },
+      });
+    try {
+      expect((await confirm(cursor, randomUUID())).statusCode).toBe(409);
+      expect((await confirm(cursor + 1)).statusCode).toBe(409);
+      expect((await confirm(cursor)).json().receipt).toMatch(/^[a-f0-9]{64}$/);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("resumes a confirmed cursor after restart, login and expiry only while history remains", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ygdria-resume-"));
+    roots.push(root);
+    const path = join(root, "notes.db");
+    const open = (id: string) => {
+      const server = buildApp({ databaseUrl: path, maintenanceIntervalMs: 0 });
+      server.addHook("onRequest", async (req) => {
+        req.device = { id, label: "test", createdAt: 0, lastActiveAt: 0 };
+      });
+      return server;
+    };
+    let server = open("first");
+    const headers = { "x-ygdria-sync-protocol": "2" };
+    const advance = (cursor: number, receipt?: string, peerId = "peer") =>
+      server.inject({
+        method: "POST",
+        url: "/api/v1/sync/advance",
+        headers,
+        payload: { peerId, cursor, receipt },
+      });
+    const { sqlite } = createDatabase(path);
+    try {
+      recordChange(sqlite, "note", "prior", "deleted");
+      const snapshot = await server.inject({ url: "/api/v1/sync/snapshot?peerId=peer", headers });
+      const cursor = snapshot.json().maxChangeId;
+      const { receipt } = (await advance(cursor)).json();
+      expect(receipt).toMatch(/^[a-f0-9]{64}$/);
+      await server.close();
+      recordChange(sqlite, "note", "later", "deleted");
+      server = open("second");
+      expect((await advance(cursor, receipt, "other")).statusCode).toBe(409);
+      expect((await advance(cursor + 1, receipt)).statusCode).toBe(409);
+      expect((await advance(cursor, "0".repeat(64))).statusCode).toBe(409);
+      expect((await advance(cursor, receipt)).statusCode).toBe(200);
+      sqlite.exec("UPDATE sync_cursors SET last_active_at=0");
+      expect(expireInactivePeers(sqlite)).toHaveLength(2);
+      expect((await advance(cursor, receipt)).statusCode).toBe(200);
+      const pull = await server.inject({
+        url: `/api/v1/sync/changes?peerId=peer&cursor=${cursor}`,
+        headers,
+      });
+      expect(pull.json().changes).toContainEqual(
+        expect.objectContaining({ entityId: "later", changeKind: "deleted" }),
+      );
+      const next = await advance(cursor + 1);
+      expect(next.statusCode).toBe(200);
+      expect((await advance(cursor, receipt)).statusCode).toBe(409);
+      sqlite.exec("UPDATE sync_cursors SET last_active_at=0");
+      expireInactivePeers(sqlite);
+      for (const id of ["a", "b", "c"]) recordChange(sqlite, "note", id, "deleted");
+      sqlite.prepare("DELETE FROM sync_change_log WHERE id=?").run(cursor + 3);
+      expect((await advance(cursor + 1, next.json().receipt)).statusCode).toBe(409);
+    } finally {
+      sqlite.close();
+      await server.close();
+    }
+  });
+
   it("blocks legacy and unknown peers after tombstone retirement until a full snapshot is confirmed", async () => {
     const root = await mkdtemp(join(tmpdir(), "ygdria-protocol-"));
     roots.push(root);

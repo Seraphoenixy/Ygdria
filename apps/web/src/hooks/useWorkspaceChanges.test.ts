@@ -52,7 +52,7 @@ describe("external workspace change observation", () => {
     expect(state.options.refetchInterval).toBe(2000);
     expect(state.options.refetchIntervalInBackground).toBe(false);
   });
-  it("refreshes structure while editing but defers note refresh until editing ends", () => {
+  it("refreshes structure but defers the current note until the draft is saved", () => {
     render(1);
     state.invalidate.mockClear();
     render(2, true);

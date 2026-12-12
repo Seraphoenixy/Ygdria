@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
-import { Archive, ArchiveRestore, Lock } from "lucide-react";
+import { Archive, ArchiveRestore, Lock, X } from "lucide-react";
+import { readSettings } from "../settings/settingsStore";
+import { isPhoneLayout } from "../../lib/mobileLayout";
+import type { FocusTarget } from "../../hooks/useNotePosition";
 import { YgdriaClient } from "@ygdria/api-client";
 import { YgdriaEditor } from "@ygdria/editor";
 import { t, type Locale } from "../../lib/i18n";
@@ -21,7 +24,7 @@ export type NoteContentData = {
   tags?: string[];
 };
 
-export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, childNotes, childrenByParent, client, onSaveContent, onSaveTitle, onOpenChild, onChildMore, onUnarchive, onEditorReady, onNavigateNote, session, markdownView, onUnlock, onUploadError }: {
+export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, childNotes, childrenByParent, client, onSaveContent, onSaveTitle, onOpenChild, onChildMore, onUnarchive, onEditorReady, onNavigateNote, session, markdownView, onUnlock, onUploadError, onEnterEdit, prepareInput }: {
   note: NoteContentData;
   searchSnippet?: string;
   editing: boolean;
@@ -32,6 +35,8 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
   client: YgdriaClient;
   onSaveContent: (content: any) => void;
   onSaveTitle: (title: string) => void;
+  onEnterEdit?: (target: FocusTarget) => void;
+  prepareInput?: (commit: () => void, field?: "title" | "markdown") => void;
   onOpenChild: (placement: TreePlacement) => void;
   onChildMore: (placement: TreePlacement, event: MouseEvent<HTMLButtonElement>) => void;
   onUnarchive: () => void;
@@ -42,6 +47,13 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
   onUnlock?: () => void;
   onUploadError?: (message: string) => void;
 }) {
+  const editorRef = useRef<Parameters<NonNullable<React.ComponentProps<typeof YgdriaEditor>["onEditorReady"]>>[0] | null>(null);
+  const ready = (editor: NonNullable<typeof editorRef.current>) => {
+    editorRef.current = editor;
+    onEditorReady?.(editor);
+  };
+  useEffect(() => () => onEditorReady?.(null), [onEditorReady, note.id, note.isProtected && session?.isUnlocked]);
+  const [image, setImage] = useState<{ src: string; alt: string } | null>(null);
   const [decryptedPayload, setDecryptedPayload] = useState<ProtectedPayload | null>(null);
   const [protectedDecryptFailed, setProtectedDecryptFailed] = useState(false);
   // A note switch renders before its decryption effect runs. Associate the
@@ -50,19 +62,11 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
   const [decryptedPayloadNoteId, setDecryptedPayloadNoteId] = useState<string | null>(null);
   const [title, setTitle] = useState(note.title);
   const [tagDraft, setTagDraft] = useState<string[] | null>(null);
-  const decryptingRef = useRef(false);
   // Encryption completes asynchronously. Keep the latest complete payload
   // locally and discard older crypto completions so they cannot become stale
   // writes after a newer edit.
   const protectedPayloadRef = useRef<ProtectedPayload | null>(null);
-  const protectedSaveGenerationRef = useRef(0);
-  const protectedNoteIdRef = useRef(note.id);
   const decryptingGenerationRef = useRef(0);
-  if (protectedNoteIdRef.current !== note.id) {
-    protectedNoteIdRef.current = note.id;
-    protectedSaveGenerationRef.current++;
-    protectedPayloadRef.current = null;
-  }
   const titleRef = useRef(title);
   const savedTitleRef = useRef(note.title);
   titleRef.current = title;
@@ -72,7 +76,6 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
     if (note.isProtected && note.contentCiphertext && session?.isUnlocked) {
       let cancelled = false;
       const generation = ++decryptingGenerationRef.current;
-      decryptingRef.current = true;
       session.decrypt<ProtectedPayload>(note.contentCiphertext)
         .then((payload) => {
           if (cancelled || generation !== decryptingGenerationRef.current) return;
@@ -89,8 +92,7 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
             setDecryptedPayload(null);
             setDecryptedPayloadNoteId(note.id);
           }
-        })
-        .finally(() => { if (generation === decryptingGenerationRef.current) decryptingRef.current = false; });
+        });
       return () => { cancelled = true; };
     } else {
       setProtectedDecryptFailed(false);
@@ -128,7 +130,8 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
   }, [note.id, note.tags, activeDecryptedPayload?.propertiesJson]);
 
   const handleSaveTitle = (nextTitle: string) => {
-    if (note.isProtected && session?.isUnlocked) {
+    if (note.isProtected) {
+      if (!session?.isUnlocked) return;
       persistProtectedPayload({
         title: nextTitle,
         content: protectedPayloadRef.current?.content,
@@ -149,12 +152,15 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
     handleSaveTitle(nextTitle);
   };
 
+  const commitTitle = useRef(saveTitleIfChanged);
+  commitTitle.current = saveTitleIfChanged;
   useEffect(() => () => {
-    if (editing && !isTrashed) saveTitleIfChanged();
+    if (editing && !isTrashed) commitTitle.current();
   }, [note.id, editing, isTrashed]);
 
   const handleSaveContent = (content: any, codeLanguage?: string, tags?: string[]) => {
-    if (note.isProtected && session?.isUnlocked) {
+    if (note.isProtected) {
+      if (!session?.isUnlocked) return;
       const currentProperties = safeParseProperties(protectedPayloadRef.current?.propertiesJson);
       const nextProperties = { ...currentProperties };
       if (codeLanguage !== undefined) nextProperties.codeLanguage = codeLanguage;
@@ -171,7 +177,8 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
 
   const handleSaveTags = (tags: string[]) => {
     setTagDraft(tags);
-    if (note.isProtected && session?.isUnlocked) {
+    if (note.isProtected) {
+      if (!session?.isUnlocked) return;
       const currentProperties = safeParseProperties(protectedPayloadRef.current?.propertiesJson);
       const nextProperties = { ...currentProperties, tags };
       persistProtectedPayload({
@@ -187,15 +194,10 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
   const displayTags = tagDraft ?? persistedTags;
 
   const persistProtectedPayload = (payload: ProtectedPayload) => {
+    if (!session?.isUnlocked) return;
     protectedPayloadRef.current = payload;
-    const generation = ++protectedSaveGenerationRef.current;
-    const noteId = note.id;
-    void session?.encrypt(payload)
-      .then((ciphertext) => {
-        if (protectedNoteIdRef.current === noteId && protectedSaveGenerationRef.current === generation)
-          onSaveContent(ciphertext);
-      })
-      .catch(console.error);
+    ++decryptingGenerationRef.current;
+    onSaveContent(() => session.encrypt(payload));
   };
 
   const uploadImage = async (file: File) => {
@@ -213,7 +215,52 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
     return URL.createObjectURL(await client.downloadAttachment(attachmentId));
   }, [client]);
 
-  return <article className={`note-content${note.type === "code" ? " note-content-code" : ""}`}>
+  const enterAtPointer = (event: MouseEvent<HTMLElement>) => {
+    if (
+      editing ||
+      !onEnterEdit ||
+      isTrashed ||
+      isPhoneLayout() ||
+      window.matchMedia("(pointer: coarse)").matches ||
+      !readSettings().doubleClickEdit ||
+      event.button !== 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    const target = event.target as Element;
+    if (
+      target.closest(
+        "a,button,input,select,textarea,label,img,video,audio,[role=button],[data-note-id],[data-ygdria-redacted],[data-ygdria-footnote-ref],[data-ygdria-footnote-back],[contenteditable=false]:not(.ygdria-editor)",
+      )
+    )
+      return;
+    if (target.closest(".note-content > h1")) {
+      event.preventDefault();
+      onEnterEdit("title");
+    } else if (target.closest(".ygdria-editor")) {
+      const hit = editorRef.current?.view.posAtCoords({ left: event.clientX, top: event.clientY });
+      if (!hit) return;
+      event.preventDefault();
+      onEnterEdit(hit.pos);
+    }
+  };
+  return <article className={`note-content${note.type === "code" ? " note-content-code" : ""}`}
+    onDoubleClick={enterAtPointer}
+    onClick={(event) => {
+      const target = event.target;
+      if (!editing && target instanceof HTMLImageElement && target.closest(".ygdria-editor") &&
+          !target.closest("a,button") && target.src)
+        setImage({ src: target.src, alt: target.alt || t(locale, "viewImage") });
+    }}>
+    {image && !isLockedProtected && <dialog className="note-image-preview" aria-label={image.alt}
+      ref={(element) => { if (element && !element.open) element.showModal(); }}
+      onClose={() => setImage(null)} onClick={(event) => event.currentTarget.close()}>
+      <button type="button" aria-label={t(locale, "close")}><X size={20} /></button>
+      <img src={image.src} alt={image.alt} />
+    </dialog>}
     {note.archivedAt && !isTrashed && <div className="archived-notice"><Archive size={16} /><span><strong>{t(locale, "archived")}</strong> {t(locale, "archivedHint")}</span><button onClick={onUnarchive}><ArchiveRestore size={16} /> {t(locale, "unarchive")}</button></div>}
     {isLockedProtected ? (
       <div className="protected-note-locked">
@@ -231,14 +278,20 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
       <div className="protected-note-locked"><p>{t(locale, "loading")}</p></div>
     ) : (
       <>
-        {editing && !isTrashed ? <input className="note-title-input" value={title} onChange={(event) => setTitle(event.target.value)} onBlur={saveTitleIfChanged} onKeyDown={(event) => {
+        {editing && !isTrashed ? <input className="note-title-input" value={title} onChange={(event) => {
+          titleRef.current = event.target.value;
+          setTitle(event.target.value);
+          prepareInput?.(saveTitleIfChanged, "title");
+        }} onBlur={saveTitleIfChanged} onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
           if (event.key === "Enter") {
             event.preventDefault();
             event.currentTarget.blur();
+            editorRef.current?.commands.focus();
           } else if (event.key === "Escape") {
             event.preventDefault();
-            titleRef.current = displayTitle;
-            setTitle(displayTitle);
+            titleRef.current = savedTitleRef.current;
+            setTitle(savedTitleRef.current);
             event.currentTarget.blur();
           }
         }} aria-label={t(locale, "noteTitle")} spellCheck={false} /> : <h1>{displayTitle}</h1>}
@@ -247,6 +300,7 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
                 key={`${note.id}:${displayCodeLanguage}`}
                 content={codeNoteDocument(typeof displayContent === "string" ? displayContent : "", displayCodeLanguage)}
                 documentId={note.id}
+                onEditorReady={ready}
                 searchSnippet={searchSnippet}
                 locale={locale}
                 readOnly={!editing || isTrashed}
@@ -268,7 +322,8 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
               locale={locale}
               onUploadImage={note.isProtected ? undefined : uploadImage}
               resolveImageSrc={resolveImageSrc}
-              onEditorReady={onEditorReady}
+              onEditorReady={ready}
+              onPendingInput={prepareInput}
               onNavigateNote={onNavigateNote}
               readOnly={!editing || isTrashed}
               markdownView={markdownView}

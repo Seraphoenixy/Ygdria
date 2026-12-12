@@ -233,6 +233,7 @@ export function YgdriaEditor({
   onNavigateNote,
   readOnly = false,
   markdownView = false,
+  onPendingInput,
   markdownNotices,
   onUploadError,
   documentId,
@@ -252,6 +253,7 @@ export function YgdriaEditor({
   onNavigateNote?: (noteId: string) => void;
   readOnly?: boolean;
   markdownView?: boolean;
+  onPendingInput?: (commit: () => void) => void;
   /** Localized conversion notices supplied by the host application's i18n. */
   markdownNotices?: { html: string; unsupported: string };
   /** Called when an image upload or paste fails, so the host can surface a toast. */
@@ -465,7 +467,7 @@ export function YgdriaEditor({
   // Keep one editor instance across mode changes so the just-edited document
   // remains visible while its asynchronous save updates the query cache.
   useLayoutEffect(() => {
-    editor?.setEditable(!readOnly);
+    editor?.setEditable(!readOnly, false);
     if (readOnly) setContextMenu(null);
   }, [editor, readOnly]);
   useEffect(() => {
@@ -492,7 +494,9 @@ export function YgdriaEditor({
     // a save. Comparing the documents avoids resetting the cursor after the
     // normal save response republishes content that is already on screen.
     if (!documentChanged && JSON.stringify(editor.getJSON()) === JSON.stringify(normalizedContent)) return;
+    const { from, to } = editor.state.selection;
     editor.commands.setContent(normalizedContent as any, { emitUpdate: false });
+    if (!documentChanged) editor.commands.setTextSelection({ from, to });
     documentIdRef.current = documentId;
   }, [normalizedContent, documentId, editor]);
   useEffect(() => {
@@ -584,7 +588,13 @@ export function YgdriaEditor({
     if (editor && !editor.isDestroyed && !markdownView) editor.commands.clearSearch();
   };
   useEffect(() => {
-    const close = (event: KeyboardEvent) => event.key === "Escape" && setContextMenu(null);
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (contextMenu) setContextMenu(null);
+      else if (searchOpen && !document.querySelector('[role="dialog"], [role="menu"]')) closeSearch();
+      else return;
+      event.preventDefault();
+    };
     const closeOnPointerDown = () => setContextMenu(null);
     window.addEventListener("keydown", close);
     window.addEventListener("mousedown", closeOnPointerDown);
@@ -592,7 +602,7 @@ export function YgdriaEditor({
       window.removeEventListener("keydown", close);
       window.removeEventListener("mousedown", closeOnPointerDown);
     };
-  }, []);
+  }, [contextMenu, searchOpen, markdownView, editor]);
 
   // ── Markdown view state ──
   const [markdownText, setMarkdownText] = useState("");
@@ -624,8 +634,7 @@ export function YgdriaEditor({
     }
   };
 
-  // Convert the editor content when entering Markdown view, and commit once
-  // when returning to rich text. Intermediate textarea states are never saved.
+  // Convert source on a save boundary or when leaving Markdown view.
   useEffect(() => {
     if (markdownView && !markdownInitializedRef.current && editor) {
       const json = editor.getJSON() as NoteContent;
@@ -647,6 +656,7 @@ export function YgdriaEditor({
   const handleMarkdownChange = (nextMarkdown: string) => {
     setMarkdownText(nextMarkdown);
     markdownTextRef.current = nextMarkdown;
+    onPendingInput?.(commitMarkdown);
   };
 
   // Switching notes or leaving edit mode unmounts the editor directly. Commit

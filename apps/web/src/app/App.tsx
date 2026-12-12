@@ -10,7 +10,8 @@ import React, {
 import { YgdriaClient } from "@ygdria/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import { Capacitor } from "@capacitor/core";
-import { BookOpen } from "lucide-react";
+import { useNotePosition, type FocusTarget } from "../hooks/useNotePosition";
+import { Keyboard } from "@capacitor/keyboard";
 import { SYSTEM_ROOT_NOTE_ID } from "@ygdria/shared";
 import { create } from "zustand";
 import { t, type Locale } from "../lib/i18n";
@@ -69,7 +70,7 @@ import { useMobileGestures } from "../hooks/useMobileGestures";
 import { applyTheme } from "../lib/theme";
 import { saveRemoteCredential, clearRemoteCredential } from "../lib/credentialStorage";
 import { isPhoneLayout, isNativePhone } from "../lib/mobileLayout";
-import { registerAndroidBackHandler } from "../lib/androidBack";
+import { handleNoteBack, registerAndroidBackHandler } from "../lib/androidBack";
 import { readClipboardText } from "../lib/clipboard";
 import { configureShareReceiver } from "../lib/shareReceiver";
 
@@ -240,7 +241,14 @@ export function App({
   // or a fine pointer) always gets the larger inline layout, never the single
   // column + bottom tab bar.
   useEffect(() => {
-    const apply = () => document.documentElement.classList.toggle("phone", isPhoneLayout());
+    const apply = () => {
+      const phone = isPhoneLayout();
+      if (phone && !document.documentElement.classList.contains("phone")) {
+        setTreeCollapsed(true);
+        setInspectorCollapsed(true);
+      }
+      document.documentElement.classList.toggle("phone", phone);
+    };
     apply();
     const onResize = () => apply();
     window.addEventListener("resize", onResize);
@@ -323,8 +331,9 @@ export function App({
   const [selectedPlacementId, setSelectedPlacementId] = useState<string>();
   const [selectionParentId, setSelectionParentId] = useState<string | null | undefined>();
   const [selectionAnchorId, setSelectionAnchorId] = useState<string | undefined>();
-  const [activeEditor, setActiveEditor] = useState<any>(null);
-  const handleEditorReady = useCallback((editor: any) => setActiveEditor(editor), []);
+  const [searchSnippet, setSearchSnippet] = useState<string>();
+  const { activeEditor, handleEditorReady, documentScrollRef, capture, focusRequest } =
+    useNotePosition(selected, editing, searchSnippet);
   const [markdownView, setMarkdownView] = useState(false);
   const [toastMessage, setToastMessage] = useState<string>();
   const toastTimerRef = useRef<number | undefined>(undefined);
@@ -336,29 +345,26 @@ export function App({
       toastTimerRef.current = undefined;
     }, 3500);
   }, []);
-  const documentScrollRef = useRef<HTMLDivElement>(null);
-  const pendingViewScrollRef = useRef<{ top: number; left: number } | null>(null);
-  const tabScrollPositionsRef = useRef<Map<string, { top: number; left: number }>>(new Map());
-  // Tab ids for notes contain ':' and `CSS.escape` is unavailable in some
-  // Android WebViews. Match the data attribute directly instead of building a
-  // CSS selector, so restoring a tab cannot interrupt protected-note loading.
-  const getScrollContainer = (tabId: string) =>
-    Array.from(document.querySelectorAll<HTMLDivElement>("[data-tab-id]")).find(
-      (element) => element.dataset.tabId === tabId,
-    );
-  const toggleEditing = useCallback(() => {
-    if (selected === SYSTEM_ROOT_NOTE_ID) {
-      showToast(t(locale, "rootNoteNotEditable"));
-      return;
-    }
-    // Exit Markdown view when switching between edit and read-only mode
-    if (markdownView) {
-      setMarkdownView(false);
-    }
-    const scroll = documentScrollRef.current;
-    if (scroll) pendingViewScrollRef.current = { top: scroll.scrollTop, left: scroll.scrollLeft };
-    set({ editing: !editing });
-  }, [editing, set, selected, locale, showToast, markdownView]);
+  const toggleEditing = useCallback(
+    (target: FocusTarget = "body") => {
+      if (
+        !selected ||
+        selectedTrashed ||
+        selected === SYSTEM_ROOT_NOTE_ID ||
+        !activeEditor ||
+        activeEditor.isDestroyed
+      )
+        return;
+      capture();
+      if (editing) {
+        if (markdownView) setMarkdownView(false);
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        if (Capacitor.isNativePlatform()) void Keyboard.hide().catch(() => {});
+      } else focusRequest.current = { id: selected, target };
+      set({ editing: !editing });
+    },
+    [activeEditor, capture, editing, focusRequest, markdownView, selected, selectedTrashed, set],
+  );
 
   const importMarkdown = useCallback(async () => {
     if (!editing) {
@@ -388,7 +394,7 @@ export function App({
           for (const node of nodes) {
             const endPos = activeEditor.state.doc.content.size;
             try {
-              activeEditor.chain().focus().insertContentAt(endPos, node).run();
+              activeEditor.chain().focus().insertContentAt(endPos, [node]).run();
               inserted = true;
             } catch {
               const fallbackText = JSON.stringify(node);
@@ -433,31 +439,6 @@ export function App({
     setMarkdownView((current) => !current);
   }, []);
 
-  useLayoutEffect(() => {
-    const position = pendingViewScrollRef.current;
-    const scroll = documentScrollRef.current;
-    if (!position || !scroll) return;
-    const restore = () => {
-      scroll.scrollTop = position.top;
-      scroll.scrollLeft = position.left;
-    };
-    // The first restore happens before paint; the second covers layout work
-    // performed while TipTap mounts or the static document is reconstructed.
-    // Code-note highlighting adds decorations after that frame, so keep the
-    // snapshot until one final post-layout restore has run as well.
-    restore();
-    const frame = requestAnimationFrame(() => {
-      restore();
-    });
-    const settled = window.setTimeout(() => {
-      restore();
-      pendingViewScrollRef.current = null;
-    }, 80);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.clearTimeout(settled);
-    };
-  }, [editing]);
   // Reset markdown view when switching notes
   useEffect(() => {
     setMarkdownView(false);
@@ -492,28 +473,29 @@ export function App({
   const creatingNoteRef = useRef(false);
   const hasWindowControls = Boolean(window.ygdria?.windowControl);
   const tabEditingRef = useRef<Map<string, boolean>>(new Map());
+  const pagePositions = useRef(new Map<string, { top: number; left: number }>()).current;
   const activeTabIdRef = useRef<string | undefined>(undefined);
-  const [searchSnippet, setSearchSnippet] = useState<string>();
-
   const workspaceTabs = useWorkspaceTabs({
     onActivate: (tab, nextEditing) => {
       setSearchSnippet(undefined);
-      // Save the current tab's editing state and scroll position before switching away.
-      if (activeTabIdRef.current) {
-        tabEditingRef.current.set(activeTabIdRef.current, editing);
-        const scroll = getScrollContainer(activeTabIdRef.current);
-        if (scroll) {
-          tabScrollPositionsRef.current.set(activeTabIdRef.current, {
-            top: scroll.scrollTop,
-            left: scroll.scrollLeft,
-          });
-        }
+      if (activeTabIdRef.current) tabEditingRef.current.set(activeTabIdRef.current, editing);
+      if (tab?.kind !== "note" || tab.noteId !== selected) {
+        focusRequest.current = null;
+        setMarkdownView(false);
+        if (tab?.kind !== "note") setReadingMode(false);
       }
       activeTabIdRef.current = tab?.id;
 
       if (tab?.kind === "note") {
         const saved = tabEditingRef.current.get(tab.id);
-        set({ selected: tab.noteId, selectedTrashed: tab.isTrashed, editing: nextEditing ?? saved ?? false });
+        const editable = !tab.isTrashed && tab.noteId !== SYSTEM_ROOT_NOTE_ID;
+        if (editable && nextEditing === true)
+          focusRequest.current = { id: tab.noteId, target: "title" };
+        set({
+          selected: tab.noteId,
+          selectedTrashed: tab.isTrashed,
+          editing: editable && (saved ?? nextEditing ?? false),
+        });
       } else {
         setSelectedPlacementId(undefined);
         set({ selected: undefined, selectedTrashed: false, editing: false });
@@ -549,32 +531,38 @@ export function App({
     setSearchSnippet(snippet);
   };
 
-  // Restore scroll position after the tab's view has been rendered.
+  // Notes restore their selection and scroll after the editor is mounted.
+  // Other workspace pages only need their own scroll offsets.
   useLayoutEffect(() => {
-    if (!activeTabId || searchSnippet !== undefined) return;
-    const position = tabScrollPositionsRef.current.get(activeTabId);
-    const scroll = getScrollContainer(activeTabId);
-    if (!position || !scroll) return;
+    if (!activeTabId || activeTab?.kind === "note") return;
+    const page = Array.from(document.querySelectorAll<HTMLElement>(".document-scroll[data-tab-id]"))
+      .find((element) => element.dataset.tabId === activeTabId);
+    if (!page) return;
+    const remember = () => pagePositions.set(activeTabId, { top: page.scrollTop, left: page.scrollLeft });
+    const position = pagePositions.get(activeTabId);
     const restore = () => {
-      scroll.scrollTop = position.top;
-      scroll.scrollLeft = position.left;
+      if (!position) return;
+      page.scrollTop = position.top;
+      page.scrollLeft = position.left;
     };
     restore();
     const frame = requestAnimationFrame(restore);
-    const settled = window.setTimeout(restore, 80);
+    page.addEventListener("scroll", remember);
     return () => {
+      page.removeEventListener("scroll", remember);
       cancelAnimationFrame(frame);
-      window.clearTimeout(settled);
     };
-  }, [activeTabId]);
+  }, [activeTabId, activeTab?.kind, pagePositions]);
 
-  // Discard snapshots for tabs that have been closed or replaced.
   useEffect(() => {
-    const tabIds = new Set(tabs.map((tab) => tab.id));
-    for (const id of tabScrollPositionsRef.current.keys()) {
-      if (!tabIds.has(id)) tabScrollPositionsRef.current.delete(id);
+    const ids = new Set(tabs.map((tab) => tab.id));
+    for (const id of tabEditingRef.current.keys()) {
+      if (!ids.has(id)) tabEditingRef.current.delete(id);
     }
-  }, [tabs]);
+    for (const id of pagePositions.keys()) {
+      if (!ids.has(id)) pagePositions.delete(id);
+    }
+  }, [tabs, pagePositions]);
 
   // Quick-jump palette: Ctrl/Cmd+K toggles. Runs even while typing — the
   // palette is exactly the tool for jumping out of the middle of a note.
@@ -665,6 +653,7 @@ export function App({
     refreshTree,
     publishExternalNoteUpdate,
     autoSave,
+    dirty, saveState, retrySave, flushAll, isBlocked, hasDrafts, draftBase, prepareInput, otherIssue,
     conflict,
     resolveConflict,
   } = useNotes({
@@ -755,11 +744,12 @@ export function App({
     setProtectedSession,
     showToast,
     isDesktopApp,
-    editing,
+    dirty, isBlocked, hasDrafts, draftBase,
   });
 
   const [showSyncConflicts, setShowSyncConflicts] = useState(false);
 
+  const showInspector = settingsOpen || Boolean(note.data);
   // Startup auth probe. Runs once on mount and again whenever `bootEpoch`
   // changes (the retry button bumps it). The two network calls — the health
   // probe and the device-token check — are fired in parallel so a cold mobile
@@ -872,7 +862,7 @@ export function App({
           setSelectionAnchorId(placement.placementId);
         }
       }
-      openNote(note.id, false, true, false, placementId);
+      openNote(note.id, false, false, false, placementId);
     } catch (error) {
       console.error("Unable to open today's calendar day", error);
     }
@@ -1037,18 +1027,116 @@ export function App({
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, []);
 
-  // Note content autosaves continuously, so the browser's "save page" prompt
-  // on Ctrl/Cmd+S is never useful here. Suppress it to avoid surprising the
-  // user mid-edit (native copy/paste/cut and Enter still work everywhere).
   useEffect(() => {
-    const preventBrowserSave = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && (event.key === "s" || event.key === "S")) {
+    if (editing && note.data?.isProtected && !protectedSession.unlocked) {
+      set({ editing: false });
+      setMarkdownView(false);
+    }
+  }, [editing, note.data?.isProtected, protectedSession.unlocked, set]);
+
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if (
+        event.isComposing ||
+        event.defaultPrevented ||
+        event.repeat ||
+        event.altKey ||
+        event.shiftKey
+      )
+        return;
+      const mod = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      if (mod && key === "s") {
         event.preventDefault();
+        if (!conflict) void flushAll(true);
+        return;
+      }
+      if (
+        !note.data ||
+        commandPaletteOpen ||
+        contextMenu ||
+        tabMenu ||
+        childNoteMenu ||
+        document.querySelector(
+          'dialog[open], [role="dialog"], [role="menu"], .action-menu, .ygdria-search-bar',
+        ) ||
+        (isPhoneLayout() && (!treeCollapsed || (showInspector && !inspectorCollapsed)))
+      )
+        return;
+      if (!mod && key === "f11") {
+        event.preventDefault();
+        setReadingMode((value) => !value);
+        return;
+      }
+      if (!mod && key === "escape") {
+        if (editing) toggleEditing();
+        else if (readingMode) setReadingMode(false);
+        else return;
+        event.preventDefault();
+        return;
+      }
+      const field = event.target instanceof HTMLElement ? event.target : null;
+      if (
+        field?.closest("input,textarea,[contenteditable=true]") &&
+        !field.closest(".note-content")
+      )
+        return;
+      if (
+        selectedTrashed ||
+        selected === SYSTEM_ROOT_NOTE_ID ||
+        (note.data.isProtected && !protectedSession.unlocked)
+      )
+        return;
+      if (mod && key === "e") {
+        event.preventDefault();
+        toggleEditing();
+      } else if (!mod && key === "f2") {
+        event.preventDefault();
+        if (!editing) toggleEditing("title");
+        else {
+          const title =
+            documentScrollRef.current?.querySelector<HTMLInputElement>(".note-title-input");
+          title?.focus();
+          title?.select();
+        }
       }
     };
-    window.addEventListener("keydown", preventBrowserSave);
-    return () => window.removeEventListener("keydown", preventBrowserSave);
-  }, []);
+    const captureEdit = (event: KeyboardEvent) => {
+      if (
+        ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "e") ||
+        (event.key === "Escape" &&
+          event.target instanceof Element &&
+          event.target.closest(".ygdria-editor"))
+      ) {
+        handleKey(event);
+        if (event.defaultPrevented) event.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", captureEdit, true);
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      window.removeEventListener("keydown", captureEdit, true);
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [
+    commandPaletteOpen,
+    conflict,
+    contextMenu,
+    tabMenu,
+    childNoteMenu,
+    note.data,
+    flushAll,
+    treeCollapsed,
+    inspectorCollapsed,
+    showInspector,
+    readingMode,
+    editing,
+    selectedTrashed,
+    selected,
+    protectedSession.unlocked,
+    toggleEditing,
+    documentScrollRef,
+  ]);
 
   useLayoutEffect(() => {
     const clampMenu = <T extends { x: number; y: number }>(
@@ -1114,7 +1202,6 @@ export function App({
   // the device-access gate); if these hooks ran only after one of them, the
   // hook count would change when `deviceAccess`/`desktopOnboarding` transition
   // and React would throw "rendered more hooks than during the previous render".
-  const showInspector = settingsOpen || Boolean(note.data);
 
   // Android hardware back: consume it inside the app before minimizing the
   // task. The handler is registered once and re-evaluated whenever the visible
@@ -1168,10 +1255,20 @@ export function App({
         setInspectorCollapsed(true);
         return true;
       }
-      if (editing) {
-        set({ editing: false });
+      const preview = document.querySelector<HTMLDialogElement>("dialog.note-image-preview[open]");
+      if (preview) {
+        preview.close();
         return true;
       }
+      if (handleNoteBack(
+        document.documentElement.classList.contains("keyboard-open"),
+        () => {
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          void Keyboard.hide().catch(() => {});
+        },
+        editing ? toggleEditing : undefined,
+        readingMode ? () => setReadingMode(false) : undefined,
+      )) return true;
       if (activeTabId && !pinnedTabIds.has(activeTabId)) {
         // Close the current view. When it was the only tab, open the notes
         // home so back always lands somewhere usable instead of a blank shell.
@@ -1195,7 +1292,7 @@ export function App({
     treeCollapsed,
     showInspector,
     inspectorCollapsed,
-    editing,
+    editing, toggleEditing, readingMode,
     activeTabId,
     tabs,
     pinnedTabIds,
@@ -1597,7 +1694,7 @@ export function App({
           lastSyncError={lastSyncError}
           syncConflictCount={syncConflicts.length}
           onShowSyncConflicts={() => setShowSyncConflicts(true)}
-          onSync={syncNow}
+          onSync={() => { void flushAll().then(() => syncNow()); }}
           onNavigateHome={openNewTab}
           focusedPlacementId={focusedPlacementId}
           onFocusPlacement={setFocusedPlacementId}
@@ -1643,7 +1740,10 @@ export function App({
             protectedSession={protectedSession}
             onProtectedSessionToggle={handleProtectedSessionToggle}
             readingMode={readingMode}
-            onToggleReadingMode={() => setReadingMode((value) => !value)}
+            onToggleReadingMode={note.data ? () => setReadingMode((value) => !value) : undefined}
+            saveState={saveState}
+            retrySave={retrySave}
+            prepareInput={prepareInput}
             convertNote={convertNote}
             onViewRevisionHistory={() => setRevisionHistoryOpen(true)}
             activeEditor={activeEditor}
@@ -1756,6 +1856,10 @@ export function App({
               />
             )
           ))}
+        {otherIssue && <button type="button" className="draft-alert"
+          onClick={() => openNote(otherIssue, false, false, true)}>
+          {t(locale, "unresolvedDraft")}
+        </button>}
         {hasWindowControls && <WindowControls />}
         {contextMenu && (
           <div ref={contextMenuRef} className="context-menu-layer">
@@ -1783,7 +1887,10 @@ export function App({
                   placement.placementId,
                 )
               }
-              onProtectSubtree={(placement, protect) => protectSubtree(placement.noteId, protect)}
+              onProtectSubtree={async (placement, protect) => {
+                if (await flushAll()) await protectSubtree(placement.noteId, protect);
+                else showToast(t(locale, "unresolvedDraft"));
+              }}
               onFocus={(placement) => setFocusedPlacementId(placement.placementId)}
             />
           </div>
@@ -1977,12 +2084,6 @@ export function App({
             aria-hidden="true"
             onClick={() => setInspectorCollapsed(true)}
           />
-        )}
-        {readingMode && (
-          <button type="button" className="reading-mode-exit" onClick={() => setReadingMode(false)}>
-            <BookOpen size={16} />
-            {t(locale, "exitReadingMode")}
-          </button>
         )}
       </WorkspaceLayout>
     </>

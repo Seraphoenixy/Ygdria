@@ -1,6 +1,22 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("ygdria", {
+  onBeforeClose: (flush: () => Promise<boolean>) => {
+    const request = async () => {
+      let saved = false;
+      try {
+        saved = await flush();
+      } finally {
+        ipcRenderer.send("ygdria:flush-result", saved === true);
+      }
+    };
+    ipcRenderer.on("ygdria:flush", request);
+    ipcRenderer.send("ygdria:flush-ready", true);
+    return () => {
+      ipcRenderer.removeListener("ygdria:flush", request);
+      ipcRenderer.send("ygdria:flush-ready", false);
+    };
+  },
   connection: () => ipcRenderer.invoke("ygdria:connection"),
   windowControl: (action: "minimize" | "toggle-maximize" | "close") =>
     ipcRenderer.invoke("ygdria:window-control", action) as Promise<boolean>,

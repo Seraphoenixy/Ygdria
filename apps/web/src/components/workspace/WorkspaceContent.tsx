@@ -1,5 +1,8 @@
 import React, { Suspense, lazy, useCallback, type RefObject } from "react";
 import { Capacitor } from "@capacitor/core";
+import { SYSTEM_ROOT_NOTE_ID } from "@ygdria/shared";
+import type { FocusTarget } from "../../hooks/useNotePosition";
+import type { useNoteDrafts, SaveState } from "../../hooks/useNoteDrafts";
 import type { YgdriaClient } from "@ygdria/api-client";
 import type { Locale } from "../../lib/i18n";
 import type { TreePlacement, WorkspaceTab } from "../../types/workspace";
@@ -70,7 +73,10 @@ export interface WorkspaceContentProps {
   // Editor toolbar
   activeEditor: any;
   editing: boolean;
-  onToggleEditing: () => void;
+  onToggleEditing: (target?: FocusTarget) => void;
+  saveState?: SaveState;
+  retrySave: () => void;
+  prepareInput: (commit: () => void) => void;
   importMarkdown?: () => void;
 
   // Search
@@ -129,7 +135,7 @@ export interface WorkspaceContentProps {
   childNotes: TreePlacement[];
   childrenByParent: Map<string | null, TreePlacement[]>;
   session: ProtectedClientSession;
-  autoSave: (content: unknown) => void;
+  autoSave: ReturnType<typeof useNoteDrafts>["autoSave"];
   saveTitle: { mutate: (nextTitle: string) => void };
   openChildNote: (placement: TreePlacement, nextEditing?: boolean, openInNewTab?: boolean) => void;
   onChildMore: (child: TreePlacement, event: React.MouseEvent<HTMLElement>) => void;
@@ -177,6 +183,9 @@ export function WorkspaceContent({
   activeEditor,
   editing,
   onToggleEditing,
+  saveState,
+  retrySave,
+  prepareInput,
   importMarkdown,
   client,
   openSearchResult,
@@ -260,8 +269,11 @@ export function WorkspaceContent({
     return new File([blob], `photo-${Date.now()}.jpg`, { type: blob.type || "image/jpeg" });
   }, []);
 
+  const editableNote = noteData && noteData.id !== SYSTEM_ROOT_NOTE_ID && !selectedTrashed &&
+    (!noteData.isProtected || protectedSession?.unlocked);
+  const canEdit = editableNote && activeEditor && !activeEditor.isDestroyed;
   return (
-    <section className="content">
+    <section className={`content${editing ? " is-editing" : ""}`}>
       <TabBar
         tabs={tabs}
         activeTabId={activeTabId}
@@ -307,14 +319,17 @@ export function WorkspaceContent({
         onProtectedSessionToggle={onProtectedSessionToggle}
         readingMode={readingMode}
         onToggleReadingMode={onToggleReadingMode}
+        editing={editing}
+        onToggleEditing={canEdit ? () => onToggleEditing() : undefined}
+        saveState={saveState}
+        retrySave={retrySave}
       />
-      {noteData && !selectedTrashed && (
+      {editableNote && !markdownView && noteData?.type === "text" && (
         <EditorToolbar
           editor={activeEditor}
           locale={locale}
-          editing={editing}
-          onToggleEditing={onToggleEditing}
-          onImportMarkdown={noteData.type === "text" ? importMarkdown : undefined}
+          editing={Boolean(canEdit && editing)}
+          onImportMarkdown={importMarkdown}
           onUploadImage={noteData.isProtected ? undefined : toolbarUploadImage}
           onCaptureImage={noteData.isProtected ? undefined : toolbarCaptureImage}
         />
@@ -435,7 +450,10 @@ export function WorkspaceContent({
       ) : noteData ? (
         <div ref={documentScrollRef} className="document-scroll" data-tab-id={activeTabId}>
           <NoteContent
+            key={noteData.id}
             note={noteData}
+            onEnterEdit={canEdit ? onToggleEditing : undefined}
+            prepareInput={prepareInput}
             searchSnippet={activeTab?.kind === "note" && activeTab.noteId === noteData.id ? searchSnippet : undefined}
             editing={editing}
             isTrashed={selectedTrashed}
