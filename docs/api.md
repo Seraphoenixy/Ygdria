@@ -122,7 +122,7 @@
 | --- | --- | --- |
 | `GET` | `/api/v1/sync/changes?cursor=&limit=&maxBytes=&metadataOnly=&peerId=` | 拉取自 `cursor` 之后的变更记录；`limit` 1–500（默认 200），`maxBytes` 64 KiB–16 MiB（默认 4 MiB）控制响应大小上限，`metadataOnly=1` 时不返回笔记正文，`peerId` 用于刷新存活时间与重基线检查；返回 `{ cursor, hasMore, changes, maxChangeId, stats: { serializedBytes, returnedEntities, coalescedChanges } }`。 |
 | `POST` | `/api/v1/sync/push` | 提交变更列表 `{ changes: [...], peerId? }`；按 last-write-wins 合并，返回 `{ applied, rejected }`。`rejected` 为本地记录较新而被拒绝的变更列表，元素为 `{ entityType, entityId, localUpdatedAt, localVersion }`。 |
-| `POST` | `/api/v1/sync/advance` | 提交 `{ peerId, cursor, snapshotSession? }` 推进指定 peer 的游标；可选 `snapshotSession` 确认完整快照并释放缓存。 |
+| `POST` | `/api/v1/sync/advance` | 提交 `{ peerId, cursor, snapshotSession?, receipt? }` 推进游标。`snapshotSession` 确认完整快照并释放缓存。已认证设备会收到 `receipt`，再次确认同一位置时可提交该值以恢复增量同步。 |
 | `GET` | `/api/v1/sync/cursor?peerId=` | 读取指定 peer 的游标 `{ peerId, lastAdvanceId, advancedAt, lastActiveAt }`；不存在时 `lastAdvanceId: 0`。gated peer（需重基线）返回 `SYNC_REBASELINE_REQUIRED` 错误。 |
 | `GET`          | `/api/v1/sync/snapshot?cursor=&limit=&metadataOnly=&peerId=&session=` | 全量状态快照，作为增量日志被修剪后的兜底基线；按 `cursor` 分页（`limit` 1–500，默认 200），`metadataOnly=1` 时仅返回元数据不含实体正文，`peerId` 刷新存活时间，`session` 为 UUID 用于跨页缓存；续页会话失效返回 `409 SYNC_SNAPSHOT_EXPIRED`，必须从第一页重新开始；返回 `{ cursor, hasMore, changes, maxChangeId }`。 |
 | `GET`          | `/api/v1/sync/notes/:id/content?hash=&session=` | 拉取单条笔记正文（同步专用）；`hash` 命中不一致时返回 `404`。可选 `session` 从快照会话读取固定版本（用于快照批量正文超限后的单条兜底）：会话失效返回 `409 SYNC_SNAPSHOT_EXPIRED`，会话内版本缺失返回 `404`，均不回退实时库。返回 `{ contentData(base64), contentCodec, contentSize, contentHash, plainText }`。 |

@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { Schema, Node as PmNode } from "@tiptap/pm/model";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
-import { CellSelection, tableNodes } from "@tiptap/pm/tables";
+import { CellSelection, TableMap, tableNodes } from "@tiptap/pm/tables";
 import { createTableSelection, getTableActions, selectTable, selectTableColumn, selectTableRow, TABLE_ACTION_LABELS } from "./table-actions.js";
+import { resizeTableColumn } from "./large-table-resize.js";
 
 // ---------------------------------------------------------------------------
 // Real ProseMirror state helpers
@@ -37,6 +38,42 @@ function tableDocument(): PmNode {
     ],
   });
 }
+
+it("updates only the requested visual column across merged cells", () => {
+  const table = PmNode.fromJSON(tableSchema, {
+    type: "table",
+    content: [
+      { type: "table_row", content: [
+        { type: "table_header", attrs: { rowspan: 2, colspan: 2, colwidth: [45, 80] },
+          content: [{ type: "paragraph", content: [{ type: "text", text: "merged" }] }] },
+        { type: "table_header", content: [{ type: "paragraph" }] },
+      ] },
+      { type: "table_row", content: [{ type: "table_cell", content: [{ type: "paragraph" }] }] },
+      { type: "table_row", content: Array.from({ length: 3 }, () => ({
+        type: "table_cell", content: [{ type: "paragraph" }],
+      })) },
+    ],
+  });
+  const updated = resizeTableColumn(table, TableMap.get(table), 1, 150);
+  expect(updated.child(0).child(0).attrs.colwidth).toEqual([45, 150]);
+  expect(updated.child(1)).toBe(table.child(1));
+  expect(updated.child(2).child(1).attrs.colwidth).toEqual([150]);
+  expect(updated.child(2).child(0)).toBe(table.child(2).child(0));
+  expect(updated.child(2).child(2)).toBe(table.child(2).child(2));
+  expect(updated.textContent).toBe(table.textContent);
+  expect(updated.nodeSize).toBe(table.nodeSize);
+  expect(resizeTableColumn(updated, TableMap.get(updated), 1, 150)).toBe(updated);
+});
+
+it("updates the first visual column", () => {
+  const table = tableDocument().child(1);
+  const updated = resizeTableColumn(table, TableMap.get(table), 0, 140);
+
+  expect(updated.child(0).child(0).attrs.colwidth).toEqual([140]);
+  expect(updated.child(1).child(0).attrs.colwidth).toEqual([140]);
+  expect(updated.child(0).child(1)).toBe(table.child(0).child(1));
+  expect(updated.textContent).toBe(table.textContent);
+});
 
 /** Editor state with the cursor inside the cell whose paragraph contains `text`. */
 function stateInCell(text: string): EditorState {

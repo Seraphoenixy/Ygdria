@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
-import { unlink } from "node:fs/promises";
+import { copyFile, unlink } from "node:fs/promises";
 import { extname, resolve, join } from "node:path";
 import { tmpdir } from "node:os";
 import { Transform } from "node:stream";
@@ -62,10 +62,15 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
 
   app.get("/api/v1/attachments/by-hash/:hash/exists", async (req) => {
     const hash = (req.params as { hash: string }).hash;
+    const { attachmentId } = req.query as { attachmentId?: string };
     const row = sqlite
-      .prepare("SELECT id FROM attachments WHERE content_hash=? LIMIT 1")
-      .get(hash) as { id: string } | undefined;
-    return { exists: Boolean(row), id: row?.id ?? null };
+      .prepare("SELECT id FROM attachments WHERE content_hash=? ORDER BY id=? DESC LIMIT 1")
+      .get(hash, attachmentId ?? null) as { id: string } | undefined;
+    return {
+      exists: Boolean(row),
+      id: row?.id ?? null,
+      ...(row && attachmentId && row.id !== attachmentId ? { canReuse: true } : {}),
+    };
   });
 
   app.get("/api/v1/attachments/by-hash/:hash", async (req, reply) => {
@@ -89,19 +94,21 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
 
   app.post("/api/v1/attachments/by-hash/:hash", async (req, reply) => {
     const hash = (req.params as { hash: string }).hash;
-    const query = req.query as { noteId?: string; filename?: string; attachmentId?: string };
+    const query = req.query as { noteId?: string; filename?: string; attachmentId?: string; reuse?: string };
     const noteId = query.noteId;
     const filename = query.filename;
     if (!hash || !noteId || !filename)
       throw httpError(400, "hash, noteId, and filename are required");
     if (query.attachmentId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(query.attachmentId))
       throw httpError(400, "attachmentId must be a UUID");
+    if (query.reuse === "1" && !query.attachmentId)
+      throw httpError(400, "attachmentId is required to reuse an attachment");
     attachments.assertUploadAllowed(noteId, { allowTrashed: true });
     const existing = sqlite
       .prepare(
-        "SELECT id,filename,mime_type mimeType,size,storage_key storageKey,content_hash contentHash,created_at createdAt FROM attachments WHERE content_hash=? LIMIT 1",
+        "SELECT id,filename,mime_type mimeType,size,storage_key storageKey,content_hash contentHash,created_at createdAt FROM attachments WHERE content_hash=? ORDER BY id=? DESC LIMIT 1",
       )
-      .get(hash) as
+      .get(hash, query.attachmentId ?? null) as
       | {
           id: string;
           filename: string;
@@ -135,6 +142,31 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     }
     const ext = extname(filename);
     const tempFile = join(tmpdir(), `ygdria-sync-${randomUUID()}${ext}`);
+    const addAttachment = () => attachments.addAttachment({
+      noteId,
+      attachmentId: query.attachmentId,
+      filename,
+      tempFilePath: tempFile,
+      maxSizeBytes: MAX_ATTACHMENT_BYTES,
+      expectedContentHash: hash,
+      recordSyncChange: !recordOutbound(req),
+      allowTrashed: true,
+    });
+    if (query.reuse === "1") {
+      if (!existing) throw new NotFoundError("Attachment not found by hash");
+      const source = resolve(attachmentRoot, existing.storageKey.replace(/^attachments\//, ""));
+      try {
+        await copyFile(source, tempFile);
+        const attachment = await addAttachment();
+        return { ...attachment, url: `/api/v1/attachments/${attachment.id}`, existed: true };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT")
+          throw new NotFoundError("Attachment file not found by hash");
+        throw error;
+      } finally {
+        await unlink(tempFile).catch(() => {});
+      }
+    }
     const hashCtx = createHash("sha256");
     let bytesWritten = 0;
     const tempStream = createWriteStream(tempFile);
@@ -160,15 +192,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       await unlink(tempFile).catch(() => {});
       throw httpError(400, `Content hash mismatch: expected ${hash}, got ${computedHash}`);
     }
-    const attachment = await attachments.addAttachment({
-      noteId,
-      attachmentId: query.attachmentId,
-      filename,
-      tempFilePath: tempFile,
-      maxSizeBytes: MAX_ATTACHMENT_BYTES,
-      recordSyncChange: !recordOutbound(req),
-      allowTrashed: true,
-    });
+    const attachment = await addAttachment().finally(() => unlink(tempFile).catch(() => {}));
     req.log.info({ attachmentDeduplicated: false, contentHash: hash, bytes: attachment.size }, "stored synced attachment");
     reply.code(201);
     return { ...attachment, url: `/api/v1/attachments/${attachment.id}`, existed: false };

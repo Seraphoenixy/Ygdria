@@ -20,7 +20,7 @@ type ConflictDialogProps = {
  * choose how to resolve it.
  */
 export function ConflictDialog({ client, locale, conflict, onResolve, onClose }: ConflictDialogProps) {
-  const [serverNote, setServerNote] = useState<{ version: number; content: unknown } | null>(null);
+  const [serverNote, setServerNote] = useState<{ version: number; content: unknown; title: string; tags?: string[]; codeLanguage?: string } | null>(null);
   const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
@@ -28,7 +28,7 @@ export function ConflictDialog({ client, locale, conflict, onResolve, onClose }:
     client
       .getNote(conflict.noteId)
       .then((note) => {
-        if (!cancelled) setServerNote({ version: note.version, content: note.content });
+        if (!cancelled) setServerNote(note);
       })
       .catch(() => {
         if (!cancelled) setLoadError(true);
@@ -87,6 +87,9 @@ export function ConflictDialog({ client, locale, conflict, onResolve, onClose }:
                 <span className="conflict-legend-remote">{t(locale, "conflictServerVersion")}</span>
                 <span className="conflict-legend-local">{t(locale, "conflictLocalVersion")}</span>
               </div>
+              {conflict.localTitle !== undefined && <DiffView oldContent={serverNote.title} newContent={conflict.localTitle} locale={locale} />}
+              {conflict.localTags && <DiffView oldContent={serverNote.tags?.join(", ") ?? ""} newContent={conflict.localTags.join(", ")} locale={locale} />}
+              {conflict.localLanguage && <DiffView oldContent={serverNote.codeLanguage ?? ""} newContent={conflict.localLanguage} locale={locale} />}
               <div className="revision-diff">
                 <DiffView
                   oldContent={serverNote.content}

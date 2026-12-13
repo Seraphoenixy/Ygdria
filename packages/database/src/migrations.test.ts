@@ -11,7 +11,12 @@ describe("migration integrity", () => {
     const sqlite = createDb();
 
     applyMigrations(sqlite);
+    const key = () =>
+      sqlite.prepare("SELECT receipt_key FROM sync_metadata_state WHERE id=1").pluck().get();
+    const original = key();
+    expect(original).toHaveLength(32);
     applyMigrations(sqlite);
+    expect(key()).toEqual(original);
 
     expect(
       sqlite
@@ -19,7 +24,7 @@ describe("migration integrity", () => {
         .get(),
     ).toEqual({ value: "stable-v1" });
     expect(sqlite.prepare("SELECT COUNT(*) count FROM schema_migrations").get()).toEqual({
-      count: 10,
+      count: 11,
     });
   });
 
@@ -50,7 +55,7 @@ describe("migration integrity", () => {
         .get("00000000-0000-4000-8000-000000000001"),
     ).toEqual({ title: "v11 data survives" });
     expect(sqlite.prepare("SELECT COUNT(*) count FROM schema_migrations").get()).toEqual({
-      count: 10,
+      count: 11,
     });
     expect(sqlite.prepare("PRAGMA table_info(sync_rebaseline_required)").all()).toContainEqual(
       expect.objectContaining({ name: "snapshot_max_change_id" }),

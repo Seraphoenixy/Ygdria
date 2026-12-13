@@ -4,7 +4,9 @@
 
 迁移 v19 创建 `maintenance_policy`，保存单条服务端保留策略；创建 `sync_metadata_state`，记录墓碑是否已被回收，从而执行协议升级检查；创建 `sync_peer_objects(peer_id, entity_id)`，记录本地副本曾从指定远端取得或向其确认的笔记标识。来源表不参与同步，随 SQLite 备份恢复。来源记录用于限定快照缺席删除范围，避免删除从未上传的新笔记；已不存在的本地笔记对应来源行会在维护时移除。
 
-`sync_cursors.last_progress_at` 仅在游标实际向前推进时刷新，与每次请求刷新的 `last_active_at` 分开。远端积压游标超过 90 天不推进时需要重新建立基线；本地 `in:` 与 `out:` 位置保留，以维护离线修改。
+`sync_cursors.last_progress_at` 仅在游标实际向前推进时刷新，与每次请求刷新的 `last_active_at` 分开。远端积压游标超过 90 天不推进时退出日志保留范围。本地 `in:` 与 `out:` 位置保留，以维护离线修改。
+
+v22 在 `sync_metadata_state` 中增加 `receipt_key`，保存每个数据库独立生成的 32 字节随机密钥。该密钥在重启和重复迁移后保持不变，仅用于签发和校验同步位置回执，不通过同步接口返回。
 
 迁移 v20 增加 `sync_metadata_state.generation` 和 `sync_peer_objects.pending_generation`。每次墓碑回收推进压缩代次。缺席且未确认的创建在该代次被复制为新标识，防止确认丢失后的旧标识被重新上传；同一代次重试保留该副本，确认上传或收到远端对象后清除待确认标记。
 
@@ -257,7 +259,7 @@ GROUP BY f.id HAVING COUNT(*) > 1;
 | `peer_id`        | `TEXT PRIMARY KEY`  | peer 标识，由客户端在首次同步时生成。                |
 | `last_advance_id` | `INTEGER NOT NULL DEFAULT 0` | 该 peer 已确认的最大同步变更 ID。`0` 表示无历史同步。 |
 | `advanced_at`    | `INTEGER NOT NULL`  | 游标最后推进时间（毫秒）。                           |
-| `last_active_at` | `INTEGER`，可空     | 最后活跃时间（毫秒）。用于 pruneChangeLog 判断 peer 是否已过期；超期 peer 的游标会被丢弃，下次同步需从快照基线重建。 |
+| `last_active_at` | `INTEGER`，可空     | 最后活跃时间（毫秒）。过期游标被移除后，设备可用有效回执从仍完整的日志续传。 |
 
 `last_advance_id` 为 `0` 时，客户端应从 0 开始拉取全量变更日志作为基线。`pruneChangeLog` 维护函数以所有 peer 的 `MIN(last_advance_id)` 为基准，删除更旧的变更日志记录。
 
@@ -297,11 +299,12 @@ GROUP BY f.id HAVING COUNT(*) > 1;
 
 ### 4.1 客户端自动保存去抖与修订节流
 
-连续输入不应每次击键都落库或建修订。`apps/web/src/hooks/useNotes.ts` 的 `autoSave` 采用「尾随去抖 + 时间窗」两段式策略：
+客户端通过 `apps/web/src/hooks/useNoteDrafts.ts` 按笔记维护内存草稿，正文、代码语言和标签在同一批写入中合并。标题失焦时单独提交，同一笔记的写入串行执行。
 
-- **尾随去抖 1000ms**：编辑器 `onUpdate` 触发 `autoSave` 后，若用户停顿 ≥1 秒才真正发出保存请求；连续击键只会重置计时器，不重复发请求。
-- **时间窗上限 = 快照间隔**：同时记录本次输入窗口的起点 `autoSaveWindowStartRef`；当 `Date.now() - 窗口起点 >= revisionIntervalMs`（由设置 `revisionIntervalMinutes` / `revisionIntervalUnit` 经 `durationMs` 换算）时，立即 flush。因此即使不间断打字（永不出现 ≥1s 停顿），也**至多每间隔保存一次**，不会无限卡在内存里丢失编辑。
-- 每次 flush 携带 `expectedVersion`，走与普通保存相同的乐观并发控制。
+- 停止输入 10 秒后提交。连续输入从首个未提交改动开始计时，达到 15 秒后提交当前内容。若前一请求仍在运行，下一次写入等待其完成。
+- 手动保存、退出编辑、切换笔记和页面隐藏都会触发提交。桌面窗口关闭前等待加密及保存完成。浏览器关闭或移动系统强制终止进程时，无法保证异步请求完成。
+- 每次保存使用草稿对应的 `expectedVersion`。后续输入基于本窗口上一次成功写入的新版本继续提交。失败时保留草稿，未解决的冲突阻止该笔记的后续写入。关闭页面或进程前应完成重试或冲突处理。
+- 已持久化的正文仍以 Tiptap JSON 为准。源码视图在保存时转换为正文，受保护笔记只提交客户端生成的密文。仅切换模式不提交写入。
 
 服务端在落库时再按间隔节流修订：`domain.NoteService.shouldCreateRevision(noteId, t, intervalMs)` 仅当 `t - 最新修订.createdAt >= intervalMs` 时才写入一条新 revision。两者叠加的效果是：**连续输入既不会每次击键建修订（服务端节流），也不会因没有停顿而永不保存（客户端时间窗）**。仅当正文 `content_hash` 真的变化且距上次修订已达间隔，才会新增修订；`content_hash` 未变的自动保存不创建 revision、不更新 FTS、不递增版本（与 `notes.content_hash` 的语义一致）。
 

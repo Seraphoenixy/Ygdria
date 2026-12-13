@@ -355,6 +355,19 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 22,
+    description: "Persist a database-specific key for sync cursor receipts",
+    checksum: "20628a4b9e19be3d",
+    up(sqlite) {
+      const columns = sqlite.prepare("PRAGMA table_info(sync_metadata_state)").all() as {
+        name: string;
+      }[];
+      if (!columns.some((column) => column.name === "receipt_key"))
+        sqlite.exec("ALTER TABLE sync_metadata_state ADD COLUMN receipt_key BLOB");
+      sqlite.exec("UPDATE sync_metadata_state SET receipt_key=randomblob(32) WHERE receipt_key IS NULL");
+    },
+  },
 ];
 
 /** The supported migration history begins at v11. Older migration records are

@@ -1,0 +1,137 @@
+// @vitest-environment happy-dom
+import { act, useLayoutEffect, useRef } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import { useNotePosition } from "./useNotePosition";
+
+let root: Root;
+let height = 50;
+let hook: ReturnType<typeof useNotePosition>;
+const key = "ygdria.position.test";
+
+function Reader({ snippet, tables }: { snippet?: string; tables?: boolean }) {
+  hook = useNotePosition("test", false, snippet);
+  const editor = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const dom = editor.current!;
+    const area = hook.documentScrollRef.current!;
+    Array.from(dom.children).forEach((child, index) => {
+      child.getBoundingClientRect = () => {
+        const size = area.classList.contains("restore-pixels") ? 100 : height;
+        return new DOMRect(0, index * size - area.scrollTop, 400, size);
+      };
+    });
+    hook.handleEditorReady({
+      view: { dom },
+      isEditable: false,
+      on: vi.fn(),
+      off: vi.fn(),
+    } as unknown as NonNullable<typeof hook.activeEditor>);
+  }, []);
+  return (
+    <div ref={hook.documentScrollRef}>
+      <div className="ygdria-deferred-layout">
+        <div className="ygdria-editor" ref={editor}>
+          {Array.from({ length: 10 }, (_, index) => (
+            <p className={tables ? "tableWrapper" : undefined} key={index}>
+              {index}
+            </p>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+async function open(snippet?: string, tables = false) {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () => root.render(<Reader snippet={snippet} tables={tables} />));
+  return hook.documentScrollRef.current!;
+}
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  localStorage.removeItem(key);
+  height = 50;
+  vi.unstubAllGlobals();
+});
+
+it("restores the same block and offset when preceding blocks change height", async () => {
+  const area = await open();
+  area.scrollTop = 217;
+  area.dispatchEvent(new Event("scroll"));
+  await act(async () => root.unmount());
+  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({
+    block: { index: 4, offset: -17 },
+  });
+  height = 80;
+  expect((await open()).scrollTop).toBe(337);
+});
+
+it("converts legacy pixels using the full layout", async () => {
+  localStorage.setItem(key, JSON.stringify({ top: 415, left: 2 }));
+  const area = await open();
+  expect(area.scrollTop).toBe(215);
+  expect(area.scrollLeft).toBe(2);
+  expect(area.classList.contains("restore-pixels")).toBe(false);
+});
+
+it("anchors the child note list to the final block", async () => {
+  const area = await open();
+  area.scrollTop = 620;
+  window.dispatchEvent(new Event("pagehide"));
+  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({
+    block: { index: 9, offset: -170 },
+  });
+});
+
+it("reveals a tall block before applying its internal offset", async () => {
+  let nextFrame!: FrameRequestCallback;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    nextFrame = callback;
+    return 1;
+  });
+  localStorage.setItem(
+    key,
+    JSON.stringify({ top: 495, left: 0, block: { index: 4, offset: -95 } }),
+  );
+  const area = await open();
+  expect(area.scrollTop).toBe(200);
+  height = 100;
+  nextFrame(0);
+  expect(area.scrollTop).toBe(495);
+});
+
+it("leaves the initial scroll position to search navigation", async () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify({ top: 315, left: 0, block: { index: 3, offset: -15 } }),
+  );
+  expect((await open("needle")).scrollTop).toBe(0);
+});
+
+it("tracks delayed table measurements until the reader scrolls", async () => {
+  let nextFrame!: FrameRequestCallback;
+  const cancel = vi.fn();
+  vi.stubGlobal("cancelAnimationFrame", cancel);
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    nextFrame = callback;
+    return 42;
+  });
+  localStorage.setItem(
+    key,
+    JSON.stringify({ top: 217, left: 0, block: { index: 4, offset: -17 } }),
+  );
+  const area = await open(undefined, true);
+  expect(area.scrollTop).toBe(217);
+  height = 80;
+  nextFrame(0);
+  expect(area.scrollTop).toBe(337);
+  height = 100;
+  nextFrame(16);
+  expect(area.scrollTop).toBe(417);
+  area.dispatchEvent(new Event("wheel"));
+  expect(cancel).toHaveBeenCalledWith(42);
+});

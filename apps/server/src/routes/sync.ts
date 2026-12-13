@@ -1,11 +1,13 @@
 import type { FastifyInstance } from "fastify";
 import { Buffer } from "node:buffer";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   getCoalescedChangesSince,
-  getChangesSince,
   hasChangesAfter,
   getMaxChangeId,
   canResumeChangeLog,
+  hasCompleteSyncHistory,
+  hasLegacySyncPosition,
   isLocalSyncCursor,
   advanceCursor,
   getCursor,
@@ -39,6 +41,14 @@ export interface SyncRouteDeps {
 
 export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
   const { sqlite, attachmentRoot, recordOutbound } = deps;
+  // A receipt proves a confirmed position across device logins. Authentication
+  // and cursor ownership remain scoped to the current device.
+  const receiptKey = sqlite
+    .prepare("SELECT receipt_key FROM sync_metadata_state WHERE id=1")
+    .pluck()
+    .get() as Buffer;
+  const cursorReceipt = (peer: string, cursor: number) =>
+    createHmac("sha256", receiptKey).update(JSON.stringify([peer, cursor])).digest("hex");
   const compacted = () => Boolean((sqlite.prepare("SELECT tombstones_pruned value FROM sync_metadata_state WHERE id=1").get() as { value: number }).value);
   app.addHook("preHandler", async (req) => {
     if (req.device && req.url.startsWith("/api/v1/sync/") && compacted() && req.headers["x-ygdria-sync-protocol"] !== "2")
@@ -82,7 +92,10 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
     const pending = getCoalescedChangesSince(sqlite, cursorId, limit);
     const resolved = await resolveChangeEntities(sqlite, attachmentRoot, pending, query.metadataOnly !== "1");
     const maxChangeId = getMaxChangeId(sqlite);
-    const coalescedChanges = Math.max(0, getChangesSince(sqlite, cursorId, 5000).filter((change) => change.id <= (pending.at(-1)?.id ?? cursorId)).length - pending.length);
+    const { count } = sqlite
+      .prepare("SELECT COUNT(*) count FROM sync_change_log WHERE id>? AND id<=?")
+      .get(cursorId, pending.at(-1)?.id ?? cursorId) as { count: number };
+    const coalescedChanges = Math.max(0, count - pending.length);
     const serializedChanges = resolved.map((change) => Buffer.byteLength(JSON.stringify(change)));
     const serializedResponseBytes = (
       changesBytes: number,
@@ -288,23 +301,43 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
    * restart from the last advanced cursor.
    */
   app.post("/api/v1/sync/advance", async (req) => {
-    const body = req.body as { peerId?: string; cursor?: number; snapshotSession?: string };
+    const body = req.body as {
+      peerId?: string;
+      cursor?: number;
+      snapshotSession?: string;
+      receipt?: string;
+    };
     const cursor = Number(body.cursor ?? NaN);
     if (!validPeerId(body.peerId) || !Number.isSafeInteger(cursor) || cursor < 0)
       throw httpError(400, "peerId and cursor (non-negative integer) are required");
     const key = cursorKey(req.device?.id, body.peerId);
-    if (req.device && compacted() && !getCursor(sqlite, key))
+    if (req.device && !canResumeChangeLog(sqlite, cursor))
+      throw new SyncRebaselineRequiredError(key);
+    const receipt = req.device ? cursorReceipt(body.peerId, cursor) : undefined;
+    const validReceipt =
+      receipt !== undefined &&
+      typeof body.receipt === "string" &&
+      /^[a-f0-9]{64}$/.test(body.receipt) &&
+      timingSafeEqual(Buffer.from(receipt), Buffer.from(body.receipt));
+    const unknown = req.device && !getCursor(sqlite, key);
+    const confirmed =
+      validReceipt ||
+      (unknown && body.receipt === undefined && hasLegacySyncPosition(sqlite, body.peerId, cursor));
+    if (confirmed && unknown && !hasCompleteSyncHistory(sqlite, cursor))
+      throw new SyncRebaselineRequiredError(key);
+    if (!confirmed && unknown && compacted())
       sqlite.prepare("INSERT OR IGNORE INTO sync_rebaseline_required(peer_id,reason,created_at) VALUES(?,'unknown-peer',?)").run(key, Date.now());
     if (
-      (req.device && !canResumeChangeLog(sqlite, cursor)) ||
-      (!isLocalSyncCursor(key) && isPeerRebaselineRequired(sqlite, key) &&
-        !canCompletePeerRebaseline(sqlite, key, cursor))
+      !confirmed &&
+      !isLocalSyncCursor(key) &&
+      isPeerRebaselineRequired(sqlite, key) &&
+      !canCompletePeerRebaseline(sqlite, key, cursor)
     ) throw new SyncRebaselineRequiredError(key);
     if (body.snapshotSession) snapshotCache.confirm(body.snapshotSession, cursor);
     const result = advanceCursor(sqlite, key, cursor);
     clearPeerRebaseline(sqlite, key);
     pruneChangeLog(sqlite);
-    return { ...result, peerId: body.peerId };
+    return { ...result, peerId: body.peerId, receipt };
   });
 
   /**

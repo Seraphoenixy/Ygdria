@@ -269,13 +269,13 @@ export class YgdriaClient {
    * calls this to advance the cursor. On interruption, the client can
    * restart from the last advanced cursor.
    */
-  advanceSyncCursor(peerId: string, cursor: number, snapshotSession?: string) {
-    return this.request<{ peerId: string; lastAdvanceId: number; advancedAt: number }>(
+  advanceSyncCursor(peerId: string, cursor: number, snapshotSession?: string, receipt?: string) {
+    return this.request<{ peerId: string; lastAdvanceId: number; advancedAt: number; receipt?: string }>(
       "/api/v1/sync/advance",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ peerId, cursor, snapshotSession }),
+        body: JSON.stringify({ peerId, cursor, snapshotSession, receipt }),
       },
     );
   }
@@ -300,10 +300,10 @@ export class YgdriaClient {
       { method: "POST" },
     );
   }
-  /** Download an attachment by content hash. Returns the raw binary response. */
-  hasAttachmentByHash(hash: string) {
-    return this.request<{ exists: boolean; id: string | null }>(
-      `/api/v1/attachments/by-hash/${encodeURIComponent(hash)}/exists`,
+  hasAttachmentByHash(hash: string, attachmentId?: string) {
+    const id = attachmentId ? `?attachmentId=${encodeURIComponent(attachmentId)}` : "";
+    return this.request<{ exists: boolean; id: string | null; canReuse?: boolean }>(
+      `/api/v1/attachments/by-hash/${encodeURIComponent(hash)}/exists${id}`,
     );
   }
   async downloadAttachmentByHash(
@@ -341,12 +341,12 @@ export class YgdriaClient {
     if (!response.ok) throw new Error(`Failed to download attachment: ${response.statusText}`);
     return response.blob();
   }
-  /** Upload an attachment by content hash. The client sends the raw binary content. */
+  /** Upload binary content, or pass null to reuse a file already at the destination. */
   uploadAttachmentByHash(
     hash: string,
     noteId: string,
     filename: string,
-    data: Blob | ArrayBuffer,
+    data: Blob | ArrayBuffer | null,
     syncOrigin?: "remote",
     attachmentId?: string,
   ) {
@@ -361,7 +361,7 @@ export class YgdriaClient {
       createdAt: string;
       existed: boolean;
     }>(
-      `/api/v1/attachments/by-hash/${encodeURIComponent(hash)}?noteId=${encodeURIComponent(noteId)}&filename=${encodeURIComponent(filename)}${attachmentId ? `&attachmentId=${encodeURIComponent(attachmentId)}` : ""}`,
+      `/api/v1/attachments/by-hash/${encodeURIComponent(hash)}?noteId=${encodeURIComponent(noteId)}&filename=${encodeURIComponent(filename)}${attachmentId ? `&attachmentId=${encodeURIComponent(attachmentId)}` : ""}${data === null ? "&reuse=1" : ""}`,
       {
         method: "POST",
         headers: {

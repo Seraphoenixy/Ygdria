@@ -5,10 +5,10 @@ import type { SearchResult } from "@ygdria/shared";
 import { YgdriaClient } from "@ygdria/api-client";
 import { t, type Locale } from "../../lib/i18n";
 
-export function SearchPage({ client, locale, isActive, onOpenNote, initialTag }: { client: YgdriaClient; locale: Locale; isActive: boolean; onOpenNote: (noteId: string, openInNewTab?: boolean) => void; initialTag?: string }) {
+export function SearchPage({ client, locale, isActive, onOpenNote, initialTag }: { client: YgdriaClient; locale: Locale; isActive: boolean; onOpenNote: (noteId: string, snippet?: string) => void; initialTag?: string }) {
   const [query, setQuery] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
-  const [contextMenu, setContextMenu] = useState<{ noteId: string; x: number; y: number } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ result: SearchResult; x: number; y: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const term = submittedQuery.trim();
   const canSearch = isSearchableQuery(query) || query.trim().startsWith("tag:");
@@ -29,7 +29,9 @@ export function SearchPage({ client, locale, isActive, onOpenNote, initialTag }:
     }
   }, [initialTag]);
 
-  useEffect(() => { if (isActive) inputRef.current?.focus(); }, [isActive]);
+  useEffect(() => {
+    if (isActive) inputRef.current?.focus({ preventScroll: true });
+  }, [isActive]);
   useEffect(() => {
     if (!contextMenu) return;
     const close = () => setContextMenu(null);
@@ -49,6 +51,8 @@ export function SearchPage({ client, locale, isActive, onOpenNote, initialTag }:
   };
 
   const isTagSearch = term.startsWith("tag:");
+  const openResult = (result: SearchResult) =>
+    onOpenNote(result.noteId, isTagSearch ? undefined : result.snippet);
 
   return <article className="search-page">
     <h1>{t(locale, "searchTitle")}</h1>
@@ -64,7 +68,7 @@ export function SearchPage({ client, locale, isActive, onOpenNote, initialTag }:
       </label>
       <button type="submit" disabled={!canSearch}>{t(locale, "searchAction")}</button>
     </form>
-    {!showingSubmittedResults ? (query.trim().length > 0 && !canSearch ? <p className="search-page-message">{t(locale, "minSearchLength")}</p> : isTagSearch ? null : <p className="search-page-message">{t(locale, "searchHint")}</p>) : results.isPending ? <p className="search-page-message">{t(locale, "loading")}</p> : results.isError ? <p className="search-page-message search-page-error">{t(locale, "searchFailed")} {results.error.message}</p> : results.data?.length ? <div className="search-results">{results.data.map((result) => <button type="button" key={result.noteId} className="search-result" onClick={() => onOpenNote(result.noteId)} onContextMenu={(event) => { event.preventDefault(); setContextMenu({ noteId: result.noteId, x: event.clientX, y: event.clientY }); }}>
+    {!showingSubmittedResults ? (query.trim().length > 0 && !canSearch ? <p className="search-page-message">{t(locale, "minSearchLength")}</p> : isTagSearch ? null : <p className="search-page-message">{t(locale, "searchHint")}</p>) : results.isPending ? <p className="search-page-message">{t(locale, "loading")}</p> : results.isError ? <p className="search-page-message search-page-error">{t(locale, "searchFailed")} {results.error.message}</p> : results.data?.length ? <div className="search-results">{results.data.map((result) => <button type="button" key={result.noteId} className="search-result" onClick={() => openResult(result)} onContextMenu={(event) => { event.preventDefault(); setContextMenu({ result, x: event.clientX, y: event.clientY }); }}>
       <strong>{result.title}</strong><span><Snippet value={result.snippet} /></span><time>{new Date(result.updatedAt).toLocaleString()}</time>
       {result.tags && result.tags.length > 0 && (
         <div className="search-result-tags">
@@ -79,7 +83,7 @@ export function SearchPage({ client, locale, isActive, onOpenNote, initialTag }:
     </button>)}</div> : <p className="search-page-message">{t(locale, "searchNoResults")}</p>}
     {contextMenu && (
       <div className="action-menu search-result-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }} role="menu" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
-        <button role="menuitem" onClick={() => { onOpenNote(contextMenu.noteId, true); setContextMenu(null); }}>
+        <button role="menuitem" onClick={() => { openResult(contextMenu.result); setContextMenu(null); }}>
           <ExternalLink size={16} /> {t(locale, "openInNewTab")}
         </button>
       </div>

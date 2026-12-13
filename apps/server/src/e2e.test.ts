@@ -223,6 +223,38 @@ describe("incremental sync", () => {
     expect(downloaded.statusCode).toBe(200);
     expect(Buffer.from(downloaded.rawPayload)).toEqual(data);
   });
+
+  it("materializes a second attachment ID from storage without another binary upload", async () => {
+    const app = createApp();
+    apps.push(app);
+    const note = await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "binary" } });
+    const data = Buffer.alloc(8 * 1024 * 1024, 0x61);
+    const hash = `sha256:${createHash("sha256").update(data).digest("hex")}`;
+    const byHash = `/api/v1/attachments/by-hash/${encodeURIComponent(hash)}`;
+    const query = `?noteId=${note.json().id}&filename=file.txt`;
+    const headers = { "content-type": "application/octet-stream" };
+    const uploaded = await app.inject({ method: "POST", url: byHash + query, headers, payload: data });
+    expect(uploaded.statusCode, uploaded.body).toBe(201);
+    const alias = "4d475209-fd09-4354-b627-c3e56534f425";
+    const lookup = `${byHash}/exists?attachmentId=${alias}`;
+    expect((await app.inject(lookup)).json()).toEqual({
+      exists: true, id: uploaded.json().id, canReuse: true,
+    });
+
+    const reuse = `${byHash}${query}&attachmentId=${alias}&reuse=1`;
+    const results = await Promise.all([
+      app.inject({ method: "POST", url: reuse, headers }),
+      app.inject({ method: "POST", url: reuse, headers }),
+    ]);
+    for (const result of results) {
+      expect(result.statusCode, result.body).toBe(200);
+      expect(result.json()).toMatchObject({ id: alias, existed: true });
+    }
+    expect((await app.inject(lookup)).json()).toEqual({ exists: true, id: alias });
+    const downloaded = await app.inject(`/api/v1/attachments/${alias}`);
+    expect(downloaded.statusCode).toBe(200);
+    expect(downloaded.rawPayload.equals(data)).toBe(true);
+  });
 });
 
 describe("maintenance mutex", () => {

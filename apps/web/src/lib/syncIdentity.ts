@@ -1,3 +1,5 @@
+import { SYNC_REBASELINE_REQUIRED } from "@ygdria/shared";
+
 /**
  * The stable identity this installation reports to a sync server.
  *
@@ -43,9 +45,52 @@ export function localSyncPeerId(): string {
   }
 }
 
-/** True when the server refused an incremental sync because this peer went
- * silent long enough for its cursor to be dropped, and must rebuild from the
- * full snapshot before it is allowed to resume. */
+type CursorRemote = Pick<import("@ygdria/api-client").YgdriaClient, "peerId" | "advanceSyncCursor">;
+
+/** A receipt only applies to the last acknowledged cursor on this remote. */
+export async function confirmRemoteCursor(
+  remote: CursorRemote,
+  peerId: string,
+  cursor: number,
+  session?: string,
+) {
+  const key = `ygdria.sync.receipt:${remote.peerId()}:${peerId}`;
+  let saved: { cursor: number; receipt: string } | undefined;
+  try {
+    const value = JSON.parse(window.localStorage.getItem(key) ?? "null");
+    if (Number.isSafeInteger(value?.cursor) && value.cursor >= 0 && typeof value.receipt === "string")
+      saved = value;
+  } catch {
+    // The server can still confirm the position using the current device or snapshot.
+  }
+  const receipt = saved?.cursor === cursor ? saved.receipt : undefined;
+  const confirm = () => {
+    if (session) return remote.advanceSyncCursor(peerId, cursor, session);
+    if (receipt) return remote.advanceSyncCursor(peerId, cursor, undefined, receipt);
+    return remote.advanceSyncCursor(peerId, cursor);
+  };
+  const result = await confirm().catch(async (error: unknown) => {
+    // Local application may have finished just before a restart interrupted the acknowledgement.
+    if (
+      session ||
+      !saved ||
+      saved.cursor >= cursor ||
+      !isRebaselineRequiredError(error, SYNC_REBASELINE_REQUIRED)
+    )
+      throw error;
+    await remote.advanceSyncCursor(peerId, saved.cursor, undefined, saved.receipt);
+    return confirm();
+  });
+  if (result.receipt && result.receipt !== receipt) {
+    try {
+      window.localStorage.setItem(key, JSON.stringify({ cursor, receipt: result.receipt }));
+    } catch {
+      // Storage failure only affects resumption after a new login or expiry.
+    }
+  }
+}
+
+/** The server requires a snapshot before incremental changes can resume. */
 export function isRebaselineRequiredError(error: unknown, code: string): boolean {
   if (typeof error !== "object" || error === null) return false;
   if ((error as { code?: unknown }).code === code) return true;

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
-import { findChildren } from "@tiptap/core";
+import { findChildren, type Editor } from "@tiptap/core";
+import { deferBlocks, whenNearby } from "./nearby-blocks.js";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
@@ -43,6 +44,22 @@ function allDecorations(doc: Parameters<typeof findChildren>[0]) {
 }
 
 const highlightPluginKey = new PluginKey<DecorationSet>("ygdria-code-highlighting");
+const pendingHighlights = new WeakMap<Editor, Set<number>>();
+
+function highlightNearby(editor: Editor, pos: number) {
+  let pending = pendingHighlights.get(editor);
+  if (!pending) {
+    pending = new Set();
+    pendingHighlights.set(editor, pending);
+    queueMicrotask(() => {
+      pendingHighlights.delete(editor);
+      if (!editor.isDestroyed) {
+        editor.view.dispatch(editor.state.tr.setMeta(highlightPluginKey, pending));
+      }
+    });
+  }
+  pending.add(pos);
+}
 
 function currentCodeBlock(state: any) {
   const head = state.selection.head;
@@ -54,11 +71,22 @@ function debouncedHighlightPlugin() {
   return new Plugin<DecorationSet>({
     key: highlightPluginKey,
     state: {
-      init: (_, state) => allDecorations(state.doc),
+      init: (_, state) => deferBlocks(state.doc.childCount) ? DecorationSet.empty : allDecorations(state.doc),
       apply(transaction, decorations, _oldState, newState) {
         const mapped = decorations.map(transaction.mapping, transaction.doc);
-        const refresh = transaction.getMeta(highlightPluginKey) as "all" | "current" | undefined;
+        const refresh = transaction.getMeta(highlightPluginKey) as "all" | "current" | Set<number> | undefined;
         if (!refresh) return mapped;
+        if (refresh instanceof Set) {
+          const next: Decoration[] = [];
+          for (const pos of refresh) {
+            if (pos < 0 || pos >= newState.doc.content.size) continue;
+            const node = newState.doc.nodeAt(pos);
+            if (node?.type.name !== "codeBlock") continue;
+            if (!mapped.find(pos + 1, pos + node.nodeSize - 1).length)
+              next.push(...blockDecorations({ node, pos }));
+          }
+          return mapped.add(newState.doc, next);
+        }
         if (refresh === "all") return allDecorations(newState.doc);
         const block = currentCodeBlock(newState);
         if (!block) return mapped;
@@ -88,7 +116,8 @@ function debouncedHighlightPlugin() {
   });
 }
 
-function CodeBlockNodeView({ node, updateAttributes, editor }: NodeViewProps) {
+function CodeBlockNodeView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
+  const [active, setActive] = useState(() => !deferBlocks(editor.state.doc.childCount));
   const [copied, setCopied] = useState(false);
   const [lineTops, setLineTops] = useState<number[]>([]);
   const [editable, setEditable] = useState(editor.isEditable);
@@ -96,15 +125,28 @@ function CodeBlockNodeView({ node, updateAttributes, editor }: NodeViewProps) {
   const code = node.textContent;
   const tooLarge = isCodeTooLarge(code);
   const language = normalizeCodeLanguage(node.attrs.language);
-  const lines = useMemo(() => code.split("\n"), [code]);
-  useLayoutEffect(() => {
-    const syncEditable = () => setEditable(editor.isEditable);
-    editor.on("update", syncEditable);
-    return () => { editor.off("update", syncEditable); };
-  }, [editor]);
+  const lines = useMemo(() => active ? code.split("\n") : [], [code, active]);
   useLayoutEffect(() => {
     const pre = codePreRef.current;
-    if (!pre) return;
+    if (active || !pre) return;
+    return whenNearby(pre, () => {
+      if (editor.isDestroyed) return;
+      const pos = getPos();
+      if (typeof pos === "number") highlightNearby(editor, pos);
+      setActive(true);
+    });
+  }, [active, editor, getPos]);
+  useLayoutEffect(() => {
+    if (!active) return;
+    const syncEditable = () => setEditable(editor.isEditable);
+    syncEditable();
+    const observer = new MutationObserver(syncEditable);
+    observer.observe(editor.view.dom, { attributes: true, attributeFilter: ["contenteditable"] });
+    return () => observer.disconnect();
+  }, [active, editor]);
+  useLayoutEffect(() => {
+    const pre = codePreRef.current;
+    if (!pre || !active) return;
     let frame = 0;
     const updateLineTops = () => {
       const content = pre.querySelector("[data-node-view-content]") ?? pre.firstElementChild;
@@ -127,8 +169,8 @@ function CodeBlockNodeView({ node, updateAttributes, editor }: NodeViewProps) {
       let nodeIndex = 0;
       let consumed = 0;
       const pointAt = (offset: number) => {
-        let index = 0;
-        let total = 0;
+        let index = nodeIndex;
+        let total = consumed;
         while (index < textNodes.length - 1 && offset >= total + textNodes[index].data.length) {
           total += textNodes[index].data.length;
           index += 1;
@@ -180,7 +222,7 @@ function CodeBlockNodeView({ node, updateAttributes, editor }: NodeViewProps) {
       cancelAnimationFrame(frame);
       observer?.disconnect();
     };
-  }, [code, editable]);
+  }, [active, code, editable]);
   const copy = async () => {
     try {
       const storage = editor.storage as unknown as Record<string, unknown>;
@@ -199,7 +241,7 @@ function CodeBlockNodeView({ node, updateAttributes, editor }: NodeViewProps) {
     }
   };
   return <NodeViewWrapper className={`ygdria-code-block${tooLarge ? " is-large-plain" : ""}`} data-language={language}>
-    <div className="ygdria-code-block-toolbar" contentEditable={false}>
+    {active && <div className="ygdria-code-block-toolbar" contentEditable={false}>
       <select
         value={language}
         disabled={!editable}
@@ -215,10 +257,10 @@ function CodeBlockNodeView({ node, updateAttributes, editor }: NodeViewProps) {
           {copied ? <Check size={14} /> : <Copy size={14} />}
         </button>
       </div>
-    </div>
+    </div>}
     <div className="ygdria-code-block-body">
       <div className={`ygdria-code-block-gutter${lineTops.length === lines.length ? " is-measured" : ""}`} aria-hidden="true" contentEditable={false}>
-        {lines.map((_, i) => <span key={i} style={lineTops.length === lines.length ? { top: `${lineTops[i]}px` } : undefined}>{i + 1}</span>)}
+        {active && lines.map((_, i) => <span key={i} style={lineTops.length === lines.length ? { top: `${lineTops[i]}px` } : undefined}>{i + 1}</span>)}
       </div>
       <pre ref={codePreRef}><NodeViewContent as={"code" as any} /></pre>
     </div>

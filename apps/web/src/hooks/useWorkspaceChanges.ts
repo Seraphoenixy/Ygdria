@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { YgdriaClient } from "@ygdria/api-client";
 
 /** Observe local adapter writes even when remote sync is unavailable. */
-export function useWorkspaceChanges(client: YgdriaClient, enabled: boolean, editing: boolean) {
+export function useWorkspaceChanges(client: YgdriaClient, enabled: boolean, hasDraft: boolean) {
   const queryClient = useQueryClient();
   const observed = useRef<{ client: YgdriaClient; version: number } | undefined>(undefined);
   const pendingNoteRefresh = useRef(false);
@@ -30,9 +30,9 @@ export function useWorkspaceChanges(client: YgdriaClient, enabled: boolean, edit
     }
     // Keep the editor's live draft intact. The normal optimistic save path
     // handles any external body change before we refresh note queries.
-    if (pendingNoteRefresh.current && !editing) {
+    if (pendingNoteRefresh.current && !hasDraft) {
       pendingNoteRefresh.current = false;
       void queryClient.invalidateQueries({ queryKey: ["note"] });
     }
-  }, [client, enabled, editing, version.data?.version, queryClient]);
+  }, [client, enabled, hasDraft, version.data?.version, queryClient]);
 }

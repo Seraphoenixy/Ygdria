@@ -10,9 +10,7 @@ import {
 function base(): AutoSyncOptions {
   return {
     state: "pending",
-    editing: false,
     syncing: false,
-    syncConflictsLen: 0,
     remoteReauthRequired: false,
     remoteClientAvailable: true,
     isDesktop: true,
@@ -34,11 +32,6 @@ describe("shouldAutoSync", () => {
     expect(shouldAutoSync({ ...base(), isDesktop: false })).toBe(false);
   });
 
-  // --- editing guard ---
-  it("returns false when editing is true", () => {
-    expect(shouldAutoSync({ ...base(), editing: true })).toBe(false);
-  });
-
   // --- syncing guard (concurrent sync protection) ---
   it("returns false when syncing is true", () => {
     expect(shouldAutoSync({ ...base(), syncing: true })).toBe(false);
@@ -47,12 +40,6 @@ describe("shouldAutoSync", () => {
   // --- syncLocked guard (ref-based concurrent sync protection) ---
   it("returns false when syncLocked is true", () => {
     expect(shouldAutoSync({ ...base(), syncLocked: true })).toBe(false);
-  });
-
-  // --- conflict guard ---
-  it("returns false when there are pending sync conflicts", () => {
-    expect(shouldAutoSync({ ...base(), syncConflictsLen: 1 })).toBe(false);
-    expect(shouldAutoSync({ ...base(), syncConflictsLen: 3 })).toBe(false);
   });
 
   // --- reauthRequired guard ---
@@ -75,12 +62,6 @@ describe("shouldAutoSync", () => {
   });
 
   // --- Combination tests ---
-  it("returns false when multiple conditions fail (editing + conflicts)", () => {
-    expect(
-      shouldAutoSync({ ...base(), editing: true, syncConflictsLen: 2 }),
-    ).toBe(false);
-  });
-
   it("returns false when non-desktop and syncing", () => {
     expect(
       shouldAutoSync({ ...base(), isDesktop: false, syncing: true }),
@@ -90,13 +71,6 @@ describe("shouldAutoSync", () => {
   it("returns false when syncLocked and state is synced", () => {
     expect(
       shouldAutoSync({ ...base(), syncLocked: true, state: "synced" }),
-    ).toBe(false);
-  });
-
-  // --- Edge cases ---
-  it("returns false when syncConflictsLen is 0 but reauth is required", () => {
-    expect(
-      shouldAutoSync({ ...base(), syncConflictsLen: 0, remoteReauthRequired: true }),
     ).toBe(false);
   });
 

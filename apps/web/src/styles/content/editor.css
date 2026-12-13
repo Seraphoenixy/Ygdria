@@ -73,6 +73,16 @@
   border-radius: 0;
   outline: 0;
 }
+@media screen {
+  .document-scroll:not(.restore-pixels) .ygdria-deferred-tables .ygdria-editor > .tableWrapper {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto calc(var(--table-rows, 4) * 48px);
+  }
+  .document-scroll:not(.restore-pixels) .ygdria-deferred-layout .ygdria-editor > p {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 2lh;
+  }
+}
 .code-note-document {
   display: block;
   width: 100%;
@@ -371,6 +381,7 @@
 /* ── Code block gutter (line numbers) ── */
 .ygdria-code-block-gutter {
   position: relative;
+  contain: size;
   flex-shrink: 0;
   width: 44px;
   user-select: none;
@@ -492,6 +503,8 @@
   border-bottom: 1px solid var(--doc-border);
   vertical-align: middle;
   position: relative;
+  /* Wrap long URLs when calculating a column's minimum content width. */
+  overflow-wrap: anywhere;
   user-select: text;
 }
 .ygdria-document td > :first-child,
@@ -568,6 +581,15 @@
   width: 100%;
   margin: 0.8em 0;
   overflow-x: auto;
+}
+.ygdria-document .table-column-guide {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 2px;
+  background-color: var(--doc-link);
+  pointer-events: none;
+  z-index: 21;
 }
 .ygdria-document .tableWrapper .tableResizeHandle {
   position: absolute;
@@ -673,6 +695,7 @@
    ========================================================================== */
 
 .editor-toolbar {
+  --editor-control-height: 26px;
   flex: 0 0 auto;
   z-index: 5;
   display: flex;
@@ -689,41 +712,13 @@
   overflow: hidden;
 }
 
-/* ── Mode toggle (read / edit) ── */
-.editor-toolbar .mode-toggle {
-  display: flex;
-  flex: 0 0 auto;
-  gap: 0;
-  margin-left: auto;
-  border-radius: 6px;
-  overflow: hidden;
-  border: 1px solid var(--toolbar-separator);
+/* Keep the same line box when the formatting controls are unmounted. */
+.editor-toolbar[aria-hidden="true"] {
+  visibility: hidden;
 }
-.editor-toolbar .mode-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 16px;
-  white-space: nowrap;
-  border: 0;
-  border-radius: 0;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  background: var(--toolbar-mode-bg);
-  color: var(--toolbar-mode-fg);
-  transition: background-color 120ms ease, color 120ms ease;
-}
-.editor-toolbar .mode-btn:not(:disabled):hover {
-  background: var(--toolbar-mode-hover-bg);
-}
-.editor-toolbar .mode-btn.mode-read.is-active,
-.editor-toolbar .mode-btn.mode-edit.is-active {
-  background: var(--color-accent);
-  color: #fff;
-}
-.editor-toolbar .mode-btn:disabled {
-  cursor: default;
+.editor-toolbar[aria-hidden="true"]::before {
+  content: "";
+  height: var(--editor-control-height);
 }
 
 /* ── Toolbar button groups ── */
@@ -742,7 +737,7 @@
   align-items: center;
   justify-content: center;
   width: 26px;
-  height: 26px;
+  height: var(--editor-control-height);
   padding: 0;
   border: 1px solid transparent;
   border-radius: 5px;

@@ -23,6 +23,9 @@ import { EDITOR_OPEN_SEARCH_EVENT } from "./search-events.js";
 import { Redacted } from "./Redacted.js";
 import { NoteReference, activateNoteReference } from "./NoteReference.js";
 import { selectTable, selectTableColumn, selectTableRow, TABLE_ACTION_LABELS } from "./table-actions.js";
+import { LargeTableResize, TABLE_CELL_MIN_WIDTH } from "./large-table-resize.js";
+import { AutoWidthTableView } from "./table-auto-width.js";
+import { deferBlocks, whenNearby } from "./nearby-blocks.js";
 import katex from "katex";
 // @ts-ignore
 import "katex/dist/katex.min.css";
@@ -103,14 +106,32 @@ const AuthenticatedImage = Image.extend({
   },
 });
 
-function MathNodeView({ node }: NodeViewProps) {
+function MathNodeView({ node, editor }: NodeViewProps) {
   const displayMode = node.type.name === "mathBlock";
-  const html = katex.renderToString(node.attrs.formula ?? "", {
-    displayMode,
-    throwOnError: false,
-    trust: false,
-  });
-  return <NodeViewWrapper as={displayMode ? "div" : "span"} className={`ygdria-math ${displayMode ? "ygdria-math-block" : "ygdria-math-inline"}`} contentEditable={false} dangerouslySetInnerHTML={{ __html: html }} />;
+  const formula = node.attrs.formula ?? "";
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const render = () => {
+      element.innerHTML = katex.renderToString(formula, {
+        displayMode,
+        throwOnError: false,
+        trust: false,
+      });
+    };
+    if (!deferBlocks(editor.state.doc.childCount) || element.closest("table")) return render();
+    element.textContent = formula;
+    return whenNearby(element, render);
+  }, [formula, displayMode, editor]);
+  return (
+    <NodeViewWrapper
+      ref={ref}
+      as={displayMode ? "div" : "span"}
+      className={`ygdria-math ${displayMode ? "ygdria-math-block" : "ygdria-math-inline"}`}
+      contentEditable={false}
+    />
+  );
 }
 
 const MathInline = Node.create({
@@ -231,9 +252,11 @@ export function YgdriaEditor({
   onNavigateNote,
   readOnly = false,
   markdownView = false,
+  onPendingInput,
   markdownNotices,
   onUploadError,
   documentId,
+  searchSnippet,
   readClipboardText,
   readClipboardHtml,
   writeClipboardText,
@@ -249,12 +272,14 @@ export function YgdriaEditor({
   onNavigateNote?: (noteId: string) => void;
   readOnly?: boolean;
   markdownView?: boolean;
+  onPendingInput?: (commit: () => void) => void;
   /** Localized conversion notices supplied by the host application's i18n. */
   markdownNotices?: { html: string; unsupported: string };
   /** Called when an image upload or paste fails, so the host can surface a toast. */
   onUploadError?: (message: string) => void;
   /** Stable owning-note identity; protects a reused editor from stale content. */
   documentId?: string;
+  searchSnippet?: string;
   /** Optional clipboard read function for plain text (defaults to navigator.clipboard.readText). */
   readClipboardText?: () => Promise<string>;
   /** Optional clipboard read function for HTML (defaults to navigator.clipboard.read). */
@@ -274,10 +299,13 @@ export function YgdriaEditor({
   const lastEditableOnSaveRef = useRef(onSave);
   const onUploadErrorRef = useRef(onUploadError);
   const documentIdRef = useRef(documentId);
+  const initializedEditor = useRef<Editor | null>(null);
+  const revealedSnippet = useRef<string | undefined>(undefined);
   onSaveRef.current = onSave;
   if (onSave) lastEditableOnSaveRef.current = onSave;
   onUploadErrorRef.current = onUploadError;
   const normalizedContent = useMemo(() => normalizeMathContent(content), [content]);
+  const blockCount = normalizedContent.content?.length ?? 0;
   const editor = useEditor({
     extensions: [
       // Link and Underline are configured explicitly below; disable the
@@ -290,7 +318,14 @@ export function YgdriaEditor({
       FontSize,
       Highlight.configure({ multicolor: true }),
       TextAlign.configure({ types: ["heading", "paragraph"] }),
-      Table.configure({ resizable: true }),
+      LargeTableResize,
+      // Columns without a stored width are sized from their content instead
+      // of the browser's auto table layout; see table-auto-width.ts.
+      Table.configure({
+        resizable: true,
+        cellMinWidth: TABLE_CELL_MIN_WIDTH,
+        View: AutoWidthTableView,
+      }),
       TableRow,
       TableHeader,
       TableCell,
@@ -453,7 +488,7 @@ export function YgdriaEditor({
   // Keep one editor instance across mode changes so the just-edited document
   // remains visible while its asynchronous save updates the query cache.
   useLayoutEffect(() => {
-    editor?.setEditable(!readOnly);
+    editor?.setEditable(!readOnly, false);
     if (readOnly) setContextMenu(null);
   }, [editor, readOnly]);
   useEffect(() => {
@@ -474,15 +509,41 @@ export function YgdriaEditor({
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     const documentChanged = documentIdRef.current !== documentId;
+    // Tiptap has already parsed the initial content and filled in default attributes.
+    if (initializedEditor.current !== editor) {
+      initializedEditor.current = editor;
+      if (!documentChanged) return;
+    }
     // `useEditor` treats `content` as initial state. Synchronize explicitly
     // when an existing editor is retargeted or when the same note is refreshed
     // by an external update (for example, a completed sync), without emitting
     // a save. Comparing the documents avoids resetting the cursor after the
     // normal save response republishes content that is already on screen.
     if (!documentChanged && JSON.stringify(editor.getJSON()) === JSON.stringify(normalizedContent)) return;
+    const { from, to } = editor.state.selection;
     editor.commands.setContent(normalizedContent as any, { emitUpdate: false });
+    if (!documentChanged) editor.commands.setTextSelection({ from, to });
     documentIdRef.current = documentId;
   }, [normalizedContent, documentId, editor]);
+  useEffect(() => {
+    if (!editor || markdownView || !searchSnippet || revealedSnippet.current === searchSnippet) return;
+    let frame = requestAnimationFrame(() => {
+      if (editor.isDestroyed || !editor.commands.revealSearchSnippet(searchSnippet)) return;
+      const reveal = () => {
+        if (!editor.isDestroyed)
+          editor.view.dom.querySelector(".ygdria-search-current")?.scrollIntoView({ block: "center" });
+      };
+      reveal();
+      if (deferBlocks(editor.state.doc.childCount) && editor.view.dom.querySelector(".tableWrapper, .ygdria-math")) {
+        // Nearby tables and formulas acquire their final size after the first scroll.
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(reveal);
+        });
+      }
+      revealedSnippet.current = searchSnippet;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editor, markdownView, searchSnippet, normalizedContent]);
   useEffect(() => () => editor?.destroy(), [editor]);
   useEffect(() => {
     if (!editor || !resolveImageSrc) return;
@@ -562,7 +623,13 @@ export function YgdriaEditor({
     if (editor && !editor.isDestroyed && !markdownView) editor.commands.clearSearch();
   };
   useEffect(() => {
-    const close = (event: KeyboardEvent) => event.key === "Escape" && setContextMenu(null);
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (contextMenu) setContextMenu(null);
+      else if (searchOpen && !document.querySelector('[role="dialog"], [role="menu"]')) closeSearch();
+      else return;
+      event.preventDefault();
+    };
     const closeOnPointerDown = () => setContextMenu(null);
     window.addEventListener("keydown", close);
     window.addEventListener("mousedown", closeOnPointerDown);
@@ -570,7 +637,7 @@ export function YgdriaEditor({
       window.removeEventListener("keydown", close);
       window.removeEventListener("mousedown", closeOnPointerDown);
     };
-  }, []);
+  }, [contextMenu, searchOpen, markdownView, editor]);
 
   // ── Markdown view state ──
   const [markdownText, setMarkdownText] = useState("");
@@ -602,8 +669,7 @@ export function YgdriaEditor({
     }
   };
 
-  // Convert the editor content when entering Markdown view, and commit once
-  // when returning to rich text. Intermediate textarea states are never saved.
+  // Convert source on a save boundary or when leaving Markdown view.
   useEffect(() => {
     if (markdownView && !markdownInitializedRef.current && editor) {
       const json = editor.getJSON() as NoteContent;
@@ -625,6 +691,7 @@ export function YgdriaEditor({
   const handleMarkdownChange = (nextMarkdown: string) => {
     setMarkdownText(nextMarkdown);
     markdownTextRef.current = nextMarkdown;
+    onPendingInput?.(commitMarkdown);
   };
 
   // Switching notes or leaving edit mode unmounts the editor directly. Commit
@@ -779,7 +846,13 @@ export function YgdriaEditor({
           />
         </div>
       ) : (
-        <EditorContent editor={editor} />
+        <EditorContent
+          editor={editor}
+          className={[
+            readOnly && blockCount >= 300 && "ygdria-deferred-layout",
+            readOnly && deferBlocks(blockCount) && "ygdria-deferred-tables",
+          ].filter(Boolean).join(" ")}
+        />
       )}
       {searchOpen && (
         <SearchReplaceBar

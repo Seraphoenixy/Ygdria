@@ -1,5 +1,5 @@
 import { Info, Clock3, ListTree } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { YgdriaClient } from "@ygdria/api-client";
 import { t, type Locale } from "../../lib/i18n";
@@ -32,7 +32,7 @@ function collectHeadings(nodes: any[] | undefined): { level: number; text: strin
 }
 
 function Outline({ content, emptyLabel }: { content: any; emptyLabel: string }) {
-  const headings = collectHeadings(content?.content);
+  const headings = useMemo(() => collectHeadings(content?.content), [content]);
   const [activeIndex, setActiveIndex] = useState(-1);
   const scrollToHeading = (index: number) => {
     const article = document.querySelector(".document-scroll > article");

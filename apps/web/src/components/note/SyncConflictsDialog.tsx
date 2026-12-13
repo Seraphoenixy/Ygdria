@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import type { YgdriaClient } from "@ygdria/api-client";
-import type { RemoteProxyClient } from "../../app/RemoteProxyClient";
+import { noteContentSchema } from "@ygdria/shared";
 import { t, type Locale } from "../../lib/i18n";
 import { DiffView } from "./DiffView";
 import type { SyncConflict } from "../../hooks/useSync";
 
 type SyncConflictsDialogProps = {
   conflicts: SyncConflict[];
-  client: YgdriaClient;
-  remoteClient: RemoteProxyClient | YgdriaClient;
+  client: Pick<YgdriaClient, "createNote" | "getNote" | "updateNote">;
+  remoteClient: Pick<YgdriaClient, "getNote">;
   locale: Locale;
   onResolve: (noteId: string) => void;
   onClose: () => void;
@@ -26,18 +26,20 @@ function formatLocalTime(ts: number, locale: Locale) {
 
 type TheirsSnapshot = { version: number; content: unknown; title?: string };
 
+function snapshotBody(value: unknown) {
+  if (typeof value === "string") return { type: "code" as const, code: value };
+  const parsed = noteContentSchema.safeParse(value);
+  return parsed.success ? { type: "text" as const, content: parsed.data } : undefined;
+}
+
 function SyncConflictCard({
   conflict,
   client,
   remoteClient,
   locale,
   onResolve,
-}: {
+}: Pick<SyncConflictsDialogProps, "client" | "remoteClient" | "locale" | "onResolve"> & {
   conflict: SyncConflict;
-  client: YgdriaClient;
-  remoteClient: RemoteProxyClient | YgdriaClient;
-  locale: Locale;
-  onResolve: (noteId: string) => void;
 }) {
   // Prefer the snapshot captured when the conflict was detected: the remote's
   // live copy may already have been changed by a later sync. Records persisted
@@ -47,9 +49,12 @@ function SyncConflictCard({
   const [loadError, setLoadError] = useState(false);
   const [resolving, setResolving] = useState<ResolvedSide | null>(null);
   const [resolveError, setResolveError] = useState<string | null>(null);
+  const [localUnavailable, setLocalUnavailable] = useState(false);
   const theirs: TheirsSnapshot | null = hasSnapshot
     ? { version: conflict.theirsVersion, content: conflict.theirsContent, title: conflict.theirsTitle }
     : liveTheirs;
+  const mineBody = snapshotBody(conflict.mineContent);
+  const theirsBody = snapshotBody(theirs?.content);
 
   useEffect(() => {
     if (hasSnapshot) return;
@@ -70,23 +75,26 @@ function SyncConflictCard({
 
   const resolve = async (side: ResolvedSide) => {
     if (resolving) return;
+    const body = side === "keepMine" ? mineBody : theirsBody;
+    if (!conflict.isProtected && !body) return;
     setResolving(side);
     setResolveError(null);
     try {
-      // Protected notes are encrypted end-to-end: the plaintext is never on the
-      // server, so we cannot re-upload a recovered edit. The local DB already
-      // holds the remote ciphertext after the download phase, so acknowledging
-      // the conflict (without a content write) is correct for both sides.
-      if (!conflict.isProtected) {
-        const local = await client.getNote(conflict.noteId);
-        const isCode = conflict.noteType === "code";
-        const value = side === "keepMine" ? conflict.mineContent : theirs?.content;
-        const body = (isCode
-          ? { expectedVersion: local.version, code: String(value ?? "") }
-          : { expectedVersion: local.version, content: value }) as Parameters<
-          typeof client.updateNote
-        >[1];
-        await client.updateNote(conflict.noteId, body);
+      if (!conflict.isProtected && body) {
+        if (localUnavailable) {
+          const title = side === "keepMine" ? conflict.title : theirs?.title;
+          await client.createNote({ ...body, title: title || t(locale, "untitledNote") });
+        } else {
+          try {
+            const local = await client.getNote(conflict.noteId);
+            await client.updateNote(conflict.noteId, { ...body, expectedVersion: local.version });
+          } catch (error) {
+            if ((error as { statusCode?: number } | null)?.statusCode !== 404) throw error;
+            setLocalUnavailable(true);
+            setResolving(null);
+            return;
+          }
+        }
       }
       onResolve(conflict.noteId);
     } catch (error) {
@@ -166,6 +174,11 @@ function SyncConflictCard({
           </>
         )}
       </div>
+      {localUnavailable ? (
+        <p className="revision-diff-hint" role="status">
+          {t(locale, "syncConflictOriginalUnavailable")}
+        </p>
+      ) : null}
       <footer className="conflict-actions">
         <span className="sync-conflict-detected">
           {t(locale, "syncConflictDetectedAt", { time: formatLocalTime(conflict.detectedAt, locale) })}
@@ -175,18 +188,29 @@ function SyncConflictCard({
             type="button"
             className="conflict-keepmine-btn"
             onClick={() => resolve("keepMine")}
-            disabled={conflict.isProtected || resolving !== null}
+            disabled={conflict.isProtected || !mineBody || resolving !== null}
           >
-            {t(locale, "syncConflictKeepMine")}
+            {t(locale, localUnavailable ? "syncConflictCopyMine" : "syncConflictKeepMine")}
           </button>
           <button
             type="button"
             className="conflict-taketheirs-btn"
             onClick={() => resolve("takeTheirs")}
-            disabled={resolving !== null}
+            disabled={(!conflict.isProtected && !theirsBody) || resolving !== null}
           >
-            {t(locale, "syncConflictTakeTheirs")}
+            {t(locale, localUnavailable ? "syncConflictCopyTheirs" : "syncConflictTakeTheirs")}
           </button>
+          {localUnavailable ||
+          (!mineBody && !theirsBody && !conflict.isProtected && (loadError || theirs)) ? (
+            <button
+              type="button"
+              className="conflict-dismiss-btn"
+              disabled={resolving !== null}
+              onClick={() => onResolve(conflict.noteId)}
+            >
+              {t(locale, "syncConflictDismissRecord")}
+            </button>
+          ) : null}
         </div>
       </footer>
       {resolveError ? (

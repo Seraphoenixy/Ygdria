@@ -337,11 +337,7 @@
   font-size: 14px;
 }
 
-/* ── Editing toolbar: scroll horizontally on phones instead of clipping the
-   trailing buttons (the "More" trigger and the read/edit toggle were being
-   cut off because the base rule uses overflow:hidden + nowrap). The secondary
-   group already collapses into the "More" panel via overflow-level-2 (toolbar
-   width < 720), so only the primary buttons + mode toggle remain. ── */
+/* Keep formatting controls scrollable above the keyboard. */
 .phone .editor-toolbar {
   flex-wrap: nowrap;
   padding: 6px 10px 8px;
@@ -369,26 +365,6 @@
   min-width: max-content;
   flex: 0 0 auto;
 }
-/* Keep the read/edit toggle pinned to the visible right edge while the rest
-   scrolls, so it's always reachable on a narrow screen. It must carry the
-   toolbar's own background (inherited, so it follows light/dark) and sit
-   above the scrolling icons — otherwise they bleed through it and the icons
-   look stacked/overlapping. */
-.phone .editor-toolbar .mode-toggle {
-  position: sticky;
-  right: 0;
-  z-index: 6;
-  flex: 0 0 auto;
-  background: #f8f9fa;
-  backdrop-filter: none;
-}
-:root[data-theme="dark"] .phone .editor-toolbar .mode-toggle {
-  background: #1c2128;
-}
-.phone .editor-toolbar .mode-btn {
-  padding: 5px 12px;
-}
-
 /* ── Top tab strip: horizontal scroll instead of crushing the content ── */
 .phone .note-tabs {
   overflow-x: auto;

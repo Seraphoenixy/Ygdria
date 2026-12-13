@@ -12,12 +12,10 @@ import {
   ArrowRight,
   ArrowUp,
   Bold,
-  BookOpen,
   ChevronDown,
   ClipboardPaste,
   Camera,
   Code,
-  Edit3,
   EyeOff,
   TextSearch,
   Highlighter,
@@ -89,11 +87,6 @@ function resolveColor(value: string): string {
   return resolved || value;
 }
 
-const MODE_LABELS = {
-  "zh-CN": { read: "只读", edit: "编辑" },
-  en: { read: "Read-only", edit: "Edit" },
-};
-
 const EMPTY_EDITOR_STATE = {
   isBold: false,
   isItalic: false,
@@ -124,7 +117,6 @@ export function EditorToolbar({
 
   onUploadImage,
   editing = true,
-  onToggleEditing,
   onImportMarkdown,
 }: {
   editor?: Editor | null;
@@ -133,11 +125,9 @@ export function EditorToolbar({
   /** Native-only: capture a photo and hand it to the same insert path. */
   onCaptureImage?: () => Promise<File | null>;
   editing?: boolean;
-  onToggleEditing?: () => void;
   onImportMarkdown?: () => void;
 }) {
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const modeLabels = MODE_LABELS[locale];
   const [overflowLevel, setOverflowLevel] = useState(0);
 
   useLayoutEffect(() => {
@@ -154,7 +144,13 @@ export function EditorToolbar({
   }, []);
 
   return (
-    <div ref={toolbarRef} className={`editor-toolbar overflow-level-${overflowLevel}`} role="toolbar" aria-label="editor-toolbar">
+    <div
+      ref={toolbarRef}
+      className={`editor-toolbar overflow-level-${overflowLevel}`}
+      role="toolbar"
+      aria-label="editor-toolbar"
+      aria-hidden={!editing}
+    >
       {/* Formatting tools – only when editing with an editor */}
       {editing && editor && (
         <EditorTools editor={editor} locale={locale} onUploadImage={onUploadImage} onCaptureImage={onCaptureImage} overflowLevel={overflowLevel} />
@@ -171,29 +167,6 @@ export function EditorToolbar({
         >
           <ClipboardPaste size={16} />
         </button>
-      )}
-      {/* Mode toggle – always visible, right-aligned */}
-      {onToggleEditing && (
-        <div className="mode-toggle">
-          <button
-            type="button"
-            className={`mode-btn mode-read${!editing ? " is-active" : ""}`}
-            onClick={editing ? onToggleEditing : undefined}
-            disabled={!editing}
-            title={modeLabels.read}
-          >
-            <BookOpen size={14} /> {modeLabels.read}
-          </button>
-          <button
-            type="button"
-            className={`mode-btn mode-edit${editing ? " is-active" : ""}`}
-            onClick={!editing ? onToggleEditing : undefined}
-            disabled={editing}
-            title={modeLabels.edit}
-          >
-            <Edit3 size={14} /> {modeLabels.edit}
-          </button>
-        </div>
       )}
     </div>
   );

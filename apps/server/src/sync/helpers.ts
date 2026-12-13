@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   decodeStoredContent,
   getMaxChangeId,
@@ -164,13 +165,15 @@ export function resolveChangeEntities(
 
     // Batch fetch all attachment references in one query
     const allAttachmentIds = new Set<string>();
+    const attachmentIdsByNote = new Map<string, string[]>();
     for (const row of noteMap.values()) {
-      if (row.is_protected) continue;
-      for (const id of attachmentIdsFromStoredContent(
+      if (row.is_protected || row.type === "code") continue;
+      const ids = attachmentIdsFromStoredContent(
         row.content_data,
         row.content_codec as ContentCodec,
-      ))
-        allAttachmentIds.add(id);
+      );
+      attachmentIdsByNote.set(row.id, ids);
+      for (const id of ids) allAttachmentIds.add(id);
     }
     const attachmentMap = new Map<string, AttachmentRow>();
     if (allAttachmentIds.size > 0) {
@@ -184,11 +187,9 @@ export function resolveChangeEntities(
       const row = noteMap.get(entry.entityId);
       let data: Record<string, unknown> | null = null;
       if (row) {
-        const attachmentRefs = row.is_protected
-          ? []
-          : attachmentIdsFromStoredContent(row.content_data, row.content_codec as ContentCodec)
-              .map((id) => attachmentMap.get(id))
-              .filter((v): v is AttachmentRow => Boolean(v));
+        const attachmentRefs = (attachmentIdsByNote.get(row.id) ?? [])
+          .map((id) => attachmentMap.get(id))
+          .filter((v): v is AttachmentRow => Boolean(v));
         data = {
           id: row.id,
           title: row.title,
@@ -824,54 +825,46 @@ export function noteWouldAcceptSyncUpdate(sqlite: SyncSqlite, noteId: string, ti
   );
 }
 
-/**
- * A sync sender can legitimately retry an already-delivered entity snapshot
- * (for example after an interrupted cursor advance). Equal timestamps are
- * normally rejected by last-write-wins, but an identical snapshot is not a
- * conflict: it is an idempotent replay and must not reach the conflict UI.
- */
-function noteMatchesSyncSnapshot(sqlite: SyncSqlite, data: Record<string, unknown>): boolean {
-  if (typeof data.id !== "string" || typeof data.contentData !== "string") return false;
-  const local = sqlite
+/** Compare note state separately from local versions, timestamps and storage encoding. */
+function syncNoteState(sqlite: SyncSqlite, noteId: string) {
+  return sqlite
     .prepare(
-      "SELECT id,title,type,content_data contentData,content_codec contentCodec,content_size contentSize,content_hash contentHash,plain_text plainText,is_protected isProtected,properties_json propertiesJson,version,deleted_at deletedAt,archived_at archivedAt,created_at createdAt,updated_at updatedAt FROM notes WHERE id=?",
+      "SELECT title,type,content_hash contentHash,is_protected isProtected,properties_json propertiesJson,version,deleted_at deletedAt,archived_at archivedAt,updated_at updatedAt FROM notes WHERE id=?",
     )
-    .get(data.id) as
+    .get(noteId) as
     | {
-        id: string;
         title: string;
         type: string;
-        contentData: Buffer;
-        contentCodec: string;
-        contentSize: number;
         contentHash: string;
-        plainText: string;
         isProtected: number;
         propertiesJson: string;
         version: number;
         deletedAt: number | null;
         archivedAt: number | null;
-        createdAt: number;
         updatedAt: number;
       }
     | undefined;
-  return Boolean(
-    local &&
-    local.title === data.title &&
-    local.type === data.type &&
-    local.contentData.equals(Buffer.from(data.contentData, "base64")) &&
-    local.contentCodec === data.contentCodec &&
-    local.contentSize === data.contentSize &&
-    local.contentHash === data.contentHash &&
-    local.plainText === data.plainText &&
-    Boolean(local.isProtected) === data.isProtected &&
-    local.propertiesJson === data.propertiesJson &&
-    local.version === data.version &&
-    local.deletedAt === data.deletedAt &&
-    local.archivedAt === data.archivedAt &&
-    local.createdAt === data.createdAt &&
-    local.updatedAt === data.updatedAt,
-  );
+}
+
+function noteMatchesSyncState(
+  local: NonNullable<ReturnType<typeof syncNoteState>>,
+  data: Record<string, unknown>,
+): boolean {
+  if (
+    local.title !== data.title ||
+    local.type !== data.type ||
+    local.contentHash !== data.contentHash ||
+    Boolean(local.isProtected) !== data.isProtected ||
+    (local.deletedAt === null) !== (data.deletedAt === null) ||
+    (local.archivedAt === null) !== (data.archivedAt === null)
+  ) return false;
+  if (local.propertiesJson === data.propertiesJson) return true;
+  if (typeof data.propertiesJson !== "string") return false;
+  try {
+    return isDeepStrictEqual(JSON.parse(local.propertiesJson), JSON.parse(data.propertiesJson));
+  } catch {
+    return false;
+  }
 }
 
 export function cleanupUnreferencedSyncAttachments(
@@ -936,11 +929,18 @@ export function applySyncChanges(
   type NoteAttachments = Pick<NoteRow, "content_data" | "is_protected" | "type"> & {
     content_codec: ContentCodec;
   };
-  const collectAttachments = (note: NoteAttachments | undefined) => {
+  const collectAttachments = (note: NoteAttachments | undefined, replacement?: NoteAttachments) => {
     if (!note || note.is_protected || note.type === "code") return;
     try {
-      for (const id of attachmentIdsFromStoredContent(note.content_data, note.content_codec))
-        attachmentCleanupCandidates.add(id);
+      const ids = attachmentIdsFromStoredContent(note.content_data, note.content_codec);
+      if (ids.length === 0) return;
+      const retained =
+        replacement && !replacement.is_protected && replacement.type !== "code"
+          ? new Set(attachmentIdsFromStoredContent(replacement.content_data, replacement.content_codec))
+          : undefined;
+      for (const id of ids) {
+        if (!retained?.has(id)) attachmentCleanupCandidates.add(id);
+      }
     } catch {
       // Keep attachments when their source content cannot be decoded.
     }
@@ -1056,18 +1056,8 @@ export function applySyncChanges(
         if (!d || typeof d.contentData !== "string" || typeof d.updatedAt !== "number") continue;
         const acceptsUpdate = noteWouldAcceptSyncUpdate(sqlite, String(d.id), d.updatedAt);
         if (!acceptsUpdate) {
-          // Equal timestamp + identical fields is an idempotent retry, not a
-          // competing edit.  In particular, this prevents a create followed
-          // by an immediate save from surfacing a false sync conflict when a
-          // peer receives the latest snapshot twice.
-          if (noteMatchesSyncSnapshot(sqlite, d)) continue;
-          // Local note is newer than the incoming record: last-write-wins keeps
-          // ours and discards the peer's edit. Record it so the client can flag
-          // the divergence instead of silently dropping the peer's change.
-          const local = sqlite
-            .prepare("SELECT updated_at updatedAt, version FROM notes WHERE id=?")
-            .get(String(d.id)) as { updatedAt: number; version: number } | undefined;
-          if (local)
+          const local = syncNoteState(sqlite, String(d.id));
+          if (local && !noteMatchesSyncState(local, d))
             rejected.push({
               entityType: "note",
               entityId: String(d.id),
@@ -1077,9 +1067,22 @@ export function applySyncChanges(
           continue;
         }
         const previous = sqlite
-          .prepare("SELECT content_data,content_codec,is_protected,type FROM notes WHERE id=?")
-          .get(String(d.id)) as NoteAttachments | undefined;
-        collectAttachments(previous);
+          .prepare("SELECT content_data,content_codec,content_hash,is_protected,type FROM notes WHERE id=?")
+          .get(String(d.id)) as (NoteAttachments & Pick<NoteRow, "content_hash">) | undefined;
+        const contentData = Buffer.from(d.contentData, "base64");
+        const contentCodec = d.contentCodec as ContentCodec;
+        const bodyChanged = !previous ||
+          previous.content_hash !== d.contentHash ||
+          Boolean(previous.is_protected) !== Boolean(d.isProtected) ||
+          previous.type !== d.type;
+        if (bodyChanged) {
+          collectAttachments(previous, {
+            content_data: contentData,
+            content_codec: contentCodec,
+            is_protected: d.isProtected ? 1 : 0,
+            type: String(d.type),
+          });
+        }
         removeNoteFromSearchIndex(sqlite, String(d.id));
         // The latest delete change-log row is the anti-resurrection boundary.
         // A genuinely newer edit still wins under last-write-wins.
@@ -1091,7 +1094,7 @@ export function applySyncChanges(
             d.id,
             d.title,
             d.type,
-            Buffer.from(d.contentData, "base64"),
+            contentData,
             d.contentCodec,
             d.contentSize,
             d.contentHash,
@@ -1105,12 +1108,7 @@ export function applySyncChanges(
             d.updatedAt,
           );
         if (result.changes) {
-          replaceNoteLinks(
-            sqlite,
-            String(d.id),
-            Buffer.from(d.contentData, "base64"),
-            d.contentCodec as ContentCodec,
-          );
+          if (bodyChanged) replaceNoteLinks(sqlite, String(d.id), contentData, contentCodec);
           if (d.deletedAt === null) {
             const trashPlacements = sqlite
               .prepare("SELECT id FROM placements WHERE note_id=? AND parent_placement_id=?")
