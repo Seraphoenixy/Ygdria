@@ -188,7 +188,7 @@
   --graph-node: var(--color-accent-strong);
   --graph-node-stroke: #ffffff;
   --graph-node-protected: #8b949e;
-  --graph-edge-relation: rgba(15, 108, 189, 0.55);
+  --graph-tree-branch: rgba(15, 108, 189, 0.55);
   --graph-edge-link: rgba(120, 120, 135, 0.4);
   --graph-edge-dim: rgba(120, 120, 135, 0.12);
   --graph-label: #34353a;
@@ -200,7 +200,6 @@
 
   /* ---- Task list / note reference tokens ---- */
   --task-done-fg: #7a7a84;
-  --note-reference-bg: #efedff;
 
   /* ---- Type scale (rem-free, px-based for predictable UI sizing) ---- */
   --text-xs: 12px;
@@ -238,7 +237,7 @@
 
   /* ---- Knowledge graph tokens ---- */
   --graph-node-stroke: #0d1117;
-  --graph-edge-relation: rgba(47, 129, 247, 0.55);
+  --graph-tree-branch: rgba(47, 129, 247, 0.55);
   --graph-edge-link: rgba(139, 148, 158, 0.35);
   --graph-edge-dim: rgba(139, 148, 158, 0.1);
   --graph-label: #e6edf3;
@@ -310,5 +309,4 @@
 
   /* ---- Task list / note reference tokens ---- */
   --task-done-fg: #8b949e;
-  --note-reference-bg: #1a1745;
 }

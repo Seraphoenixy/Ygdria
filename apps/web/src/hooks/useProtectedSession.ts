@@ -13,6 +13,7 @@ import {
   srpRegister,
   srpVerifyServer,
   type ProtectedPayload,
+  normalizeProtectedPayload,
 } from "../lib/client-crypto";
 import type { Locale } from "../lib/i18n";
 import { t } from "../lib/i18n";
@@ -346,25 +347,22 @@ export function useProtectedSession({
         if (note.deletedAt) continue;
         try {
           if (protect) {
-            const payload: { title: string; content: any; codeLanguage?: string } = {
+            const payload: ProtectedPayload = {
               title: note.title,
               content: note.content,
+              propertiesJson: JSON.stringify({
+                tags: note.tags,
+                codeLanguage: note.type === "code" ? note.codeLanguage : undefined,
+              }),
             };
-            if (note.type === "code") payload.codeLanguage = note.codeLanguage;
             const ciphertext = await session.encrypt(payload);
             const updated = await client.setProtected(id, { protected: true, contentCiphertext: ciphertext });
             await publishExternalNoteUpdate(updated);
           } else {
-            const payload = await session.decrypt<{ title: string; content: any; codeLanguage?: string }>(note.contentCiphertext);
-            const unprotectInput: {
-              protected: false;
-              title: string;
-              content: any;
-              propertiesJson?: string;
-            } = { protected: false, title: payload.title, content: payload.content };
-            if (note.type === "code" && payload.codeLanguage) {
-              unprotectInput.propertiesJson = JSON.stringify({ codeLanguage: payload.codeLanguage });
-            }
+            const payload = normalizeProtectedPayload(
+              await session.decrypt<ProtectedPayload>(note.contentCiphertext),
+            );
+            const unprotectInput = { protected: false as const, ...payload };
             const updated = await client.setProtected(id, unprotectInput);
             await publishExternalNoteUpdate(updated);
           }

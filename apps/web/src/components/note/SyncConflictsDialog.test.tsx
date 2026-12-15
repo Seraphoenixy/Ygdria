@@ -68,7 +68,12 @@ describe("SyncConflictsDialog (SSR render)", () => {
 
   it("keeps the upload legend and hides the no-difference hint when only the title changed", () => {
     const html = renderDialog([
-      conflict({ title: "新标题", mineContent: para("同一段正文"), theirsTitle: "旧标题", theirsContent: para("同一段正文") }),
+      conflict({
+        title: "新标题",
+        mineContent: para("同一段正文"),
+        theirsTitle: "旧标题",
+        theirsContent: para("同一段正文"),
+      }),
     ]);
     expect(html).toContain("远端保留的版本");
     expect(html).toContain("旧标题");
@@ -97,7 +102,6 @@ describe("SyncConflictsDialog resolution", () => {
     root = createRoot(host);
     const getNote = vi.fn().mockResolvedValue({ version: 5 });
     const updateNote = vi.fn().mockResolvedValue({});
-    const createNote = vi.fn().mockResolvedValue({});
     const getRemoteNote = vi.fn();
     const onResolve = vi.fn();
     await act(async () => {
@@ -106,7 +110,7 @@ describe("SyncConflictsDialog resolution", () => {
           conflicts={[
             conflict({ theirsTitle: "远端标题", theirsContent: para("远端正文"), ...overrides }),
           ]}
-          client={{ getNote, updateNote, createNote }}
+          client={{ getNote, updateNote }}
           remoteClient={{ getNote: getRemoteNote }}
           locale="zh-CN"
           onResolve={onResolve}
@@ -117,12 +121,20 @@ describe("SyncConflictsDialog resolution", () => {
     const button = (name: string) =>
       [...host.querySelectorAll("button")].find((item) => item.textContent === name);
     const click = (name: string) => act(async () => button(name)!.click());
-    return { host, getNote, updateNote, createNote, onResolve, button, click };
+    return { host, getNote, updateNote, onResolve, button, click };
   }
 
   const notFound = Object.assign(new Error("Not found"), { statusCode: 404 });
 
-  it("requires an explicit copy after the original note read returns 404", async () => {
+  it("forwards the chosen side after updating the existing local note", async () => {
+    const dialog = await mount();
+
+    await dialog.click("保留我的修改");
+
+    expect(dialog.onResolve).toHaveBeenCalledWith("n1", "keepMine");
+  });
+
+  it("resolves a missing original as a remote deletion without creating a copy", async () => {
     const dialog = await mount();
     dialog.getNote.mockRejectedValueOnce(notFound);
 
@@ -130,17 +142,13 @@ describe("SyncConflictsDialog resolution", () => {
 
     expect(dialog.host.querySelector('[role="status"]')?.textContent).toContain("原笔记");
     expect(dialog.updateNote).not.toHaveBeenCalled();
-    expect(dialog.createNote).not.toHaveBeenCalled();
     expect(dialog.onResolve).not.toHaveBeenCalled();
 
-    await dialog.click("将本机版本保存为副本");
+    expect(dialog.button("将本机版本保存为副本")).toBeUndefined();
+    expect(dialog.button("将远端版本保存为副本")).toBeUndefined();
+    await dialog.click("删除远端版本");
 
-    expect(dialog.createNote).toHaveBeenCalledWith({
-      title: "标题",
-      type: "text",
-      content: para("本机正文"),
-    });
-    expect(dialog.onResolve).toHaveBeenCalledWith("n1");
+    expect(dialog.onResolve).toHaveBeenCalledWith("n1", "deleteRemote");
   });
 
   it("can close a conflict without a write when the note disappears before the update", async () => {
@@ -151,33 +159,29 @@ describe("SyncConflictsDialog resolution", () => {
 
     expect(dialog.updateNote).toHaveBeenCalledWith("n1", {
       expectedVersion: 5,
+      title: "远端标题",
       type: "text",
       content: para("远端正文"),
     });
     expect(dialog.onResolve).not.toHaveBeenCalled();
-    await dialog.click("移除冲突记录");
-    expect(dialog.createNote).not.toHaveBeenCalled();
-    expect(dialog.onResolve).toHaveBeenCalledWith("n1");
+    await dialog.click("删除远端版本");
+    expect(dialog.onResolve).toHaveBeenCalledWith("n1", "deleteRemote");
   });
 
-  it("keeps the conflict when saving a remote copy fails and allows retry", async () => {
-    const dialog = await mount({ mineContent: null, theirsContent: "echo remote" });
-    dialog.getNote.mockRejectedValueOnce(notFound);
-    dialog.createNote.mockRejectedValueOnce(new Error("Storage unavailable"));
-
-    expect(dialog.button("保留我的修改")?.disabled).toBe(true);
-    await dialog.click("采用远端版本");
-    await dialog.click("将远端版本保存为副本");
-
-    expect(dialog.host.querySelector('[role="alert"]')?.textContent).toContain("Storage unavailable");
-    expect(dialog.onResolve).not.toHaveBeenCalled();
-    await dialog.click("将远端版本保存为副本");
-    expect(dialog.createNote).toHaveBeenLastCalledWith({
-      title: "远端标题",
-      type: "code",
-      code: "echo remote",
+  it("does not offer copy actions when the original local note is gone", async () => {
+    const dialog = await mount({
+      mineContent: null,
+      theirsContent: "echo remote",
+      theirsProperties: { tags: ["test"], codeLanguage: "bash" },
     });
-    expect(dialog.onResolve).toHaveBeenCalledWith("n1");
+    dialog.getNote.mockRejectedValueOnce(notFound);
+
+    await dialog.click("采用远端版本");
+
+    expect(dialog.onResolve).not.toHaveBeenCalled();
+    expect(dialog.button("将远端版本保存为副本")).toBeUndefined();
+    expect(dialog.button("保留我的修改")).toBeUndefined();
+    expect(dialog.button("删除远端版本")).toBeDefined();
   });
 
   it("allows closing a record without writing an empty snapshot", async () => {
@@ -186,9 +190,8 @@ describe("SyncConflictsDialog resolution", () => {
     expect(dialog.button("保留我的修改")?.disabled).toBe(true);
     expect(dialog.button("采用远端版本")?.disabled).toBe(true);
     await dialog.click("移除冲突记录");
-    expect(dialog.getNote).not.toHaveBeenCalled();
+    expect(dialog.getNote).toHaveBeenCalledWith("n1");
     expect(dialog.updateNote).not.toHaveBeenCalled();
-    expect(dialog.createNote).not.toHaveBeenCalled();
     expect(dialog.onResolve).toHaveBeenCalledWith("n1");
   });
 });

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { updateNoteTabPlacement } from "./useWorkspaceTabs";
+import { resolveTabEditing, updateNoteTabPlacement } from "./useWorkspaceTabs";
 import type { WorkspaceTab } from "../types/workspace";
+
+it("honors quick edit on a read-only tab and restores ordinary tab switches", () => {
+  expect(resolveTabEditing(true, false, true)).toBe(true);
+  expect(resolveTabEditing(true, true, false)).toBe(true);
+  expect(resolveTabEditing(true, false)).toBe(false);
+  expect(resolveTabEditing(false, true, true)).toBe(false);
+});
 
 describe("updateNoteTabPlacement", () => {
   const tab: WorkspaceTab = {

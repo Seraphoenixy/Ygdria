@@ -1,0 +1,105 @@
+import { useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronRight, Code2, FileText, Lock, Network } from "lucide-react";
+import type { YgdriaClient } from "@ygdria/api-client";
+import type { TreePlacement } from "@ygdria/shared";
+import { t, type Locale } from "../../lib/i18n";
+
+function groupBranches(placements: TreePlacement[]) {
+  const branches = new Map<string | null, TreePlacement[]>();
+  for (const placement of placements) {
+    if (placement.isTrash || placement.isTrashed) continue;
+    const parent = placement.parentPlacementId;
+    const siblings = branches.get(parent);
+    if (siblings) siblings.push(placement);
+    else branches.set(parent, [placement]);
+  }
+  return branches;
+}
+
+type NoteTreeGraphProps = {
+  client: YgdriaClient;
+  locale: Locale;
+  onOpenNote: (noteId: string, placementId: string) => void;
+  switcher: ReactNode;
+};
+
+export function NoteTreeGraph({ client, locale, onOpenNote, switcher }: NoteTreeGraphProps) {
+  const tree = useQuery({
+    queryKey: ["tree"],
+    queryFn: () => client.tree(),
+    staleTime: 30_000,
+    select: groupBranches,
+  });
+  const [expanded, setExpanded] = useState<Map<string, boolean>>(new Map());
+  const roots = tree.data?.get(null) ?? [];
+
+  function renderBranch(placement: TreePlacement, depth: number): ReactNode {
+    const { placementId, noteId, isProtected } = placement;
+    const children = tree.data?.get(placementId) ?? [];
+    const open = expanded.get(placementId) ?? depth < 2;
+    const root = placement.isSystem && depth === 0;
+    const title = root
+      ? t(locale, "rootNode")
+      : isProtected
+        ? t(locale, "graphProtectedNode")
+        : placement.title || t(locale, "untitledNote");
+    const Icon = root ? Network : isProtected ? Lock : placement.type === "code" ? Code2 : FileText;
+    return (
+      <li key={placementId}>
+        <div className="graph-tree-node">
+          <button title={title} onClick={() => onOpenNote(noteId, placementId)}>
+            <Icon size={15} aria-hidden />
+            <span>{title}</span>
+          </button>
+          {children.length > 0 && (
+            <button
+              aria-expanded={open}
+              aria-label={`${t(locale, open ? "collapseNote" : "expandNote")} · ${title}`}
+              onClick={() => setExpanded((previous) => new Map(previous).set(placementId, !open))}
+            >
+              {children.length}
+              <ChevronRight size={14} aria-hidden />
+            </button>
+          )}
+        </div>
+        {open && children.length > 0 && (
+          <ul>{children.map((child) => renderBranch(child, depth + 1))}</ul>
+        )}
+      </li>
+    );
+  }
+
+  function toggleAll(open: boolean) {
+    const next = new Map<string, boolean>();
+    for (const id of tree.data?.keys() ?? []) {
+      if (id !== null) next.set(id, open);
+    }
+    setExpanded(next);
+  }
+
+  return (
+    <div className="graph-view">
+      <div className="graph-header">
+        {switcher}
+        <span className="graph-actions">
+          <button className="graph-btn" onClick={() => toggleAll(true)} disabled={!roots.length}>
+            {t(locale, "graphExpandAll")}
+          </button>
+          <button className="graph-btn" onClick={() => toggleAll(false)} disabled={!roots.length}>
+            {t(locale, "graphCollapseAll")}
+          </button>
+        </span>
+      </div>
+      {roots.length ? (
+        <div className="graph-tree">
+          <ul>{roots.map((root) => renderBranch(root, 0))}</ul>
+        </div>
+      ) : (
+        <div className="graph-empty">
+          {t(locale, tree.isError ? "graphLoadFailed" : tree.isLoading ? "loading" : "graphTreeEmpty")}
+        </div>
+      )}
+    </div>
+  );
+}

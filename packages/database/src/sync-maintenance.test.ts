@@ -609,6 +609,11 @@ function downgradeToV11(sqlite: Database.Database) {
     DROP TABLE IF EXISTS sync_rebaseline_required;
     ALTER TABLE sync_cursors DROP COLUMN last_active_at;
     ALTER TABLE sync_tombstones DROP COLUMN change_log_id;
+    CREATE TABLE relations (
+      id TEXT PRIMARY KEY, source_note_id TEXT REFERENCES notes(id) ON DELETE CASCADE,
+      relation_type TEXT, target_note_id TEXT REFERENCES notes(id) ON DELETE CASCADE,
+      created_at INTEGER
+    );
     DELETE FROM schema_migrations WHERE version >= 12;
   `);
 }
@@ -686,6 +691,6 @@ describe("upgrading a v11 database", () => {
     applyMigrations(sqlite);
 
     expect(getCursor(sqlite, "desktop")).toMatchObject({ lastAdvanceId: 3 });
-    expect(sqlite.prepare("SELECT COUNT(*) c FROM schema_migrations").get()).toEqual({ c: 11 });
+    expect(sqlite.prepare("SELECT COUNT(*) c FROM schema_migrations").get()).toEqual({ c: 12 });
   });
 });

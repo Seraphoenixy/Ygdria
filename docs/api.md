@@ -15,7 +15,7 @@
 | `GET`          | `/api/v1/tree`                         | 读取完整 placement 扁平列表，客户端重建树。 |
 | `GET`          | `/api/v1/placements/:id/children`      | 按需读取某节点的子 placement。              |
 | `GET`          | `/api/v1/placements/:id/size`          | 读取 placement 及其子树的逻辑存储大小（内容字节 + 附件字节）。 |
-| `POST`         | `/api/v1/notes`                        | 创建 text 笔记及其第一个 placement。        |
+| `POST`         | `/api/v1/notes`                        | 创建 text 或 code 笔记及其第一个 placement。两种类型均支持 `tags`，code 笔记支持 `codeLanguage`，默认值为 `plaintext`。        |
 | `POST`         | `/api/v1/notes/today`                  | 在日历路径下创建今日笔记。                  |
 | `POST`         | `/api/v1/notes/today/ensure`           | 确保今日日期节点存在并返回该节点本身；不会创建日期节点下的普通子笔记。 |
 | `GET/PATCH`    | `/api/v1/notes/:id`                    | 读取、更新笔记。`PATCH` 可提交 `content`（明文 JSON）或 `contentCiphertext`（受保护笔记密文）。 |
@@ -36,11 +36,9 @@
 | `GET`          | `/api/v1/attachments/unused/count`     | 返回未被任何笔记引用的附件数量。 |
 | `DELETE`       | `/api/v1/attachments/unused`           | 清除所有未引用附件并执行存储清理，返回 `{ count, attachmentStorageKeys }`。 |
 | `GET`          | `/api/v1/attachments`                  | 列出全部附件及其归属笔记与未使用计数，返回 `{ attachments: [{ id, filename, mimeType, size, createdAt, contentHash, referencingNotes: [{ id, title }] }], unusedCount }`；用于附件整理页。 |
-| `GET`          | `/api/v1/attachments/by-hash/:hash/exists` | 按 SHA-256 哈希快速判断附件是否已存在，返回 `{ exists: boolean, id: string \| null }`；同步去重时用于避免重复上传。 |
-| `GET`          | `/api/v1/relations?noteId=`            | 列出某笔记的出向（source=该笔记）与入向（target=该笔记，即反向链接）关系，返回 `{ outgoing: [...], incoming: [...] }`，每项含 `peerTitle`。 |
-| `POST`         | `/api/v1/relations`                    | 创建关系，请求体 `{ sourceNoteId, targetNoteId, relationType }`（`relationType` ∈ `related`/`uses`/`prerequisite`）；重复边返回 `duplicate: true`。自关联、系统笔记端点或不存在的笔记返回 404。 |
-| `DELETE`       | `/api/v1/relations/:id`                | 删除关系（写入 `deleted` 同步事件并立即清除兼容墓碑）。 |
-| `GET`          | `/api/v1/graph`                        | 知识图谱投影（只读）：非删除、非系统笔记为节点（受保护笔记标题为空串并以 `isProtected` 标记），显式关系（`kind: "relation"`）与正文内链 `[[note:...]]`（`kind: "link"`，受保护笔记密文不可解析故不含其内链）为去重后的边；返回 `{ nodes: [{ id, title, isProtected }], edges: [{ source, target, kind }] }`。 |
+| `GET`          | `/api/v1/attachments/by-hash/:hash/exists` | 按 SHA-256 哈希快速判断附件是否已存在，返回 `{ exists: boolean, id: string \| null }`；单个引用可传 `attachmentId`。批量查询可传逗号分隔的 `ids`，最多 64 个，响应的 `matchedIds` 列出哈希与 ID 均匹配的引用。 |
+| `GET`          | `/api/v1/relations?noteId=`            | `outgoingLinks` 按目标笔记去重。`backlinks` 按正文引用逐条返回来源 `noteId`、`title`、片段 `before/label/after` 和同一来源指向该目标的零基序号 `occurrence`。自动链接排除自引用、缺失和已删除的端点，受保护正文不生成片段。 |
+| `GET`          | `/api/v1/graph`                        | 知识图谱投影（只读）：非删除、非系统笔记为节点（受保护笔记标题为空串并以 `isProtected` 标记），正文内链 `[[note:...]]`（`kind: "link"`，受保护笔记密文不可解析故不含其内链）为去重后的边；返回 `{ nodes: [{ id, title, isProtected }], edges: [{ source, target, kind }] }`。 |
 | `POST`         | `/api/v1/placements`                   | 新增 placement，用于 clone，返回 `{ id, noteId, parentPlacementId, position }`。 |
 | `PATCH/DELETE` | `/api/v1/placements/:id`               | 移动（`PATCH`，返回 `{ ok: true }`）或删除（`DELETE`，返回撤销记录 ID）树中的位置。 |
 | `PATCH`        | `/api/v1/placements`                   | 批量移动多个 placement；请求体 `{ placementIds, parentPlacementId, position }`，返回 `{ ok: true }`。 |
@@ -67,13 +65,15 @@
 
 `PATCH /api/v1/notes/:id` 必须提交正整数 `expectedVersion`。服务端使用 `WHERE id = ? AND version = ? AND deleted_at IS NULL` 的条件更新，并在同一条 SQL 中递增版本；受影响行数为零时返回 `409 Conflict`，不会静默覆盖其他客户端的保存。ETAPI 的 `PUT /etapi/notes/:id/content` 使用 `If-Match: <version>` 承载同一条件。Web 客户端命中该 `409` 时会弹出保存冲突对话框，展示远端与本地差异供用户选择（见 [架构设计 §4.1.7](architecture.md#417-保存冲突提示)）。
 
-归档不会修改正文、`content_hash`、placement、关系、附件或 revision；重复请求幂等。已删除笔记归档会返回冲突。`GET /api/v1/search` 与 `GET /api/v1/history` 接受 `includeArchived=true`；默认排除未删除的归档笔记，最近修改仍保留回收站记录以支持恢复。
+归档不会修改正文、`content_hash`、placement、附件或 revision；重复请求幂等。已删除笔记归档会返回冲突。`GET /api/v1/search` 与 `GET /api/v1/history` 接受 `includeArchived=true`；默认排除未删除的归档笔记，最近修改仍保留回收站记录以支持恢复。
 
 `DELETE /api/v1/placements/:id` 只针对一个树位置；SQLite 会级联移除其 placement 子树，但不会直接永久删除对应 note。`DELETE /api/v1/notes/:id` 则会移除该实体的全部 placement（包括 clone 位置及其子树）。两种删除都会先写入完整 placement 快照，再将失去全部位置的笔记移入回收站，并返回 `{ "undoId": "..." }`。`POST /api/v1/placement-deletions/:undoId/undo` 可独立撤销任一尚未使用的删除记录；`POST /api/v1/notes/:id/restore` 会找到该回收站笔记最近一次仍可用的删除记录并执行相同恢复，返回 `{ undoId }`。若原父位置已不存在，则恢复到固定根节点。`DELETE /api/v1/notes/:id/permanent` 的响应包含本次永久删除后已无引用附件的 `attachmentStorageKeys`，附件存储适配器应使用这些键删除物理文件。`DELETE /api/v1/trash` 永久清空回收站中所有笔记，返回 `{ count, attachmentStorageKeys }`。
 
 恢复 revision 使用 `POST /api/v1/notes/:noteId/revisions/:revisionId/restore`，请求体为 `{ "expectedVersion": number }`。它与普通正文保存使用相同的乐观并发控制：恢复前会把当前正文写为一条新 revision，再恢复目标正文、更新 FTS 并递增版本；版本过期时返回 `409 Conflict`。
 
 受保护笔记的响应形状不同：`GET /api/v1/notes/:id` 与 `GET /api/v1/trash/:id` 在 `isProtected=true` 时返回 `title=""`、`content=null`，并额外提供 `contentCiphertext`（服务端从 `content_data` 解码 `ciphertext-v1` 后原样返回密文，由客户端用本地派生密钥解密）。`GET /api/v1/tree` 仍包含受保护笔记的位置，但标题为空，由前端在解锁后本地解密显示。受保护笔记不创建 revision，因此 `GET /api/v1/notes/:id/revisions` 返回空数组。完整加密模型见 [auth-and-sync.md](auth-and-sync.md#4-受保护笔记端到端加密)。
+
+代码笔记响应中的 `content` 为原始源码字符串。更新源码使用 `code`，更新高亮语言使用 `codeLanguage`。仅切换语言时可以省略 `code`。类型转换会保存原正文修订。代码转富文本时生成带语言属性的单个代码块。富文本转代码时保留段落换行，单个代码块的语言用于高亮，图片和富文本格式不写入源码。
 
 普通笔记的响应中 `content` 字段是服务端从 `content_data` 按 `content_codec`（`identity` 或 `zstd-v1`）解码后再 `JSON.parse` 得到的 Tiptap JSON 对象；`content_codec` 与 `content_size` 不暴露在 REST 响应中，仅在增量同步的变更记录 `data` 字段里随 `contentData` 一并传输。
 
@@ -130,7 +130,7 @@
 | `POST`         | `/api/v1/sync/notes/content/batch`    | 批量拉取多条笔记正文；请求体 `{ ids: string[], hashes: string[], session? }`，`ids` 与 `hashes` 一一对应，单次最多 100 条、响应总大小上限 16 MiB；指定 `session` 时只取该快照内容，会话失效返回 `409 SYNC_SNAPSHOT_EXPIRED`，不回退实时库。 |
 | `POST`         | `/api/v1/sync/rebuild`                 | 为新初始化的 peer 重建同步基线（用于迁移到增量日志已被修剪的空白服务器）；无请求体，返回基线游标信息。 |
 
-以上同步端点（含 `snapshot` / `notes/:id/content` / `rebuild`）均属于受保护 API（需设备令牌）。变更记录结构为 `{ changeId, entityType, entityId, changeKind, createdAt, data }`，`entityType` 覆盖 `note` / `placement` / `placement-order` / `relation` / `revision` / `attachment` / `setting`；`changeKind` 为 `created` / `updated` / `deleted`；`data` 在删除时为 `null`，否则为实体快照。对 `note` 而言，无正文的 `deleted` 仅出现在实体已被永久清理之后；仍在回收站中的笔记以 `updated` + 完整状态（含 `deletedAt`）传输。附件文件二进制**不进变更日志**，客户端根据 `attachment.data.contentHash` 调用 `GET /api/v1/attachments/by-hash/:hash` 下载、`POST /api/v1/attachments/by-hash/:hash` 上传，按哈希去重。
+以上同步端点（含 `snapshot` / `notes/:id/content` / `rebuild`）均属于受保护 API（需设备令牌）。变更记录结构为 `{ changeId, entityType, entityId, changeKind, createdAt, data }`，`entityType` 覆盖 `note` / `placement` / `placement-order` / `revision` / `attachment` / `setting`；`changeKind` 为 `created` / `updated` / `deleted`；`data` 在删除时为 `null`，否则为实体快照。对 `note` 而言，无正文的 `deleted` 仅出现在实体已被永久清理之后；仍在回收站中的笔记以 `updated` + 完整状态（含 `deletedAt`）传输。附件文件二进制**不进变更日志**，客户端根据 `attachment.data.contentHash` 调用 `GET /api/v1/attachments/by-hash/:hash` 下载、`POST /api/v1/attachments/by-hash/:hash` 上传，按哈希去重。
 
 `push` 按 `updatedAt` / `createdAt` 时间戳逐记录合并；同一时间戳冲突时按确定性 JSON 序列化顺序选择。永久删除由 `sync_change_log` 的 `deleted` 事件表示，协议 2 完整快照以笔记缺席表示删除；v21 起不保留墓碑。**敏感设置不参与同步**：`auth_*`、`protected_session_*`、`server_access_password_*` 前缀的 settings 键既不出现在 `/sync/changes` 的返回中，也无法通过 `/sync/push` 修改——这些键只能通过 `/devices/initialize`、`/protected-session/setup`、`/protected-session/change-password` 等专用端点变更。这避免任何已认证设备通过同步通道覆盖认证材料导致账户接管。
 

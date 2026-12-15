@@ -6,6 +6,7 @@ export * from "./table-actions.js";
 export * from "./table-auto-width.js";
 export { layoutBlocksForPixelRestore } from "./nearby-blocks.js";
 export * from "./CodeNoteEditor.js";
+export { EDITOR_OPEN_SEARCH_EVENT } from "./search-events.js";
 export * from "./YgdriaEditor.js";
 export * from "./Redacted.js";
 export { EditorToolbar } from "./EditorToolbar.js";

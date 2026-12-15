@@ -93,14 +93,13 @@ export const graphNodeSchema = z.object({
 export const graphEdgeSchema = z.object({
   source: z.string(),
   target: z.string(),
-  kind: z.enum(["relation", "link"]),
+  kind: z.literal("link"),
 });
 export const graphDataSchema = z.object({
   nodes: z.array(graphNodeSchema),
   edges: z.array(graphEdgeSchema),
 });
 export type GraphNode = z.infer<typeof graphNodeSchema>;
-export type GraphEdgeKind = GraphEdge["kind"];
 export type GraphEdge = z.infer<typeof graphEdgeSchema>;
 export type GraphData = z.infer<typeof graphDataSchema>;
 
@@ -123,6 +122,7 @@ export const createNoteSchema = z.object({
   type: z.enum(["text", "code"]).optional(),
   content: noteContentSchema.optional(),
   code: z.string().max(10_000_000).optional(),
+  codeLanguage: z.string().min(1).max(64).optional(),
   tags: z.array(z.string().min(1).max(TAG_MAX_LENGTH)).max(TAG_MAX_COUNT).optional(),
 });
 export const updateNoteSchema = z.object({
@@ -204,29 +204,22 @@ export const treePlacementSchema = z
 export type TreePlacement = z.infer<typeof treePlacementSchema>;
 
 // ---------------------------------------------------------------------------
-// Note-to-note relations (related / uses / prerequisite)
-// ---------------------------------------------------------------------------
-export const relationTypes = ["related", "uses", "prerequisite"] as const;
-export type RelationType = (typeof relationTypes)[number];
-export const relationTypeSchema = z.enum(relationTypes);
-export const createRelationSchema = z.object({
-  sourceNoteId: z.string().min(1),
-  targetNoteId: z.string().min(1),
-  relationType: relationTypeSchema,
+// Body links and per-occurrence backlinks.
+const linkedNoteSchema = z.object({
+  noteId: z.string(),
+  title: z.string(),
+  isProtected: z.boolean(),
 });
-export const relationSchema = z.object({
-  id: z.string(),
-  sourceNoteId: z.string(),
-  targetNoteId: z.string(),
-  relationType: relationTypeSchema,
-  createdAt: z.number(),
+export const noteRelationsSchema = z.object({
+  outgoingLinks: z.array(linkedNoteSchema),
+  backlinks: z.array(linkedNoteSchema.extend({
+    occurrence: z.number().int().nonnegative(),
+    before: z.string(),
+    label: z.string(),
+    after: z.string(),
+  })),
 });
-export type Relation = z.infer<typeof relationSchema>;
-/** A relation plus the display title of the peer note (source or target). */
-export const relationWithPeerSchema = relationSchema.extend({
-  peerTitle: z.string(),
-});
-export type RelationWithPeer = z.infer<typeof relationWithPeerSchema>;
+export type NoteRelations = z.infer<typeof noteRelationsSchema>;
 export type ApiError = { error: { code: string; message: string } };
 export const emptyDocument: NoteContent = { type: "doc", content: [{ type: "paragraph" }] };
 

@@ -7,7 +7,7 @@
  * incremental log has been pruned away.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -278,6 +278,7 @@ describe("peer liveness and the re-baseline gate", () => {
   });
 
   it("refuses an incremental pull from a gated peer", async () => {
+    const log = vi.spyOn(app.log, "warn");
     const res = await app.inject({
       method: "GET",
       url: "/api/v1/sync/changes?cursor=0&peerId=gated",
@@ -285,6 +286,14 @@ describe("peer liveness and the re-baseline gate", () => {
 
     expect(res.statusCode).toBe(409);
     expect(res.json().error.code).toBe(SYNC_REBASELINE_REQUIRED);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({
+      route: "/api/v1/sync/changes",
+      reason: "peer-gated",
+      gate: "peer-inactive-or-stalled",
+      cursor: 0,
+      head: expect.any(Number),
+    }), "Incremental sync refused");
+    log.mockRestore();
   });
 
   it("refuses a push from a gated peer, so it cannot seed stale state", async () => {

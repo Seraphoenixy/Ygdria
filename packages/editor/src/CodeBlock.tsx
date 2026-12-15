@@ -249,6 +249,9 @@ function CodeBlockNodeView({ node, updateAttributes, editor, getPos }: NodeViewP
         onChange={(event) => updateAttributes({ language: event.target.value })}
         aria-label="代码语言 / Code language"
       >
+        {!CODE_LANGUAGES.some((item) => item.value === language) && (
+          <option value={language}>{language}</option>
+        )}
         {CODE_LANGUAGES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
       </select>
       <div className="ygdria-code-block-actions">

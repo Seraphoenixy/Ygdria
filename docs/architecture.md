@@ -153,8 +153,8 @@ Web 前端（`apps/web`）实现三栏布局，所有组件在 `App.tsx` 中编�
 │              │    │   ├─ 富文本编辑 (Tiptap)          │              │
 │              │    │   ├─ Markdown 源码视图            │              │
 │              │    │   └─ 只读渲染 (StaticDocument)    │              │
-│              │    └─ YgdriaEditor (code 笔记/代码块)  │              │
-│              │       ├─ 代码编辑 (CodeNoteEditor)     │              │
+│              │    └─ CodeNoteEditor (code 笔记)      │              │
+│              │       ├─ 单代码块编辑 (Tiptap)         │              │
 │              │       └─ 代码高亮显示 (CodeBlock)      │              │
 └──────────────┴──────────────────────────────────────┴──────────────┘
 ```
@@ -179,6 +179,7 @@ Web 前端（`apps/web`）实现三栏布局，所有组件在 `App.tsx` 中编�
 | `NoteContent` | `features/note/NoteContent.tsx` | 笔记内容区域，渲染编辑器或只读视图，处理标题修改和附件上传 |
 | `NoteInspector` | `features/note/NoteInspector.tsx` | 右侧面板：笔记属性、大纲、存储大小 |
 | `YgdriaEditor` | `@ygdria/editor` | 核心编辑器组件，封装 Tiptap，支持富文本/Markdown 视图切换 |
+| `CodeNoteEditor` | `@ygdria/editor` | 文档只允许一个 `codeBlock`，块内仅允许无格式文本。编辑时保留行号、语法高亮、缩进、撤销和查找替换。 |
 | `CodeBlock` | `@ygdria/editor` | 代码块节点视图，支持语言选择、行号、复制和高亮 |
 | `StaticDocument` | `@ygdria/editor` | 只读渲染器，渲染 Tiptap JSON 为不可编辑的 HTML |
 
@@ -203,7 +204,7 @@ Web 前端（`apps/web`）实现三栏布局，所有组件在 `App.tsx` 中编�
 
 ### 4.1.5 正文查找与替换（Ctrl+F）
 
-编辑器底栏提供正文内的查找与替换能力，覆盖富文本与 Markdown 源码两种视图，组件为 `packages/editor/src/SearchReplaceBar.tsx`。
+编辑器底栏提供正文内的查找与替换能力，覆盖富文本、Markdown 源码和代码笔记，组件为 `packages/editor/src/SearchReplaceBar.tsx`。
 
 **触发与关闭**
 - 在编辑器区域按 `Ctrl+F`（macOS 为 `Cmd+F`）唤起底栏；`YgdriaEditor` 在 `window` 上监听该组合键并 `preventDefault`，阻止浏览器原生查找，同时预填当前选区文本。
@@ -276,14 +277,17 @@ Web 前端（`apps/web`）实现三栏布局，所有组件在 `App.tsx` 中编�
 
 **度量**
 - 每个单元格按文本节点测量不换行宽度：字体取自该单元格的 `getComputedStyle`，优先用 canvas `measureText`，无 canvas 时按 `estimateTextWidth` 估算（CJK 记 1 em，拉丁字符更窄）；图片取 `width` 属性或 120px 默认值。
-- 块级子节点与 `<br>` 视为换行点，取最宽一行的宽度；加上 `cellPadding`（左右内边距与边框，默认 23px）。
+- 块级子节点与 `<br>` 视为换行点，取最宽一行的宽度；`<pre>` 内的换行符同样断行，避免把代码块所有行加成一整行。
+- 块级子节点自身的左内边距计入宽度：列表取 `padding-left`（缺省 24/29px），引用块取内边距与左边框，代码块取内边距。行内 `<code>`、`<mark>` 的内边距与边框按元素计一次，不随文本节点重复累加。
+- 每个单元格的水平内边距与边框逐格测量后随 `CellMeasure.padding` 传入；样式无法解析时退回 `cellPadding`（默认 23px）。
 - 大表格按行采样：前 40 行、跨余下部分均匀分布的 10 行、末尾 5 行。
 
 **分配**（`computeColumnWidths`，纯函数）
-- 每列首选宽度取该列未合并单元格的最大值；跨列单元格超出所跨列首选宽度之和时，按比例把差额分摊给所跨列。
-- 首选宽度钳制在 `minColumnWidth`（默认 64px）与单列上限（多列表格取容器宽度的 55% 与 560px 的较小值；单列表格可用满容器）。
-- 首选宽度之和不超过容器时直接采用，短表格保持窄于正文；超过时各列从最小值起步，剩余空间按各列缺口比例分配（water-fill）；最小值之和也超过容器时返回最小值，由 `.tableWrapper` 横向滚动。
-- 结果取整到像素，舍入差加在最宽的列上，保证总和精确。
+- 每列首选宽度取该列未合并单元格的最大值（含该格自身的内边距与边框）；跨列单元格超出所跨列首选宽度之和时，按比例把差额分摊给所跨列。
+- 首选宽度之和不大于容器时直接采用，短表格保持窄于正文，且不施加单列上限——内容放得下时不会因 55% 上限被压窄而换行。
+- 首选宽度之和超过容器时才钳制：多列表格单列上限取容器宽度的 55% 与 560px 的较小值（单列表格可用满容器），并受 `minColumnWidth`（默认 64px）下限约束。
+- 仍超过容器时各列从最小值起步，剩余空间按列宽从小到大依次补足，使尽量多的单元格单行显示、只有最宽的列换行；仍补不满的列按剩余缺口比例分配。最小值之和也超过容器时返回最小值，由 `.tableWrapper` 横向滚动。
+- 结果取整到像素：容器有余量时向上取整，避免某列比内容窄不足 1px 导致末尾字符单独换行；向上取整会超出容器时改为按小数余量从大到小分配整像素，保证总和不超出容器。
 
 **渲染与交互**
 - `TableView` 子类在 `requestAnimationFrame` 中度量并写入宽度，`ResizeObserver` 监听容器宽度、`document.fonts.ready` 在字体加载后重算；`update` 时先同步复用上一次布局，避免表格在一帧内塌陷。

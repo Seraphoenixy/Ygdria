@@ -284,6 +284,9 @@
 }
 .editor-context-menu {
   width: 360px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
 }
 .editor-context-menu button {
   display: grid;
@@ -317,6 +320,16 @@
   height: 1px;
   margin: 5px 3px;
   background: #e7e7e9;
+}
+@media (pointer: coarse) {
+  .action-menu > button {
+    min-height: 44px;
+    padding: 8px 18px;
+    font-size: 15px;
+  }
+  .editor-context-menu kbd {
+    display: none;
+  }
 }
 
 .revision-dialog-backdrop {

@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
@@ -41,6 +41,29 @@ export interface SyncRouteDeps {
 
 export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
   const { sqlite, attachmentRoot, recordOutbound } = deps;
+  function rejectIncremental(
+    req: FastifyRequest,
+    key: string,
+    reason: "cursor-out-of-range" | "incomplete-history" | "peer-gated",
+    cursor?: number,
+    receipt?: "missing" | "invalid",
+  ): never {
+    const gate = sqlite.prepare("SELECT reason FROM sync_rebaseline_required WHERE peer_id=?")
+      .pluck().get(key);
+    const oldest = sqlite.prepare("SELECT MIN(id) FROM sync_change_log").pluck().get();
+    app.log.warn({
+      reqId: req.id,
+      code: "SYNC_REBASELINE_REQUIRED",
+      route: req.routeOptions.url,
+      reason,
+      gate,
+      receipt,
+      cursor,
+      oldest,
+      head: getMaxChangeId(sqlite),
+    }, "Incremental sync refused");
+    throw new SyncRebaselineRequiredError(key);
+  }
   // A receipt proves a confirmed position across device logins. Authentication
   // and cursor ownership remain scoped to the current device.
   const receiptKey = sqlite
@@ -79,8 +102,10 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
     const peerId = query.peerId;
     if (validPeerId(peerId)) {
       const key = cursorKey(req.device?.id, peerId);
-      if (isPeerRebaselineRequired(sqlite, key) || (req.device && !canResumeChangeLog(sqlite, cursorId)))
-        throw new SyncRebaselineRequiredError(key);
+      if (isPeerRebaselineRequired(sqlite, key))
+        rejectIncremental(req, key, "peer-gated", cursorId);
+      if (req.device && !canResumeChangeLog(sqlite, cursorId))
+        rejectIncremental(req, key, "cursor-out-of-range", cursorId);
       touchPeerActivity(sqlite, key);
     }
     const requestedLimit = Number(query.limit ?? 200);
@@ -312,7 +337,7 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
       throw httpError(400, "peerId and cursor (non-negative integer) are required");
     const key = cursorKey(req.device?.id, body.peerId);
     if (req.device && !canResumeChangeLog(sqlite, cursor))
-      throw new SyncRebaselineRequiredError(key);
+      rejectIncremental(req, key, "cursor-out-of-range", cursor);
     const receipt = req.device ? cursorReceipt(body.peerId, cursor) : undefined;
     const validReceipt =
       receipt !== undefined &&
@@ -324,7 +349,7 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
       validReceipt ||
       (unknown && body.receipt === undefined && hasLegacySyncPosition(sqlite, body.peerId, cursor));
     if (confirmed && unknown && !hasCompleteSyncHistory(sqlite, cursor))
-      throw new SyncRebaselineRequiredError(key);
+      rejectIncremental(req, key, "incomplete-history", cursor);
     if (!confirmed && unknown && compacted())
       sqlite.prepare("INSERT OR IGNORE INTO sync_rebaseline_required(peer_id,reason,created_at) VALUES(?,'unknown-peer',?)").run(key, Date.now());
     if (
@@ -332,7 +357,7 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
       !isLocalSyncCursor(key) &&
       isPeerRebaselineRequired(sqlite, key) &&
       !canCompletePeerRebaseline(sqlite, key, cursor)
-    ) throw new SyncRebaselineRequiredError(key);
+    ) rejectIncremental(req, key, "peer-gated", cursor, body.receipt === undefined ? "missing" : "invalid");
     if (body.snapshotSession) snapshotCache.confirm(body.snapshotSession, cursor);
     const result = advanceCursor(sqlite, key, cursor);
     clearPeerRebaseline(sqlite, key);
@@ -356,7 +381,7 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
     // Older builds could gate local in:/out: positions. Those positions have
     // no peer snapshot to acknowledge at this endpoint.
     if (!isLocalSyncCursor(key) && isPeerRebaselineRequired(sqlite, key))
-      throw new SyncRebaselineRequiredError(key);
+      rejectIncremental(req, key, "peer-gated");
     touchPeerActivity(sqlite, key);
     const cursor = getCursor(sqlite, key);
     return cursor
@@ -387,7 +412,7 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
       const key = cursorKey(req.device?.id, peerId);
       if (req.device && compacted() && !getCursor(sqlite, key))
         sqlite.prepare("INSERT OR IGNORE INTO sync_rebaseline_required(peer_id,reason,created_at) VALUES(?,'unknown-peer',?)").run(key, Date.now());
-      if (isPeerRebaselineRequired(sqlite, key)) throw new SyncRebaselineRequiredError(key);
+      if (isPeerRebaselineRequired(sqlite, key)) rejectIncremental(req, key, "peer-gated");
       touchPeerActivity(sqlite, key);
     }
     const serializedBytes = Buffer.byteLength(JSON.stringify(body));

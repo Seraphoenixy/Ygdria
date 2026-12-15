@@ -13,7 +13,7 @@ export type SaveConflict = {
   noteId: string;
   type: NoteResponse["type"];
   isProtected?: boolean;
-  localContent: NoteResponse["content"];
+  localContent?: NoteResponse["content"];
   localTitle?: string;
   localTags?: string[];
   localLanguage?: string;
@@ -63,7 +63,7 @@ function asConflict(entry: Entry): SaveConflict {
     noteId: note.id,
     type: note.type,
     isProtected: note.isProtected,
-    localContent: note.isProtected ? null : note.content,
+    localContent: note.isProtected ? null : (entry.pending.code ?? entry.pending.content),
     localTitle: entry.pending.title,
     localTags: entry.pending.tags,
     localLanguage: entry.pending.codeLanguage,
@@ -195,6 +195,7 @@ export function useNoteDrafts(
           );
           void cache.invalidateQueries(query);
           void cache.invalidateQueries({ queryKey: ["history"] });
+          void cache.invalidateQueries({ queryKey: ["relations"] });
           if (patch.title !== undefined || patch.contentCiphertext !== undefined)
             void cache.invalidateQueries({ queryKey: ["tree"] });
           entry.state = entry.retryEncryption

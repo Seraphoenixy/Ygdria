@@ -50,6 +50,14 @@ export type ProtectedPayload = {
   propertiesJson: string;
 };
 
+/** Earlier protected notes stored the language directly on the payload. */
+export function normalizeProtectedPayload(
+  payload: Omit<ProtectedPayload, "propertiesJson"> & { propertiesJson?: string; codeLanguage?: string },
+): ProtectedPayload {
+  const { title, content, propertiesJson, codeLanguage } = payload;
+  return { title, content, propertiesJson: propertiesJson ?? JSON.stringify({ codeLanguage }) };
+}
+
 function base64url(buf: ArrayBuffer | Uint8Array): string {
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
   return btoa(String.fromCharCode(...bytes))

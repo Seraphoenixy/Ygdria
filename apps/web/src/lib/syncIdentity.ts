@@ -75,7 +75,7 @@ export async function confirmRemoteCursor(
       session ||
       !saved ||
       saved.cursor >= cursor ||
-      !isRebaselineRequiredError(error, SYNC_REBASELINE_REQUIRED)
+      !isRebaselineRequiredError(error)
     )
       throw error;
     await remote.advanceSyncCursor(peerId, saved.cursor, undefined, saved.receipt);
@@ -90,10 +90,9 @@ export async function confirmRemoteCursor(
   }
 }
 
-/** The server requires a snapshot before incremental changes can resume. */
-export function isRebaselineRequiredError(error: unknown, code: string): boolean {
+/** Only the protocol response can authorize replacing an incremental baseline. */
+export function isRebaselineRequiredError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
-  if ((error as { code?: unknown }).code === code) return true;
-  // Desktop proxies and older transports may only preserve the message text.
-  return error instanceof Error && error.message.includes(code);
+  const response = error as { statusCode?: unknown; code?: unknown };
+  return response.statusCode === 409 && response.code === SYNC_REBASELINE_REQUIRED;
 }

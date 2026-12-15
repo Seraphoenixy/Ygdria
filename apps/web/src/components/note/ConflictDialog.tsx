@@ -90,14 +90,14 @@ export function ConflictDialog({ client, locale, conflict, onResolve, onClose }:
               {conflict.localTitle !== undefined && <DiffView oldContent={serverNote.title} newContent={conflict.localTitle} locale={locale} />}
               {conflict.localTags && <DiffView oldContent={serverNote.tags?.join(", ") ?? ""} newContent={conflict.localTags.join(", ")} locale={locale} />}
               {conflict.localLanguage && <DiffView oldContent={serverNote.codeLanguage ?? ""} newContent={conflict.localLanguage} locale={locale} />}
-              <div className="revision-diff">
+              {localForDiff !== undefined && <div className="revision-diff">
                 <DiffView
                   oldContent={serverNote.content}
                   newContent={localForDiff}
                   locale={locale}
                   emptyHint={t(locale, "conflictNoDiff")}
                 />
-              </div>
+              </div>}
             </>
           )}
         </div>

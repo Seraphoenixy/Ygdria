@@ -196,4 +196,47 @@ describe("editor clipboard handling", () => {
     expect(error).toHaveBeenCalledOnce();
     expect(editor.getText()).toBe("");
   });
+
+  it("does not intercept contextmenu after a touch pointerdown so native selection controls stay usable", async () => {
+    await mount({
+      content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Hello mobile" }] }] },
+    });
+    await act(async () => {
+      editor.view.dom.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+      const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      editor.view.dom.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    });
+    expect(host.querySelector(".editor-context-menu")).toBeNull();
+  });
+
+  it("falls back to writeClipboardText when context menu copy cannot use execCommand", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const originalExecCommand = document.execCommand;
+    document.execCommand = vi.fn().mockReturnValue(false);
+    try {
+      await mount({
+        readOnly: true,
+        writeClipboardText: writeText,
+        content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Copy me" }] }] },
+      });
+      await act(async () => {
+        editor.commands.setTextSelection({ from: 1, to: 8 });
+      });
+      await act(async () => {
+        editor.view.dom.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
+        const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+        editor.view.dom.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+      });
+      const copyButton = [...host.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find(
+        (item) => item.querySelector("kbd")?.textContent === "Ctrl+C",
+      );
+      expect(copyButton).toBeDefined();
+      await act(async () => copyButton!.click());
+      expect(writeText).toHaveBeenCalledWith("Copy me");
+    } finally {
+      document.execCommand = originalExecCommand;
+    }
+  });
 });

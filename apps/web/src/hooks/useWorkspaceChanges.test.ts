@@ -47,6 +47,7 @@ describe("external workspace change observation", () => {
     render(1);
     expect(keys()).toEqual([]);
     render(2);
+    expect(keys()).toContain("relations");
     expect(keys()).toContain("tree");
     expect(keys()).toContain("note");
     expect(state.options.refetchInterval).toBe(2000);

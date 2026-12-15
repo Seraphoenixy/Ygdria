@@ -16,7 +16,7 @@ import { SYSTEM_ROOT_NOTE_ID } from "@ygdria/shared";
 import { create } from "zustand";
 import { t, type Locale } from "../lib/i18n";
 import { readSettings, SettingsOutline } from "../features/settings/SettingsPage";
-import { NoteInspector } from "../features/note/NoteInspector";
+import { NoteInspector, type InspectorTab } from "../features/note/NoteInspector";
 import { TreePanel } from "../components/navigation/TreePanel";
 import { TreeContextMenu } from "../components/navigation/TreeContextMenu";
 import { DeleteNotesDialog } from "../components/navigation/DeleteNotesDialog";
@@ -65,7 +65,7 @@ import { useNoteTransfer, type ImportSummary } from "../hooks/useNoteTransfer";
 import { useProtectedSession } from "../hooks/useProtectedSession";
 import { useSync } from "../hooks/useSync";
 import { useWorkspaceSelection } from "../hooks/useWorkspaceSelection";
-import { useWorkspaceTabs } from "../hooks/useWorkspaceTabs";
+import { resolveTabEditing, useWorkspaceTabs } from "../hooks/useWorkspaceTabs";
 import { useMaintenance } from "../hooks/useMaintenance";
 import { useMobileGestures } from "../hooks/useMobileGestures";
 import { applyTheme } from "../lib/theme";
@@ -171,6 +171,8 @@ const useUi = create<{
 
 import { RemoteProxyClient } from "./RemoteProxyClient";
 
+const isEditingNote = () => useUi.getState().editing;
+
 export function App({
   client,
   hasCachedStartupAuth = false,
@@ -178,7 +180,9 @@ export function App({
   client: YgdriaClient;
   hasCachedStartupAuth?: boolean;
 }) {
-  const { selected, selectedTrashed, editing, locale, set } = useUi();
+  const { selected, selectedTrashed, editing: editRequested, locale, set } = useUi();
+  const [applyingSnapshot, setApplyingSnapshot] = useState(false);
+  const editing = editRequested && !applyingSnapshot;
   // On phones the note tree is an off-canvas drawer, so it starts collapsed to
   // keep the document visible on launch (otherwise the fixed drawer + scrim
   // cover the editor). On desktop it is an inline column and stays expanded.
@@ -199,6 +203,7 @@ export function App({
     () => typeof window !== "undefined" && (isNativePhone() || window.innerWidth <= 900),
   );
   const [inspectorPanelWidth, setInspectorPanelWidth] = useState(200);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("outline");
   const [readingMode, setReadingMode] = useState(false);
   useEffect(() => {
     document.body.classList.toggle("reading-mode", readingMode);
@@ -333,7 +338,7 @@ export function App({
   const [selectionParentId, setSelectionParentId] = useState<string | null | undefined>();
   const [selectionAnchorId, setSelectionAnchorId] = useState<string | undefined>();
   const [searchSnippet, setSearchSnippet] = useState<string>();
-  const { activeEditor, handleEditorReady, documentScrollRef, capture, focusRequest } =
+  const { activeEditor, handleEditorReady, documentScrollRef, capture, focusRequest, backlinkRequest } =
     useNotePosition(selected, editing, searchSnippet);
   const [markdownView, setMarkdownView] = useState(false);
   const [toastMessage, setToastMessage] = useState<string>();
@@ -479,7 +484,8 @@ export function App({
   const workspaceTabs = useWorkspaceTabs({
     onActivate: (tab, nextEditing) => {
       setSearchSnippet(undefined);
-      if (activeTabIdRef.current) tabEditingRef.current.set(activeTabIdRef.current, editing);
+      backlinkRequest.current = null;
+      if (activeTabIdRef.current) tabEditingRef.current.set(activeTabIdRef.current, editRequested);
       if (tab?.kind !== "note" || tab.noteId !== selected) {
         focusRequest.current = null;
         setMarkdownView(false);
@@ -495,7 +501,7 @@ export function App({
         set({
           selected: tab.noteId,
           selectedTrashed: tab.isTrashed,
-          editing: editable && (saved ?? nextEditing ?? false),
+          editing: resolveTabEditing(editable, saved, nextEditing),
         });
       } else {
         setSelectedPlacementId(undefined);
@@ -750,11 +756,17 @@ export function App({
     setProtectedSession,
     showToast,
     isDesktopApp,
+    isEditing: isEditingNote,
+    setApplyingSnapshot,
+    flushDrafts: flushAll,
     dirty, isBlocked, hasDrafts, draftBase,
   });
 
   const [showSyncConflicts, setShowSyncConflicts] = useState(false);
 
+  useEffect(() => {
+    if (note.data?.type === "code") setMarkdownView(false);
+  }, [note.data?.type]);
   const showInspector = settingsOpen || Boolean(note.data);
   // Startup auth probe. Runs once on mount and again whenever `bootEpoch`
   // changes (the retry button bumps it). The two network calls — the health
@@ -1040,6 +1052,8 @@ export function App({
     }
   }, [editing, note.data?.isProtected, protectedSession.unlocked, set]);
 
+  const noteLoaded = Boolean(note.data);
+  const noteProtected = note.data?.isProtected;
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
       if (
@@ -1057,8 +1071,9 @@ export function App({
         if (!conflict) void flushAll(true);
         return;
       }
+      if (mod ? key !== "e" : key !== "f11" && key !== "escape" && key !== "f2") return;
       if (
-        !note.data ||
+        !noteLoaded ||
         commandPaletteOpen ||
         contextMenu ||
         tabMenu ||
@@ -1090,7 +1105,7 @@ export function App({
       if (
         selectedTrashed ||
         selected === SYSTEM_ROOT_NOTE_ID ||
-        (note.data.isProtected && !protectedSession.unlocked)
+        (noteProtected && !protectedSession.unlocked)
       )
         return;
       if (mod && key === "e") {
@@ -1130,7 +1145,8 @@ export function App({
     contextMenu,
     tabMenu,
     childNoteMenu,
-    note.data,
+    noteLoaded,
+    noteProtected,
     flushAll,
     treeCollapsed,
     inspectorCollapsed,
@@ -1360,7 +1376,7 @@ export function App({
           panel.querySelectorAll<HTMLElement>(
             'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
           ),
-        ).filter((node) => node.offsetParent !== null || node === document.activeElement);
+        ).filter((node) => node.tabIndex >= 0 && (node.offsetParent !== null || node === document.activeElement));
         if (focusables.length === 0) {
           event.preventDefault();
           panel.focus();
@@ -1852,6 +1868,17 @@ export function App({
                 // from the previous placement.
                 key={`${note.data.id}:${currentPlacement?.placementId ?? "pending"}`}
                 note={note.data}
+                tab={inspectorTab}
+                onTabChange={setInspectorTab}
+                visible={!inspectorCollapsed && !readingMode}
+                documentScrollRef={documentScrollRef}
+                editorReady={Boolean(activeEditor && !activeEditor.isDestroyed)}
+                locked={Boolean(note.data.isProtected && !protectedSession.unlocked)}
+                markdownView={markdownView}
+                onNavigate={() => {
+                  if (isPhoneLayout() || window.matchMedia("(max-width: 900px)").matches)
+                    setInspectorCollapsed(true);
+                }}
                 placementId={
                   currentPlacement?.noteId === note.data.id
                     ? currentPlacement?.placementId
@@ -1861,6 +1888,11 @@ export function App({
                 locale={locale}
                 editing={editing}
                 openNote={openNote}
+                openBacklink={(sourceId, occurrence) => {
+                  const targetId = note.data.id;
+                  openNote(sourceId, false, false, true);
+                  backlinkRequest.current = { sourceId, targetId, occurrence };
+                }}
               />
             )
           ))}
@@ -1944,9 +1976,10 @@ export function App({
             placements={deleteConfirmation}
             locale={locale}
             onCancel={() => setDeleteConfirmation(null)}
-            onConfirm={() => {
+            onConfirm={async () => {
               const placements = deleteConfirmation;
               setDeleteConfirmation(null);
+              if (!(await flushAll())) return;
               void Promise.all(placements.map((item) => client.deletePlacement(item.placementId)))
                 .then(() => {
                   const deletedNoteIds = new Set(placements.map((item) => item.noteId));
@@ -2051,8 +2084,8 @@ export function App({
             client={client}
             remoteClient={remoteClient}
             locale={locale}
-            onResolve={(noteId) => {
-              removeSyncConflict(noteId);
+            onResolve={(noteId, resolution) => {
+              removeSyncConflict(noteId, resolution);
               void queryClient.invalidateQueries({ queryKey: ["note", noteId] });
               void queryClient.invalidateQueries({ queryKey: ["tree"] });
               void queryClient.invalidateQueries({ queryKey: ["history"] });

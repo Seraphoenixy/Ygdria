@@ -46,6 +46,61 @@ describe("ETAPI recoverable note deletion", () => {
       headers: { ...headers, "if-match": String(version) },
     });
 
+  it("keeps a confirmed peer incremental after an ETAPI conflict, deletion and replacement", async () => {
+    const syncHeaders = { ...admin, "x-ygdria-sync-protocol": "2" };
+    const peerId = "existing-reader";
+    const changes = (cursor: number) =>
+      app.inject({
+        url: `/api/v1/sync/changes?peerId=${peerId}&cursor=${cursor}&metadataOnly=1`,
+        headers: syncHeaders,
+      });
+    const confirm = (cursor: number) =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/sync/advance",
+        headers: syncHeaders,
+        payload: { peerId, cursor },
+      });
+    const cursor = (await changes(0)).json().maxChangeId;
+    expect((await confirm(cursor)).statusCode).toBe(200);
+
+    const original = await create("Original");
+    const edit = (title: string) =>
+      app.inject({
+        method: "PATCH",
+        url: `/etapi/notes/${original.id}`,
+        headers,
+        payload: { title, expectedVersion: original.version },
+      });
+    const updated = await edit("Edited");
+    expect(updated.statusCode).toBe(200);
+    const stale = await edit("Stale");
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error.code).toBe("ConflictError");
+    expect((await remove(original.id, updated.json().version)).statusCode).toBe(200);
+    const replacement = await create("Replacement");
+
+    expect((await confirm(cursor)).statusCode).toBe(200);
+    const page = await changes(cursor);
+    expect(page.statusCode).toBe(200);
+    expect(page.json().changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          entityId: original.id,
+          changeKind: "updated",
+          data: expect.objectContaining({ deletedAt: expect.any(Number), title: "Edited" }),
+        }),
+        expect.objectContaining({
+          entityId: original.placements[0].placementId,
+          changeKind: "deleted",
+        }),
+        expect.objectContaining({ entityId: replacement.id, changeKind: "created" }),
+      ]),
+    );
+    expect((await confirm(page.json().cursor)).statusCode).toBe(200);
+    expect((await changes(page.json().cursor)).json().changes).toEqual([]);
+  });
+
   it("removes all leaf clones, signals changes, and restores the original content and placements", async () => {
     const note = await create("Delete leaf");
     const folder = await create("Clone folder");

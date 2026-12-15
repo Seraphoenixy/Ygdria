@@ -85,6 +85,39 @@ describe("protected notes", () => {
     expect(db.sqlite.prepare("SELECT plain_text FROM notes WHERE id=?").get(note.id)).toEqual({ plain_text: "console.log('hello')" });
   });
 
+  it("preserves source, language and tags on conversion and saves both original revisions", () => {
+    const db = createDatabase(":memory:");
+    applyMigrations(db.sqlite);
+    const notes = new NoteService(db);
+    const code = "const n = 42;\n\n  // end\n";
+    const note = notes.create({ title: "Code", type: "code", code, codeLanguage: "typescript", tags: ["dev"] });
+    const text = notes.update(note.id, { type: "text", expectedVersion: note.version });
+    expect(text.content).toEqual({
+      type: "doc",
+      content: [{ type: "codeBlock", attrs: { language: "typescript" }, content: [{ type: "text", text: code }] }],
+    });
+    const restored = notes.update(note.id, { type: "code", expectedVersion: text.version });
+    expect(restored).toMatchObject({ content: code, codeLanguage: "typescript", tags: ["dev"] });
+    const rows = db.sqlite.prepare("SELECT content_data,content_codec FROM revisions WHERE note_id=? ORDER BY created_at").all(note.id) as { content_data: Buffer; content_codec: "identity" | "zstd-v1" }[];
+    expect(rows.map(row => decodeStoredContent(row.content_data, row.content_codec)))
+      .toEqual([code, JSON.stringify(text.content)]);
+  });
+
+  it("converts adjacent formatted text and hard breaks to source lines", () => {
+    const db = createDatabase(":memory:");
+    applyMigrations(db.sqlite);
+    const notes = new NoteService(db);
+    const note = notes.create({ title: "Text", content: { type: "doc", content: [
+      { type: "paragraph", content: [
+        { type: "text", text: "a", marks: [{type:"bold"}] },
+        { type: "text", text: "b" }, { type: "hardBreak" }, {type:"text", text:"c"},
+      ] },
+      { type: "paragraph", content: [{ type: "text", text: "d" }] },
+    ] } });
+    const code = notes.update(note.id, { type: "code", expectedVersion: note.version });
+    expect(code.content).toBe("ab\nc\nd");
+  });
+
   it("combines Han substring matching with ranked FTS terms", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);

@@ -44,6 +44,40 @@ it("saves 10 seconds after the last input and does not save unchanged code", asy
   expect(app.notes.hasDrafts()).toBe(false);
 });
 
+it("persists a language-only change and reloads it without rewriting the source", async () => {
+  const app = workspace(codeNote("a", 1, "x"));
+  await app.render("a", true);
+  await act(async () => app.notes.autoSave({ code: "x", codeLanguage: "typescript" }));
+  await act(async () => {
+    await app.notes.flushAll();
+  });
+  expect(app.updateNote).toHaveBeenCalledExactlyOnceWith("a", {
+    expectedVersion: 1,
+    codeLanguage: "typescript",
+  });
+  await app.render("a", false);
+  expect(app.notes.note.data).toMatchObject({ content: "x", codeLanguage: "typescript" });
+});
+
+it("flushes source and language before converting with the saved version", async () => {
+  const app = workspace(codeNote("a", 1, "old"));
+  await app.render("a", true);
+  await act(async () => app.notes.autoSave({ code: "new", codeLanguage: "typescript" }));
+  await act(async () => {
+    await app.notes.convertNote.mutateAsync("text");
+  });
+  expect(app.updateNote).toHaveBeenNthCalledWith(
+    1,
+    "a",
+    expect.objectContaining({
+      expectedVersion: 1,
+      code: "new",
+      codeLanguage: "typescript",
+    }),
+  );
+  expect(app.updateNote).toHaveBeenNthCalledWith(2, "a", { expectedVersion: 2, type: "text" });
+});
+
 it("limits continuous typing to a 15 second draft window and merges tag updates", async () => {
   const app = workspace(codeNote("a", 1));
   await app.render("a", true);
@@ -200,12 +234,15 @@ function workspace(...notes: NoteResponse[]) {
       ...note,
       title: update.title ?? note.title,
       content: update.code ?? note.content,
+      codeLanguage: update.codeLanguage ?? note.codeLanguage,
       version: note.version + 1,
     };
     stored.set(id, updated);
     return updated;
   });
+  const archiveNote = vi.fn();
   const client = {
+    archiveNote,
     getServerUrl: () => "",
     getNote: async (id: string) => stored.get(id)!,
     updateNote,
@@ -231,6 +268,7 @@ function workspace(...notes: NoteResponse[]) {
   return {
     cache,
     stored,
+    archiveNote,
     updateNote,
     get notes() {
       return current;
@@ -245,6 +283,40 @@ function workspace(...notes: NoteResponse[]) {
       }),
   };
 }
+
+it.each([true, false])("saves before changing archived to %s", async (archived) => {
+  const app = workspace(codeNote("a", 1));
+  await app.render("a", true);
+  await act(async () => app.notes.autoSave("draft"));
+  await act(async () => {
+    await app.notes.archiveNote.mutateAsync({ noteId: "a", archived });
+  });
+  expect(app.updateNote).toHaveBeenCalledBefore(app.archiveNote);
+  expect(app.stored.get("a")?.content).toBe("draft");
+});
+
+it("blocks archive after a failed save", async () => {
+  const app = workspace(codeNote("a", 1));
+  await app.render("a", true);
+  app.updateNote.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => app.notes.autoSave("draft"));
+  await act(async () => {
+    await app.notes.archiveNote.mutateAsync({ noteId: "a", archived: true });
+  });
+  expect(app.archiveNote).not.toHaveBeenCalled();
+  expect(app.notes.hasDrafts()).toBe(true);
+});
+
+it("keeps the server body when resolving a title-only conflict", async () => {
+  const app = workspace(codeNote("a", 1, "original"));
+  await app.render("a");
+  app.stored.set("a", codeNote("a", 2, "remote"));
+  await act(async () => app.notes.saveTitle.mutate("mine"));
+  expect(app.notes.conflict?.localTitle).toBe("mine");
+  expect(app.notes.conflict?.localContent).toBeUndefined();
+  await act(async () => app.notes.resolveConflict("keepMine", 2));
+  expect(app.stored.get("a")).toMatchObject({ title: "mine", content: "remote" });
+});
 
 it("keeps a late save response scoped to the note that was saved", async () => {
   const app = workspace(codeNote("first", 9), codeNote("second", 1));

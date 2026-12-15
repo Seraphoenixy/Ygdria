@@ -32,12 +32,6 @@ export function decorateNodes(data: GraphData, protectedLabel: string): GraphNod
   }));
 }
 
-export function countEdgesByKind(edges: readonly GraphEdge[]): { relation: number; link: number } {
-  const counts = { relation: 0, link: 0 };
-  for (const edge of edges) counts[edge.kind] += 1;
-  return counts;
-}
-
 /** Area grows with connectivity but stays inside a readable range. */
 export function nodeRadius(degree: number): number {
   return Math.min(3.5 + Math.sqrt(degree) * 2.4, 14);

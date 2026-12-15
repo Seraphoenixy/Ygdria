@@ -78,6 +78,11 @@ export function useNotePosition(id: string | undefined, editing: boolean, snippe
   const [activeEditor, setEditor] = useState<Editor | null>(null);
   const positions = useRef(new Map<string, Position>()).current;
   const focusRequest = useRef<{ id: string; target: FocusTarget } | null>(null);
+  const backlinkRequest = useRef<{
+    sourceId: string;
+    targetId: string;
+    occurrence: number;
+  } | null>(null);
   const handleEditorReady = useCallback((editor: Editor | null) => setEditor(editor), []);
   const anchor = useRef<{ element?: Element; y: number; top: number; left: number } | null>(null);
   const capture = useCallback(() => {
@@ -109,7 +114,24 @@ export function useNotePosition(id: string | undefined, editing: boolean, snippe
     const dom = activeEditor.view.dom;
     let frame = 0;
     let stopAligning: (() => void) | undefined;
-    if (position && !snippet) {
+    const backlink = backlinkRequest.current;
+    let clearHighlight: (() => void) | undefined;
+    if (backlink?.sourceId === id) {
+      backlinkRequest.current = null;
+      const links = Array.from(dom.querySelectorAll<HTMLElement>(".note-reference[data-note-id]"));
+      const target = links.filter((link) => link.dataset.noteId === backlink.targetId)[backlink.occurrence];
+      if (target) {
+        const reveal = () => target.scrollIntoView({ block: "center", inline: "nearest" });
+        reveal();
+        stopAligning = settlePosition(area, reveal);
+        target.classList.add("backlink-target");
+        const timeout = window.setTimeout(() => target.classList.remove("backlink-target"), 2500);
+        clearHighlight = () => {
+          window.clearTimeout(timeout);
+          target.classList.remove("backlink-target");
+        };
+      }
+    } else if (position && !snippet) {
       if (position.from !== undefined && position.to !== undefined) {
         activeEditor.commands.setTextSelection({ from: position.from, to: position.to });
       }
@@ -181,22 +203,38 @@ export function useNotePosition(id: string | undefined, editing: boolean, snippe
         /* The window still retains the position. */
       }
     };
+    let scrollFrame = 0;
+    const onScroll = () => {
+      if (scrollFrame) return;
+      scrollFrame = requestAnimationFrame(() => {
+        scrollFrame = 0;
+        remember();
+      });
+    };
+    const flushScroll = () => {
+      if (!scrollFrame) return;
+      cancelAnimationFrame(scrollFrame);
+      scrollFrame = 0;
+      remember();
+    };
     const leave = () => {
       remember();
       persist();
     };
     remember();
     rememberSelection();
-    area.addEventListener("scroll", remember);
+    area.addEventListener("scroll", onScroll);
     activeEditor.on("selectionUpdate", rememberSelection);
     window.addEventListener("pagehide", leave);
     return () => {
+      flushScroll();
       cancelAnimationFrame(frame);
       stopAligning?.();
+      clearHighlight?.();
       // React may already have replaced the scroll container's children.
       // Reading scrollTop here would record the empty view's zero offset.
       persist();
-      area.removeEventListener("scroll", remember);
+      area.removeEventListener("scroll", onScroll);
       activeEditor.off("selectionUpdate", rememberSelection);
       window.removeEventListener("pagehide", leave);
     };
@@ -254,5 +292,5 @@ export function useNotePosition(id: string | undefined, editing: boolean, snippe
     });
   }, [editing, activeEditor, id, positions]);
 
-  return { documentScrollRef, activeEditor, focusRequest, capture, handleEditorReady };
+  return { documentScrollRef, activeEditor, focusRequest, backlinkRequest, capture, handleEditorReady };
 }

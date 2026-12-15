@@ -12,14 +12,14 @@ v22 在 `sync_metadata_state` 中增加 `receipt_key`，保存每个数据库独
 
 迁移 v21 立即删除遗留墓碑并移除墓碑写入触发器。此后的永久删除只写 `sync_change_log` 的 `deleted` 事件；同一事务内清除兼容墓碑，并推进 `sync_metadata_state.generation`。完整快照以笔记缺席表示永久删除，不发送墓碑。
 
-Ygdria 采用 SQLite。当前运行模型有 10 张由 Drizzle Schema 定义的普通业务表与 1 张 FTS5 虚拟表：`notes`、`settings`、`placements`、`relations`、`revisions`、`attachments`、`storage_cleanup_jobs`、`placement_deletions`、`sync_cursors`、`sync_change_log`；另有 `sync_tombstones` 由迁移 SQL（`CREATE TABLE IF NOT EXISTS`）直接创建，不属于 Drizzle 业务表（见 §3）；FTS 虚拟表为 `notes_fts`。
+Ygdria 采用 SQLite。当前运行模型有 10 张由 Drizzle Schema 定义的普通业务表与 1 张 FTS5 虚拟表：`notes`、`settings`、`placements`、`etapi_receipts`、`revisions`、`attachments`、`storage_cleanup_jobs`、`placement_deletions`、`sync_cursors`、`sync_change_log`；另有 `sync_tombstones` 由迁移 SQL（`CREATE TABLE IF NOT EXISTS`）直接创建，不属于 Drizzle 业务表（见 §3）；FTS 虚拟表为 `notes_fts`。
 
 时间均以 Unix epoch 毫秒（`INTEGER`）保存；对外 API 转换为 ISO 8601 字符串。所有业务 ID 使用 UUID（`TEXT`）。
 
 ```text
 notes（笔记内容与属性）
   ├── placements  笔记在树中的一个或多个位置
-  ├── relations   笔记之间的有类型关系
+  ├── note_links  从正文派生的内链索引
   ├── revisions   正文历史快照
   └── attachments 共享附件实体与物理文件（引用嵌入在正文 JSON 中）
 
@@ -31,7 +31,7 @@ notes_fts         从 notes 投影出的全文搜索索引（external-content FT
 
 正文存储采用 **BLOB + codec** 模型：`notes.content_data` 是字节流，`content_codec` 标识如何解码（`identity` = 原 UTF-8 JSON；`zstd-v1` = zstd 压缩的 UTF-8 JSON，≥2 KiB 时按压缩率自动启用；`ciphertext-v1` = 受保护笔记的密文 UTF-8 字符串）。`revisions.content_data` 同样是 BLOB + codec（仅 `identity` / `zstd-v1`，不会保存密文，因为受保护笔记不创建 revision）。`content_size` 始终保存**未压缩**的字节长度，用于存储占用量统计。这种分离让大正文能透明压缩而不影响 `content_hash` 与逻辑等价性。
 
-正文、缓存和灵活属性聚合在 `notes` 中；树位置和笔记关系则独立建表，以支持 clone（同一笔记显示在多个树位置）与双向关系查询。
+`notes` 保存正文和属性，`placements` 记录树位置，`note_links` 支持出向链接与反向链接查询。
 
 ## 2. 系统记录与核心不变量
 
@@ -62,15 +62,15 @@ notes_fts         从 notes 投影出的全文搜索索引（external-content FT
 | `properties_json` | `TEXT NOT NULL DEFAULT '{}'`               | 笔记自定义属性对象，例如标签、来源、状态等。受保护笔记此列为 `"{}"`。                   |
 | `version`         | `INTEGER NOT NULL DEFAULT 1`               | 乐观并发版本号。保存请求必须提交 `expectedVersion`；条件更新成功时在同一条 SQL 中递增。 |
 | `deleted_at`      | `INTEGER`，可空                            | 笔记实体进入回收站的时间；`NULL` 表示正常笔记。它不表示某一个 placement 被移除。        |
-| `archived_at`     | `INTEGER`，可空                            | 笔记归档时间；归档不删除正文、placement、关系、修订或附件。                            |
+| `archived_at`     | `INTEGER`，可空                            | 笔记归档时间；归档不删除正文、placement、修订或附件。                            |
 | `created_at`      | `INTEGER NOT NULL`                         | 创建时间。                                                                              |
-| `updated_at`      | `INTEGER NOT NULL`                         | note 自身内容或元数据最后变化时间；不表示树结构、关系、修订或派生数据更新时间。         |
+| `updated_at`      | `INTEGER NOT NULL`                         | note 自身内容或元数据最后变化时间；不表示树结构、修订或派生数据更新时间。         |
 
 `content_hash` 相同的自动保存不会更新正文、创建 revision、更新 FTS 或递增 `version`。仅标题改变时，仍会更新标题、时间、版本和搜索索引。
 
 新建数据库使用 `CHECK` 限制 `type`；为兼容已经存在的 SQLite 表，启动迁移还会安装等价的插入/更新触发器。历史 `script` 类型会迁移为 `code`，因为它不具备独立的存储或执行语义。
 
-`notes.updated_at` 的正式语义是“note 实体自身内容或元数据的最后变化时间”。正文、标题、`type`、`properties_json` 与 `deleted_at`（移入或恢复回收站）变化时必须更新它；placement 的移动或 clone、relation 的增删、revision 的创建、Markdown 缓存重建与 FTS 重建都不得更新它。附件是独立实体，也不更新该字段；其时间由 `attachments.created_at` 表示。`placements.updated_at` 只描述该树位置自身的移动或排序变化。
+`notes.updated_at` 的正式语义是“note 实体自身内容或元数据的最后变化时间”。正文、标题、`type`、`properties_json` 与 `deleted_at`（移入或恢复回收站）变化时必须更新它；placement 的移动或 clone、revision 的创建、Markdown 缓存重建与 FTS 重建都不得更新它。附件是独立实体，也不更新该字段；其时间由 `attachments.created_at` 表示。`placements.updated_at` 只描述该树位置自身的移动或排序变化。
 
 归档与删除是独立状态。归档只切换 `archived_at`，更新 `updated_at` 并递增 `version`；不创建正文 revision，也不改变 `content_hash`。已删除笔记必须先恢复才能切换归档状态；恢复删除会保留原有归档状态。FTS 保留归档笔记投影，查询时按状态过滤。
 
@@ -132,21 +132,11 @@ notes_fts         从 notes 投影出的全文搜索索引（external-content FT
 
 树结构不变量：除固定根位置外，每个 placement 必须有父位置；`parent_placement_id` 不能等于自身（SQLite `CHECK`）；任意 placement 不能经父链回到自身（SQLite 更新触发器与领域服务递归 CTE 同时检查）。移动操作在同一 SQLite 事务中验证新父节点存在、不是自身且不是当前节点后代，再写入位置。因此这不是仅靠界面的约定。
 
-### `relations`
+### `note_links`
 
-笔记之间的有类型连接。它不同于树结构：树关系由 `placements` 表示，`relations` 表示“相关”“依赖”“引用”等知识关系。
+`note_links` 由正文中的 `noteReference` 节点派生。主键 `(note_id, target_note_id)` 合并重复引用，`note_links_target_idx` 支持反向查询。来源笔记永久删除时级联删除索引行。查询时过滤已删除或缺失的目标，反向链接片段按来源正文中的出现顺序生成。
 
-| 字段             | SQLite 类型 / 约束                                     | 含义                                               |
-| ---------------- | ------------------------------------------------------ | -------------------------------------------------- |
-| `id`             | `TEXT PRIMARY KEY`                                     | relation UUID。                                    |
-| `source_note_id` | `TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE` | 关系发起方笔记。永久删除任一端时关系自动删除。     |
-| `relation_type`  | `TEXT NOT NULL`                                        | 关系类型，例如 `related`、`uses`、`prerequisite`。 |
-| `target_note_id` | `TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE` | 关系目标笔记。永久删除任一端时关系自动删除。       |
-| `created_at`     | `INTEGER NOT NULL`                                     | 关系创建时间。                                     |
-
-唯一索引 `relations_unique(source_note_id, relation_type, target_note_id)` 防止重复关系；`relations_target_idx(target_note_id)` 支持反向查询“哪些笔记指向我”。
-
-> **同步状态（2026-08-02 起已实现）**：`relations` 接入增量同步协议。领域层 `RelationService` 在创建/删除时写入 `sync_change_log`（`entity_type='relation'`）；删除事件本身是删除凭证，v21 起不再写墓碑。接收端 `applySyncChanges` 对 `relation` 分支使用 `INSERT OR IGNORE` 保证幂等，并以变更日志边界拒绝已删除关系的旧创建记录。快照 `fullSnapshotChanges` 与基线重建 `rebuildSyncBaseline` 均已包含 relations。关系无 `updated_at`，语义不可变，因此 upsert 不更新时间戳。系统笔记（根、回收站、日历）不得作为关系端点。
+v23 迁移移除 `relations` 表及对应的同步日志记录。旧表有数据时，迁移将记录保存在本机的 `legacy_relations_v22` 归档表中。归档仅供历史数据恢复，应用查询、同步和图谱均只使用正文内链。
 
 ### `revisions`
 
@@ -231,7 +221,7 @@ GROUP BY f.id HAVING COUNT(*) > 1;
 | 字段           | SQLite 类型 / 约束                                              | 含义                                                                 |
 | -------------- | -------------------------------------------------------------- | -------------------------------------------------------------------- |
 | `id`           | `INTEGER PRIMARY KEY AUTOINCREMENT`                            | 自增变更 ID，即同步游标的推进位点；`0` 表示无历史同步。               |
-| `entity_type`  | `TEXT NOT NULL`                                                | 实体类型：`note`、`placement`、`placement-order`、`relation`、`attachment`、`revision`、`setting`。            |
+| `entity_type`  | `TEXT NOT NULL`                                                | 实体类型：`note`、`placement`、`placement-order`、`attachment`、`revision`、`setting`。            |
 | `entity_id`    | `TEXT NOT NULL`                                                | 实体 ID。                                                            |
 | `change_kind`  | `TEXT NOT NULL`（`created` / `updated` / `deleted`）          | 变更类型。                                                           |
 | `created_at`   | `INTEGER NOT NULL`（毫秒时间戳）                              | 变更写入时间。                                                       |
@@ -244,7 +234,7 @@ GROUP BY f.id HAVING COUNT(*) > 1;
 
 | 字段          | SQLite 类型 / 约束                  | 含义                                                                 |
 | ------------- | ----------------------------------- | -------------------------------------------------------------------- |
-| `entity_type` | `TEXT NOT NULL`                     | 实体类型：`note`、`placement`、`relation`、`attachment`、`setting`。 |
+| `entity_type` | `TEXT NOT NULL`                     | 实体类型：`note`、`placement`、`attachment`、`setting`。 |
 | `entity_id`   | `TEXT NOT NULL`                     | 实体 ID。                                                |
 | `deleted_at`  | `INTEGER NOT NULL`                 | 删除时间戳（毫秒）。                                                 |
 
@@ -316,13 +306,13 @@ clone 模型中，“删除位置”和“删除笔记”是不同动作：
 | ------------ | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | 从此位置移除 | 保存撤销快照后执行 `DELETE placements WHERE id = ?`                                 | 级联删除该 placement 子树，不直接设置 `notes.deleted_at`。仍有其他 placement 的笔记保持正常。 |
 | 移入回收站   | 设置目标 `notes.deleted_at`，删除它的普通 placement，并在固定回收站下创建 placement | 针对整个笔记实体；正常树和 FTS 不再显示该笔记。                                               |
-| 永久删除笔记 | `DELETE notes WHERE id = ?`                                                         | SQLite 级联删除 placement、relation、revision；仍被其他笔记正文引用的附件保留。   |
+| 永久删除笔记 | `DELETE notes WHERE id = ?`                                                         | SQLite 级联删除 placement、revision；仍被其他笔记正文引用的附件保留。   |
 
 删除 placement 子树或整篇笔记前，领域服务都会记录完整 placement 快照；删除后若某篇笔记已没有任何 placement，会将它自动移入回收站，避免产生用户不可访问的孤儿笔记。整篇笔记删除会先删除其所有 clone 位置及其子树。仍有其他 clone 位置的笔记不会被软删除。回收站在树中保留已删除笔记的只读入口，汇总历史也会保留并标记这些记录；正常树和 FTS 不显示它们。调用撤销接口或“恢复笔记”时，服务端恢复原 placement 子树、移除本次自动创建的回收站 placement，并恢复相应 note 的 `deleted_at`。若原父 placement 已不存在，则该子树根节点降级恢复到固定根节点。
 
 永久删除笔记还会通过 `notes_fts_delete_on_note_delete` 触发器清理 FTS 投影。若附件不再被任何笔记正文引用，服务端会删除该附件元数据并创建 `storage_cleanup_jobs` 任务；仍被其他笔记引用的附件和物理文件会保留。后台任务负责可靠地删除孤立物理文件。系统根和回收站笔记、placement 都不可删除、移动、重命名或作为普通 clone 使用；普通笔记也不能通过移动 placement 的方式直接放入回收站，必须使用“移入回收站”命令。
 
-永久删除笔记（单条 `purge` 或批量 `purgeTrash`）会把被删笔记写入 `sync_change_log`（`changeKind = "deleted"`），使回收站清空能跨设备传播，而不是只在执行那台设备上消失。**只有笔记实体已从发送端数据库清除时**，接收端才会收到 `data: null` 的 `note` + `deleted` 删除事件；发送端不保留墓碑。`applySyncChanges` 按本地状态分流：若本地该笔记**已在回收站**（`deleted_at` 非空），则直接硬删本地——`placements` / `relations` / `revisions` 都有 `ON DELETE CASCADE`，会一并级联清除——让两台设备数据库尽快一致；若本地该笔记**仍在使用中**（罕见冲突：本端恢复过、对端已清空），则保持软删（移回收站、可恢复），不静默销毁已恢复内容。
+永久删除笔记（单条 `purge` 或批量 `purgeTrash`）会把被删笔记写入 `sync_change_log`（`changeKind = "deleted"`），使回收站清空能跨设备传播，而不是只在执行那台设备上消失。**只有笔记实体已从发送端数据库清除时**，接收端才会收到 `data: null` 的 `note` + `deleted` 删除事件；发送端不保留墓碑。`applySyncChanges` 按本地状态分流：若本地该笔记**已在回收站**（`deleted_at` 非空），则直接硬删本地——`placements` / `revisions` 都有 `ON DELETE CASCADE`，会一并级联清除——让两台设备数据库尽快一致；若本地该笔记**仍在使用中**（罕见冲突：本端恢复过、对端已清空），则保持软删（移回收站、可恢复），不静默销毁已恢复内容。
 
 仍在回收站中、尚未被永久清理的笔记不再以墓碑传输：增量同步与全量快照在输出时都会把软删除日志解析为**当前完整状态**——`note` + `updated`，携带 `deletedAt`、正文与附件引用——走与普通笔记相同的 `updatedAt` last-write-wins 合并路径。接收端接受后移除该笔记的活动树位置（记录 `placement` + `deleted`）并自建本地回收站位置（回收站位置仍不写同步日志）；重复传输不会把软删除误当成永久清理，较新的本地恢复也不会被较旧的软删除覆盖。全量快照包含回收站中的笔记，但不包含各端自行生成的回收站位置。因此「清空回收站」会在各端一致地清空。
 
@@ -345,9 +335,9 @@ PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 ```
 
-WAL 改善读写并发；外键阻止 placement、relation、revision 关联指向不存在的实体。所有从属外键都显式使用 `ON DELETE CASCADE`，不依赖 SQLite 默认的 `NO ACTION`。`applyMigrations()` 是幂等迁移：新库自动建表，显式 `migrate` 命令也可安全重复执行。
+WAL 改善读写并发；外键阻止 placement、revision 关联指向不存在的实体。所有从属外键都显式使用 `ON DELETE CASCADE`，不依赖 SQLite 默认的 `NO ACTION`。`applyMigrations()` 是幂等迁移：新库自动建表，显式 `migrate` 命令也可安全重复执行。
 
-旧数据迁移会补齐 `notes` 中的正文、哈希、纯文本和属性 JSON，并从旧 `contents`、`properties` 表回填数据；同时创建系统根与回收站，并将旧的顶层 placement 收拢到根下。历史数据库可能保留不再使用的 `markdown_cache` 列，但新代码不会读取或写入它，Markdown 会从解码后的 `content_data` 按需生成。旧版 `attachments.note_id` 会迁移至正文 JSON 引用，旧 `attachments.hash` 会回填至 `content_hash`；随后附件表会重建，移除旧的单 note 外键，确保共享附件不会随任一笔记被级联删除。`storage_cleanup_jobs` 会以 `CREATE TABLE IF NOT EXISTS` 新增，不影响既有附件。`sync_tombstones` 兼容表由既有迁移创建，v21 清空并移除其写入触发器。因为 SQLite 不能用 `ALTER TABLE` 为已有外键追加 `ON DELETE`，迁移会保留数据后重建 placement、relation 和 revision 表，以写入明确的级联约束。后续 Schema 调整需要同步更新 Drizzle Schema、迁移 SQL、领域服务、FTS 投影及 Markdown 转换逻辑。
+旧数据迁移会补齐 `notes` 中的正文、哈希、纯文本和属性 JSON，并从旧 `contents`、`properties` 表回填数据；同时创建系统根与回收站，并将旧的顶层 placement 收拢到根下。历史数据库可能保留不再使用的 `markdown_cache` 列，但新代码不会读取或写入它，Markdown 会从解码后的 `content_data` 按需生成。旧版 `attachments.note_id` 会迁移至正文 JSON 引用，旧 `attachments.hash` 会回填至 `content_hash`；随后附件表会重建，移除旧的单 note 外键，确保共享附件不会随任一笔记被级联删除。`storage_cleanup_jobs` 会以 `CREATE TABLE IF NOT EXISTS` 新增，不影响既有附件。`sync_tombstones` 兼容表由既有迁移创建，v21 清空并移除其写入触发器。因为 SQLite 不能用 `ALTER TABLE` 为已有外键追加 `ON DELETE`，迁移会保留数据后重建 placement 和 revision 表，以写入明确的级联约束。后续 Schema 调整需要同步更新 Drizzle Schema、迁移 SQL、领域服务、FTS 投影及 Markdown 转换逻辑。
 
 ## 8. 完整性检查与修复
 

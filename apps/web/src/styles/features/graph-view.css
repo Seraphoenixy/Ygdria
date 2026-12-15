@@ -22,34 +22,6 @@
   color: var(--color-fg-muted);
 }
 
-.graph-legend {
-  display: flex;
-  gap: 14px;
-  align-items: center;
-}
-
-.graph-legend-item {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  color: var(--color-fg-muted);
-}
-
-.graph-legend-swatch {
-  display: inline-block;
-  width: 18px;
-  height: 0;
-  border-top: 2px solid;
-}
-
-.graph-legend-swatch.relation {
-  border-color: var(--graph-edge-relation);
-}
-
-.graph-legend-swatch.link {
-  border-color: var(--graph-edge-link);
-}
-
 .graph-actions {
   display: inline-flex;
   gap: 8px;
@@ -123,4 +95,145 @@
   margin: 0;
   font-size: var(--text-sm);
   text-align: center;
+}
+
+.graph-modes {
+  display: inline-flex;
+}
+
+.graph-modes .graph-btn:first-child {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.graph-modes .graph-btn:last-child {
+  margin-left: -1px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.graph-modes .graph-btn[aria-pressed="true"] {
+  z-index: 1;
+  border-color: var(--color-accent-strong);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+
+.graph-tree {
+  --branch-gap: 18px;
+  --node-height: 36px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--color-bg);
+}
+
+.graph-tree ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.graph-tree > ul {
+  width: max-content;
+  padding: 24px;
+}
+
+.graph-tree li {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+}
+
+.graph-tree li:not(:last-child) {
+  padding-bottom: 12px;
+}
+
+.graph-tree li > ul,
+.graph-tree li > ul > li {
+  position: relative;
+  padding-left: var(--branch-gap);
+}
+
+/* Join each parent to the first child and end the trunk at the last child. */
+.graph-tree li > ul::before,
+.graph-tree li > ul > li::before,
+.graph-tree li > ul > li::after {
+  position: absolute;
+  left: 0;
+  width: var(--branch-gap);
+  border-top: 1px solid var(--graph-tree-branch);
+  content: "";
+}
+
+.graph-tree li > ul::before,
+.graph-tree li > ul > li::before {
+  top: calc(var(--node-height) / 2);
+}
+
+.graph-tree li > ul > li::after {
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-top: 0;
+  border-left: 1px solid var(--graph-tree-branch);
+}
+
+.graph-tree li > ul > li:first-child::after {
+  top: calc(var(--node-height) / 2);
+}
+
+.graph-tree li > ul > li:last-child::after {
+  bottom: auto;
+  height: calc(var(--node-height) / 2);
+}
+
+.graph-tree li > ul > li:only-child::after {
+  display: none;
+}
+
+.graph-tree-node {
+  display: flex;
+  box-sizing: border-box;
+  height: var(--node-height);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.graph-tree-node button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--color-fg);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.graph-tree-node button:hover,
+.graph-tree-node button:focus-visible {
+  background: var(--color-accent-soft);
+}
+
+.graph-tree-node span {
+  max-width: min(240px, 50vw);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.graph-tree-node svg {
+  color: var(--color-accent-strong);
+}
+
+.graph-tree-node button[aria-expanded] {
+  border-left: 1px solid var(--color-border);
+  color: var(--color-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.graph-tree-node [aria-expanded="true"] svg {
+  transform: rotate(90deg);
 }

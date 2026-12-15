@@ -80,8 +80,10 @@ export function useNotes({
   });
 
   const archiveNote = useMutation({
-    mutationFn: ({ noteId, archived }: { noteId: string; archived: boolean }) =>
-      client.archiveNote(noteId, archived),
+    mutationFn: async ({ noteId, archived }: { noteId: string; archived: boolean }) => {
+      if (!(await drafts.flushAll())) return;
+      return client.archiveNote(noteId, archived);
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["tree"] });
       qc.invalidateQueries({ queryKey: ["archived"] });
@@ -122,8 +124,11 @@ export function useNotes({
         expectedVersion: latest?.version ?? note.data.version,
       });
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["note", selected] });
+    onSuccess: async (updated) => {
+      if (!updated) return;
+      const queryKey = ["note", updated.id, false];
+      await qc.cancelQueries({ queryKey });
+      qc.setQueryData(queryKey, updated);
       qc.invalidateQueries({ queryKey: ["tree"] });
       qc.invalidateQueries({ queryKey: ["history"] });
     },

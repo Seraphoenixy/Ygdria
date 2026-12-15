@@ -25,7 +25,7 @@ export function useWorkspaceChanges(client: YgdriaClient, enabled: boolean, hasD
     if (observed.current?.client !== client || observed.current.version !== version.data.version) {
       observed.current = { client, version: version.data.version };
       pendingNoteRefresh.current = true;
-      for (const key of ["tree", "archived", "history", "search", "tags", "graph"])
+      for (const key of ["tree", "archived", "history", "search", "tags", "graph", "relations"])
         void queryClient.invalidateQueries({ queryKey: [key] });
     }
     // Keep the editor's live draft intact. The normal optimistic save path

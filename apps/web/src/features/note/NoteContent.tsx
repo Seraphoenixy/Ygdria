@@ -4,13 +4,14 @@ import { readSettings } from "../settings/settingsStore";
 import { isPhoneLayout } from "../../lib/mobileLayout";
 import type { FocusTarget } from "../../hooks/useNotePosition";
 import { YgdriaClient } from "@ygdria/api-client";
-import { YgdriaEditor } from "@ygdria/editor";
+import { CodeNoteEditor, YgdriaEditor } from "@ygdria/editor";
 import { t, type Locale } from "../../lib/i18n";
 import type { TreePlacement } from "../../types/workspace";
-import { ProtectedClientSession, type ProtectedPayload } from "../../lib/client-crypto";
+import { ProtectedClientSession, normalizeProtectedPayload, type ProtectedPayload } from "../../lib/client-crypto";
 import { clipboardAdapter } from "../../lib/clipboard";
 import { ChildNoteList } from "./ChildNoteList";
 import { TagEditor } from "./TagEditor";
+import { LinkPreview } from "./LinkPreview";
 
 export type NoteContentData = {
   id: string;
@@ -53,6 +54,8 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
     onEditorReady?.(editor);
   };
   useEffect(() => () => onEditorReady?.(null), [onEditorReady, note.id, note.isProtected && session?.isUnlocked]);
+  const article = useRef<HTMLElement>(null);
+  const [codeError, setCodeError] = useState<"invalid" | "clipboard" | null>(null);
   const [image, setImage] = useState<{ src: string; alt: string } | null>(null);
   const [decryptedPayload, setDecryptedPayload] = useState<ProtectedPayload | null>(null);
   const [protectedDecryptFailed, setProtectedDecryptFailed] = useState(false);
@@ -77,8 +80,9 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
       let cancelled = false;
       const generation = ++decryptingGenerationRef.current;
       session.decrypt<ProtectedPayload>(note.contentCiphertext)
-        .then((payload) => {
+        .then((value) => {
           if (cancelled || generation !== decryptingGenerationRef.current) return;
+          const payload = normalizeProtectedPayload(value);
           setProtectedDecryptFailed(false);
           setDecryptedPayload(payload);
           setDecryptedPayloadNoteId(note.id);
@@ -171,7 +175,7 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
         propertiesJson: JSON.stringify(nextProperties),
       });
     } else {
-      onSaveContent(codeLanguage ? { code: content, codeLanguage, tags } : { content, tags });
+      onSaveContent(note.type === "code" ? { code: content, codeLanguage, tags } : { content, tags });
     }
   };
 
@@ -248,6 +252,7 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
     }
   };
   return <article className={`note-content${note.type === "code" ? " note-content-code" : ""}`}
+    ref={article}
     onDoubleClick={enterAtPointer}
     onClick={(event) => {
       const target = event.target;
@@ -255,6 +260,17 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
           !target.closest("a,button") && target.src)
         setImage({ src: target.src, alt: target.alt || t(locale, "viewImage") });
     }}>
+    {!isLockedProtected && !markdownView && (
+      <LinkPreview
+        key={note.id}
+        article={article}
+        childrenByParent={childrenByParent}
+        locale={locale}
+        client={client}
+        session={session}
+        onNavigateNote={onNavigateNote}
+      />
+    )}
     {image && !isLockedProtected && <dialog className="note-image-preview" aria-label={image.alt}
       ref={(element) => { if (element && !element.open) element.showModal(); }}
       onClose={() => setImage(null)} onClick={(event) => event.currentTarget.close()}>
@@ -296,23 +312,28 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
           }
         }} aria-label={t(locale, "noteTitle")} spellCheck={false} /> : <h1>{displayTitle}</h1>}
         {note.type === "code"
-          ? <YgdriaEditor
-                key={`${note.id}:${displayCodeLanguage}`}
-                content={codeNoteDocument(typeof displayContent === "string" ? displayContent : "", displayCodeLanguage)}
-                documentId={note.id}
+          ? typeof displayContent !== "string"
+            ? <p role="alert">{t(locale, "invalidCodeNote")}</p>
+            : <>
+              {codeError && <p role="alert">{t(locale, codeError === "invalid" ? "invalidCodeNote" : "clipboardReadFailed")}</p>}
+              <CodeNoteEditor
+                key={note.id}
+                code={displayContent}
+                language={displayCodeLanguage}
                 onEditorReady={ready}
                 searchSnippet={searchSnippet}
                 locale={locale}
                 readOnly={!editing || isTrashed}
-                onSave={editing && !isTrashed ? (document) => {
-                  const block = findCodeBlock(document);
-                  handleSaveContent(block.code, block.language);
-                } : undefined}
-                onUploadError={onUploadError}
+                onChange={(source, language) => {
+                  if (!editing || isTrashed) return;
+                  if (codeError) setCodeError(null);
+                  handleSaveContent(source, language);
+                }}
+                onError={setCodeError}
                 readClipboardText={clipboardAdapter.readText}
-                readClipboardHtml={clipboardAdapter.readHtml}
                 writeClipboardText={clipboardAdapter.writeText}
               />
+            </>
           : <YgdriaEditor
               key={note.id}
               content={displayContent}
@@ -396,24 +417,4 @@ function readCodeLanguage(propertiesJson?: string): string {
 function readTagsFromProperties(propertiesJson?: string): string[] {
   const props = safeParseProperties(propertiesJson);
   return Array.isArray(props.tags) ? props.tags as string[] : [];
-}
-
-/** Render a code note through the same read-only document pipeline as text notes. */
-function codeNoteDocument(code: string, language: string) {
-  return {
-    type: "doc",
-    content: [{
-      type: "codeBlock",
-      attrs: { language },
-      content: code ? [{ type: "text", text: code }] : [],
-    }],
-  };
-}
-
-function findCodeBlock(document: any): { code: string; language: string } {
-  const block = (document?.content ?? []).find((node: any) => node?.type === "codeBlock");
-  return {
-    code: (block?.content ?? []).map((node: any) => node?.text ?? "").join(""),
-    language: typeof block?.attrs?.language === "string" && block.attrs.language ? block.attrs.language : "plaintext",
-  };
 }

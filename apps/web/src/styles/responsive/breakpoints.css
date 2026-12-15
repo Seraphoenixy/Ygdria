@@ -241,6 +241,13 @@
   transition: transform var(--mt-anim) var(--mt-ease), visibility 0s;
 }
 
+@media (max-width: 900px) {
+  main:not(.device-access-shell) > .note-inspector.tabbed-inspector {
+    padding: var(--sat) var(--sar) var(--sab) var(--sal);
+    overflow: hidden;
+  }
+}
+
 /* ── Drawers scrims (tap / swipe to dismiss) ──
    Always rendered; opacity/visibility are toggled by the panel collapse
    state so they fade in/out together with the drawers. */

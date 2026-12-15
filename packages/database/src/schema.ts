@@ -91,26 +91,6 @@ export const placements = sqliteTable(
   ],
 );
 
-/** Normalized relation edges are retained for reverse lookup and real foreign keys. */
-export const relations = sqliteTable(
-  "relations",
-  {
-    id: text("id").primaryKey(),
-    sourceNoteId: text("source_note_id")
-      .notNull()
-      .references(() => notes.id, { onDelete: "cascade" }),
-    relationType: text("relation_type").notNull(),
-    targetNoteId: text("target_note_id")
-      .notNull()
-      .references(() => notes.id, { onDelete: "cascade" }),
-    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-  },
-  (table) => [
-    index("relations_target_idx").on(table.targetNoteId),
-    uniqueIndex("relations_unique").on(table.sourceNoteId, table.relationType, table.targetNoteId),
-  ],
-);
-
 export const revisions = sqliteTable("revisions", {
   id: text("id").primaryKey(),
   noteId: text("note_id")

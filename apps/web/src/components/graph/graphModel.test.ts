@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   buildAdjacency,
-  countEdgesByKind,
   fitTransform,
   nodeRadius,
   screenToWorld,
@@ -10,7 +9,7 @@ import {
 import type { GraphEdge } from "@ygdria/shared";
 
 const edge = (source: string, target: string): GraphEdge =>
-  ({ source, target, kind: source < target ? "relation" : "link" }) as GraphEdge;
+  ({ source, target, kind: "link" });
 
 describe("graphModel", () => {
   it("builds undirected adjacency and treats isolated nodes as empty", () => {
@@ -18,12 +17,6 @@ describe("graphModel", () => {
     expect([...adjacency.get("b")!].sort()).toEqual(["a", "c"]);
     expect(adjacency.get("a")).toEqual(new Set(["b"]));
     expect(adjacency.get("z")).toBeUndefined();
-  });
-
-  it("counts edges by kind", () => {
-    expect(
-      countEdgesByKind([edge("a", "b"), edge("b", "a"), edge("c", "d")]),
-    ).toEqual({ relation: 2, link: 1 });
   });
 
   it("scales node radius by degree with a cap", () => {

@@ -4,18 +4,18 @@ import type { YgdriaClient } from "@ygdria/api-client";
 import { noteContentSchema } from "@ygdria/shared";
 import { t, type Locale } from "../../lib/i18n";
 import { DiffView } from "./DiffView";
-import type { SyncConflict } from "../../hooks/useSync";
+import type { SnapshotProperties, SyncConflict } from "../../hooks/useSync";
 
 type SyncConflictsDialogProps = {
   conflicts: SyncConflict[];
-  client: Pick<YgdriaClient, "createNote" | "getNote" | "updateNote">;
+  client: Pick<YgdriaClient, "getNote" | "updateNote">;
   remoteClient: Pick<YgdriaClient, "getNote">;
   locale: Locale;
-  onResolve: (noteId: string) => void;
+  onResolve: (noteId: string, resolution?: ResolvedSide) => void;
   onClose: () => void;
 };
 
-type ResolvedSide = "keepMine" | "takeTheirs";
+type ResolvedSide = "keepMine" | "takeTheirs" | "deleteRemote";
 
 function formatLocalTime(ts: number, locale: Locale) {
   return new Intl.DateTimeFormat(locale === "zh-CN" ? "zh-CN" : "en-US", {
@@ -24,7 +24,7 @@ function formatLocalTime(ts: number, locale: Locale) {
   }).format(new Date(ts));
 }
 
-type TheirsSnapshot = { version: number; content: unknown; title?: string };
+type TheirsSnapshot = { version: number; content: unknown; title?: string; properties?: SnapshotProperties };
 
 function snapshotBody(value: unknown) {
   if (typeof value === "string") return { type: "code" as const, code: value };
@@ -51,10 +51,26 @@ function SyncConflictCard({
   const [resolveError, setResolveError] = useState<string | null>(null);
   const [localUnavailable, setLocalUnavailable] = useState(false);
   const theirs: TheirsSnapshot | null = hasSnapshot
-    ? { version: conflict.theirsVersion, content: conflict.theirsContent, title: conflict.theirsTitle }
+    ? { version: conflict.theirsVersion, content: conflict.theirsContent, title: conflict.theirsTitle, properties: conflict.theirsProperties }
     : liveTheirs;
   const mineBody = snapshotBody(conflict.mineContent);
   const theirsBody = snapshotBody(theirs?.content);
+
+  useEffect(() => {
+    let cancelled = false;
+    client
+      .getNote(conflict.noteId)
+      .catch((error: unknown) => {
+        if (
+          !cancelled &&
+          (error as { statusCode?: number } | null)?.statusCode === 404
+        )
+          setLocalUnavailable(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, conflict.noteId]);
 
   useEffect(() => {
     if (hasSnapshot) return;
@@ -63,7 +79,10 @@ function SyncConflictCard({
       .getNote(conflict.noteId)
       .then((note) => {
         if (!cancelled)
-          setLiveTheirs({ version: note.version, content: note.content, title: note.title });
+          setLiveTheirs({
+            version: note.version, content: note.content, title: note.title,
+            properties: { tags: note.tags ?? [], codeLanguage: note.codeLanguage },
+          });
       })
       .catch(() => {
         if (!cancelled) setLoadError(true);
@@ -75,34 +94,43 @@ function SyncConflictCard({
 
   const resolve = async (side: ResolvedSide) => {
     if (resolving) return;
+    if (localUnavailable) {
+      if (side !== "deleteRemote") return;
+      setResolving(side);
+      setResolveError(null);
+      onResolve(conflict.noteId, side);
+      return;
+    }
     const body = side === "keepMine" ? mineBody : theirsBody;
     if (!conflict.isProtected && !body) return;
     setResolving(side);
     setResolveError(null);
     try {
       if (!conflict.isProtected && body) {
-        if (localUnavailable) {
-          const title = side === "keepMine" ? conflict.title : theirs?.title;
-          await client.createNote({ ...body, title: title || t(locale, "untitledNote") });
-        } else {
-          try {
-            const local = await client.getNote(conflict.noteId);
-            await client.updateNote(conflict.noteId, { ...body, expectedVersion: local.version });
-          } catch (error) {
-            if ((error as { statusCode?: number } | null)?.statusCode !== 404) throw error;
-            setLocalUnavailable(true);
-            setResolving(null);
-            return;
-          }
+        const title = side === "keepMine" ? conflict.title : theirs?.title;
+        const properties = side === "keepMine" ? conflict.mineProperties : theirs?.properties;
+        const fields = { ...body, ...properties };
+        try {
+          const local = await client.getNote(conflict.noteId);
+          await client.updateNote(conflict.noteId, { ...fields, ...(title && { title }), expectedVersion: local.version });
+        } catch (error) {
+          if ((error as { statusCode?: number } | null)?.statusCode !== 404) throw error;
+          setLocalUnavailable(true);
+          setResolving(null);
+          return;
         }
       }
-      onResolve(conflict.noteId);
+      onResolve(conflict.noteId, side);
     } catch (error) {
       setResolving(null);
       setResolveError(error instanceof Error ? error.message : String(error));
     }
   };
 
+  const mine = conflict.mineProperties;
+  const remote = theirs?.properties;
+  const tagsChanged = mine && remote && JSON.stringify(mine.tags) !== JSON.stringify(remote.tags);
+  const languageChanged = mine && remote && mine.codeLanguage !== remote.codeLanguage;
   const theirsTitle = theirs?.title;
   const titleChanged =
     theirsTitle !== undefined && theirsTitle !== conflict.title && !conflict.isProtected;
@@ -163,12 +191,20 @@ function SyncConflictCard({
                 )}
               </span>
             </div>
+            {tagsChanged && <>
+              <h4>{t(locale, "syncConflictTags")}</h4>
+              <DiffView oldContent={remote.tags.join("\n")} newContent={mine.tags.join("\n")} locale={locale} />
+            </>}
+            {languageChanged && <>
+              <h4>{t(locale, "syncConflictLanguage")}</h4>
+              <DiffView oldContent={remote.codeLanguage ?? ""} newContent={mine.codeLanguage ?? ""} locale={locale} />
+            </>}
             <div className="revision-diff">
               <DiffView
                 oldContent={theirs.content}
                 newContent={conflict.mineContent}
                 locale={locale}
-                emptyHint={titleChanged ? "" : t(locale, "conflictNoDiff")}
+                emptyHint={titleChanged || tagsChanged || languageChanged ? "" : t(locale, "conflictNoDiff")}
               />
             </div>
           </>
@@ -184,33 +220,45 @@ function SyncConflictCard({
           {t(locale, "syncConflictDetectedAt", { time: formatLocalTime(conflict.detectedAt, locale) })}
         </span>
         <div className="conflict-actions-primary">
-          <button
-            type="button"
-            className="conflict-keepmine-btn"
-            onClick={() => resolve("keepMine")}
-            disabled={conflict.isProtected || !mineBody || resolving !== null}
-          >
-            {t(locale, localUnavailable ? "syncConflictCopyMine" : "syncConflictKeepMine")}
-          </button>
-          <button
-            type="button"
-            className="conflict-taketheirs-btn"
-            onClick={() => resolve("takeTheirs")}
-            disabled={(!conflict.isProtected && !theirsBody) || resolving !== null}
-          >
-            {t(locale, localUnavailable ? "syncConflictCopyTheirs" : "syncConflictTakeTheirs")}
-          </button>
-          {localUnavailable ||
-          (!mineBody && !theirsBody && !conflict.isProtected && (loadError || theirs)) ? (
+          {localUnavailable ? (
             <button
               type="button"
-              className="conflict-dismiss-btn"
+              className="conflict-taketheirs-btn"
+              onClick={() => resolve("deleteRemote")}
               disabled={resolving !== null}
-              onClick={() => onResolve(conflict.noteId)}
             >
-              {t(locale, "syncConflictDismissRecord")}
+              {t(locale, "syncConflictDeleteRemote")}
             </button>
-          ) : null}
+          ) : (
+            <>
+              <button
+                type="button"
+                className="conflict-keepmine-btn"
+                onClick={() => resolve("keepMine")}
+                disabled={conflict.isProtected || !mineBody || resolving !== null}
+              >
+                {t(locale, "syncConflictKeepMine")}
+              </button>
+              <button
+                type="button"
+                className="conflict-taketheirs-btn"
+                onClick={() => resolve("takeTheirs")}
+                disabled={(!conflict.isProtected && !theirsBody) || resolving !== null}
+              >
+                {t(locale, "syncConflictTakeTheirs")}
+              </button>
+              {!mineBody && !theirsBody && !conflict.isProtected && (loadError || theirs) ? (
+                <button
+                  type="button"
+                  className="conflict-dismiss-btn"
+                  disabled={resolving !== null}
+                  onClick={() => onResolve(conflict.noteId)}
+                >
+                  {t(locale, "syncConflictDismissRecord")}
+                </button>
+              ) : null}
+            </>
+          )}
         </div>
       </footer>
       {resolveError ? (

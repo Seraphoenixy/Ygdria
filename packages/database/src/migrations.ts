@@ -368,6 +368,22 @@ const MIGRATIONS: Migration[] = [
       sqlite.exec("UPDATE sync_metadata_state SET receipt_key=randomblob(32) WHERE receipt_key IS NULL");
     },
   },
+  {
+    version: 23,
+    description: "Retire custom relations and keep body links as the association index",
+    checksum: "b7e08c35ad09f4a2",
+    up(sqlite) {
+      // Archive legacy rows without foreign keys so future note deletions cannot alter them.
+      const legacy = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='relations'").get();
+      if (legacy && sqlite.prepare("SELECT 1 FROM relations LIMIT 1").get()) {
+        sqlite.exec("CREATE TABLE legacy_relations_v22 AS SELECT * FROM relations");
+      }
+      sqlite.exec(`
+        DROP TABLE IF EXISTS relations;
+        DELETE FROM sync_change_log WHERE entity_type='relation';
+      `);
+    },
+  },
 ];
 
 /** The supported migration history begins at v11. Older migration records are

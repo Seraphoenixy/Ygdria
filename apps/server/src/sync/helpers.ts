@@ -52,9 +52,6 @@ const ATTACHMENT_FULL_COLS =
   "id,filename,mime_type mimeType,size,storage_key storageKey,content_hash contentHash,created_at createdAt";
 const REVISION_COLS =
   "id,note_id noteId,content_data contentData,content_codec contentCodec,content_hash contentHash,created_at createdAt";
-const RELATION_COLS =
-  "id,source_note_id sourceNoteId,target_note_id targetNoteId,relation_type relationType,created_at createdAt";
-
 function sqlInParams(ids: string[]): string {
   return ids.map(() => "?").join(",");
 }
@@ -128,7 +125,7 @@ export function resolveChangeEntities(
   data: Record<string, unknown> | null;
 }> {
   const filtered = changes.filter(
-    (c) => !(c.entityType === "setting" && isSensitiveSettingKey(c.entityId)),
+    (c) => c.entityType !== "relation" && !(c.entityType === "setting" && isSensitiveSettingKey(c.entityId)),
   );
   if (filtered.length === 0) return [];
 
@@ -438,45 +435,6 @@ export function resolveChangeEntities(
     }
   }
 
-  // Batch query relations
-  const relBucket = byType.get("relation");
-  if (relBucket) {
-    const liveIds = relBucket.filter((e) => e.changeKind !== "deleted").map((e) => e.entityId);
-    const relMap = new Map<string, Record<string, unknown>>();
-    if (liveIds.length > 0) {
-      const rows = selectInChunks<Record<string, unknown>>(
-        sqlite,
-        liveIds,
-        "relations",
-        RELATION_COLS,
-      );
-      for (const row of rows) relMap.set(row.id as string, row);
-    }
-    for (const entry of relBucket) {
-      const change = filtered[entry.index];
-      if (entry.changeKind === "deleted") {
-        result[entry.index] = {
-          changeId: change.id,
-          entityType: "relation",
-          entityId: entry.entityId,
-          changeKind: "deleted",
-          createdAt: change.createdAt,
-          data: null,
-        };
-        continue;
-      }
-      const data = relMap.get(entry.entityId) ?? null;
-      result[entry.index] = {
-        changeId: change.id,
-        entityType: "relation",
-        entityId: entry.entityId,
-        changeKind: data ? change.changeKind : "deleted",
-        createdAt: change.createdAt,
-        data,
-      };
-    }
-  }
-
   return result;
 }
 
@@ -539,18 +497,6 @@ export function fullSnapshotChanges(sqlite: SyncSqlite) {
     changes.push({
       id: ++id,
       entityType: "revision",
-      entityId: row.id,
-      changeKind: "created",
-      createdAt: row.createdAt,
-    });
-  for (const row of sqlite
-    .prepare(
-      "SELECT id,source_note_id sourceNoteId,target_note_id targetNoteId,relation_type relationType,created_at createdAt FROM relations ORDER BY created_at,id",
-    )
-    .all() as Array<{ id: string; createdAt: number }>)
-    changes.push({
-      id: ++id,
-      entityType: "relation",
       entityId: row.id,
       changeKind: "created",
       createdAt: row.createdAt,
@@ -757,9 +703,6 @@ export function rebuildSyncBaseline(sqlite: SyncSqlite) {
   const revisionIds = (
     sqlite.prepare("SELECT id FROM revisions").all() as Array<{ id: string }>
   ).map((row) => row.id);
-  const relationIds = (
-    sqlite.prepare("SELECT id FROM relations").all() as Array<{ id: string }>
-  ).map((row) => row.id);
   const settingIds = (sqlite.prepare("SELECT key FROM settings").all() as Array<{ key: string }>)
     .map((row) => row.key)
     .filter((key) => !isSensitiveSettingKey(key));
@@ -767,14 +710,12 @@ export function rebuildSyncBaseline(sqlite: SyncSqlite) {
     for (const id of noteIds) recordChange(sqlite, "note", id, "updated");
     for (const id of placementIds) recordChange(sqlite, "placement", id, "updated");
     for (const id of revisionIds) recordChange(sqlite, "revision", id, "created");
-    for (const id of relationIds) recordChange(sqlite, "relation", id, "created");
     for (const id of settingIds) recordChange(sqlite, "setting", id, "updated");
   })();
   return {
     notes: noteIds.length,
     placements: placementIds.length,
     revisions: revisionIds.length,
-    relations: relationIds.length,
     settings: settingIds.length,
   };
 }
@@ -1277,44 +1218,6 @@ export function applySyncChanges(
         if (result.changes) {
           logChange("revision", String(d.id), "created");
           pruneNoteRevisions(sqlite, d.noteId);
-          applied += 1;
-        }
-      } else if (change.entityType === "relation") {
-        if (change.changeKind === "deleted") {
-          const result = sqlite.prepare("DELETE FROM relations WHERE id=?").run(change.entityId);
-          if (result.changes) {
-            logChange("relation", change.entityId, "deleted");
-            applied += 1;
-          }
-          continue;
-        }
-        const d = capRecord(change.data as Record<string, unknown> | null);
-        if (
-          !d ||
-          typeof d.id !== "string" ||
-          typeof d.sourceNoteId !== "string" ||
-          typeof d.targetNoteId !== "string" ||
-          typeof d.relationType !== "string" ||
-          typeof d.createdAt !== "number"
-        )
-          continue;
-        if (entityDeletedAtOrAfter(sqlite, "relation", String(d.id), d.createdAt)) continue;
-        // The delete change-log boundary prevents old peers from recreating the edge.
-        const result = sqlite
-          .prepare(
-            "INSERT OR IGNORE INTO relations (id,source_note_id,target_note_id,relation_type,created_at) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM notes WHERE id=?) AND EXISTS(SELECT 1 FROM notes WHERE id=?)",
-          )
-          .run(
-            d.id,
-            d.sourceNoteId,
-            d.targetNoteId,
-            d.relationType,
-            d.createdAt,
-            d.sourceNoteId,
-            d.targetNoteId,
-          );
-        if (result.changes) {
-          logChange("relation", String(d.id), "created");
           applied += 1;
         }
       } else if (change.entityType === "setting") {

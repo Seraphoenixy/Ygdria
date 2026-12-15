@@ -4,7 +4,8 @@ import { SYSTEM_ROOT_NOTE_ID } from "@ygdria/shared";
 import type { FocusTarget } from "../../hooks/useNotePosition";
 import type { useNoteDrafts, SaveState } from "../../hooks/useNoteDrafts";
 import type { YgdriaClient } from "@ygdria/api-client";
-import type { Locale } from "../../lib/i18n";
+import { ConfirmationDialog } from "../chrome/ConfirmationDialog";
+import { t, type Locale } from "../../lib/i18n";
 import type { TreePlacement, WorkspaceTab } from "../../types/workspace";
 import type { BreadcrumbSegment } from "../chrome/Toolbar";
 import { TabBar } from "../chrome/TabBar";
@@ -241,6 +242,8 @@ export function WorkspaceContent({
   createNewNote,
   decryptedTitles,
 }: WorkspaceContentProps) {
+  const [convertTarget, setConvertTarget] = React.useState<string>();
+  React.useEffect(() => setConvertTarget(undefined), [activeTabId, noteData?.type]);
   const [searchInitialTag, setSearchInitialTag] = React.useState<string | undefined>();
   // Toolbar image insertion: upload through the by-hash endpoint so images
   // stay attachments instead of inline base64 blobs. Camera capture reuses
@@ -304,9 +307,10 @@ export function WorkspaceContent({
         canConvertNote={Boolean(
           noteData && !selectedTrashed && !noteData.isProtected,
         )}
-        onConvertNote={() =>
-          noteData && convertNote.mutate(noteData.type === "code" ? "text" : "code")
-        }
+        onConvertNote={() => {
+          if (noteData?.type === "code") convertNote.mutate("text");
+          else if (noteData) setConvertTarget(noteData.id);
+        }}
         canViewRevisionHistory={Boolean(
           noteData && !selectedTrashed && !noteData.isProtected,
         )}
@@ -324,9 +328,23 @@ export function WorkspaceContent({
         saveState={saveState}
         retrySave={retrySave}
       />
+      {convertTarget && noteData?.id === convertTarget && noteData.type === "text" &&
+        !selectedTrashed && !noteData.isProtected && (
+        <ConfirmationDialog
+          title={t(locale, "convertToCodeNote")}
+          message={t(locale, "convertToCodeWarning")}
+          cancelLabel={t(locale, "cancel")}
+          confirmLabel={t(locale, "convertToCodeNote")}
+          onCancel={() => setConvertTarget(undefined)}
+          onConfirm={() => {
+            setConvertTarget(undefined);
+            convertNote.mutate("code");
+          }}
+        />
+      )}
       {editableNote && !markdownView && noteData?.type === "text" && (
         <EditorToolbar
-          editor={activeEditor}
+          editor={activeEditor?.schema.nodes.paragraph ? activeEditor : null}
           locale={locale}
           editing={Boolean(canEdit && editing)}
           onImportMarkdown={importMarkdown}
@@ -389,7 +407,7 @@ export function WorkspaceContent({
             <GraphView
               client={client}
               locale={locale}
-              onOpenNote={(noteId) => openNote(noteId)}
+              onOpenNote={(noteId, placementId) => openNote(noteId, false, false, false, placementId)}
             />
           </Suspense>
         </div>

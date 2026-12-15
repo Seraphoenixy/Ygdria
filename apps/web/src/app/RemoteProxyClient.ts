@@ -11,9 +11,15 @@ type RemoteResponse = {
 
 const REMOTE_GET_RETRY_DELAYS_MS = [250, 750];
 
+export function isRemoteConnectTimeout(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /\bUND_ERR_CONNECT_TIMEOUT\b|connect timeout/i.test(message);
+}
+
 function isRetryableTransportError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
-  return /fetch failed|network error|econnreset|econnrefused|eai_again|enotfound|etimedout|connect timeout|socket hang up/i.test(message);
+  return isRemoteConnectTimeout(error) ||
+    /fetch failed|network error|econnreset|econnrefused|eai_again|enotfound|etimedout|socket hang up/i.test(message);
 }
 
 function delay(ms: number) {
@@ -259,10 +265,12 @@ export class RemoteProxyClient {
       advancedAt: number | null;
     }>;
   }
-  hasAttachmentByHash(hash: string, attachmentId?: string) {
-    const id = attachmentId ? `?attachmentId=${encodeURIComponent(attachmentId)}` : "";
+  hasAttachmentByHash(hash: string, attachmentId?: string, ids?: string[]) {
+    const id = ids?.length
+      ? "?ids=" + encodeURIComponent(ids.join(","))
+      : attachmentId ? "?attachmentId=" + encodeURIComponent(attachmentId) : "";
     return this.request(`/api/v1/attachments/by-hash/${encodeURIComponent(hash)}/exists${id}`) as Promise<{
-      exists: boolean; id: string | null; canReuse?: boolean;
+      exists: boolean; id: string | null; canReuse?: boolean; matchedIds?: string[];
     }>;
   }
   async downloadAttachmentByHash(hash: string) {

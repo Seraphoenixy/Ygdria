@@ -156,8 +156,6 @@ describe("ETAPI", () => {
       );
     expect(cascadeFor("placements", "note_id")).toBe(true);
     expect(cascadeFor("placements", "parent_placement_id")).toBe(true);
-    expect(cascadeFor("relations", "source_note_id")).toBe(true);
-    expect(cascadeFor("relations", "target_note_id")).toBe(true);
     expect(cascadeFor("revisions", "note_id")).toBe(true);
     sqlite.close();
   });
@@ -544,54 +542,43 @@ describe("relations route", () => {
     return (await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title } })).json();
   }
 
-  it("creates, lists and deletes a relation", async () => {
+  it("lists outgoing body links and backlinks", async () => {
     const a = await createNote("Alpha");
     const b = await createNote("Beta");
 
-    const created = (
-      await app.inject({
-        method: "POST",
-        url: "/api/v1/relations",
-        payload: { sourceNoteId: a.id, targetNoteId: b.id, relationType: "uses" },
-      })
-    ).json();
-    expect(created.id).toBeTruthy();
-    expect(created.duplicate).toBe(false);
+    const saved = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/notes/${a.id}`,
+      payload: {
+        expectedVersion: a.version,
+        content: {
+          type: "doc",
+          content: [{
+            type: "paragraph",
+            content: [
+              { type: "text", text: "See " },
+              { type: "noteReference", attrs: { noteId: b.id, title: "Beta" } },
+            ],
+          }],
+        },
+      },
+    });
+    expect(saved.statusCode).toBe(200);
+    const linked = await app.inject({ method: "GET", url: `/api/v1/relations?noteId=${b.id}` });
+    expect(linked.json().backlinks).toMatchObject([
+      { noteId: a.id, occurrence: 0, before: "See ", label: "Beta" },
+    ]);
 
-    // Duplicate edge is reported as a 200 with the existing record.
-    const dup = (
-      await app.inject({
-        method: "POST",
-        url: "/api/v1/relations",
-        payload: { sourceNoteId: a.id, targetNoteId: b.id, relationType: "uses" },
-      })
-    ).json();
-    expect(dup.duplicate).toBe(true);
-    expect(dup.id).toBe(created.id);
-
-    const fromA = (await app.inject({ method: "GET", url: `/api/v1/relations?noteId=${a.id}` })).json();
-    expect(fromA.outgoing).toHaveLength(1);
-    expect(fromA.outgoing[0].peerTitle).toBe("Beta");
-    const fromB = (await app.inject({ method: "GET", url: `/api/v1/relations?noteId=${b.id}` })).json();
-    expect(fromB.incoming).toHaveLength(1);
-    expect(fromB.incoming[0].peerTitle).toBe("Alpha");
-
-    const deleted = (
-      await app.inject({ method: "DELETE", url: `/api/v1/relations/${created.id}` })
-    ).json();
-    expect(deleted.deleted).toBe(true);
-    const after = (await app.inject({ method: "GET", url: `/api/v1/relations?noteId=${a.id}` })).json();
-    expect(after.outgoing).toHaveLength(0);
+    const fromA = await app.inject({ method: "GET", url: `/api/v1/relations?noteId=${a.id}` });
+    expect(fromA.json()).toEqual({
+      outgoingLinks: [{ noteId: b.id, title: "Beta", isProtected: false }],
+      backlinks: [],
+    });
   });
 
-  it("rejects a self-relation and missing noteId", async () => {
-    const a = await createNote("Gamma");
-    const self = await app.inject({
-      method: "POST",
-      url: "/api/v1/relations",
-      payload: { sourceNoteId: a.id, targetNoteId: a.id, relationType: "related" },
-    });
-    expect(self.statusCode).toBe(404);
+  it("exposes only the read endpoint and requires noteId", async () => {
+    expect((await app.inject({ method: "POST", url: "/api/v1/relations" })).statusCode).toBe(404);
+    expect((await app.inject({ method: "DELETE", url: "/api/v1/relations/old" })).statusCode).toBe(404);
     const noId = await app.inject({ method: "GET", url: "/api/v1/relations" });
     expect(noId.statusCode).toBe(400);
   });

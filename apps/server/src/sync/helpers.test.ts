@@ -481,108 +481,40 @@ describe("cross-device attachment deletion", () => {
   });
 });
 
-describe("cross-device relation sync", () => {
-  function createNotesOn(store: ReturnType<typeof freshDb>) {
-    const notes = new NoteService(store);
-    const a = notes.create({ title: "A" }).id;
-    const b = notes.create({ title: "B" }).id;
-    return { a, b };
-  }
-
-  it("propagates a created relation to a peer and backlinks resolve", () => {
+describe("cross-device body links", () => {
+  it("rebuilds backlinks from synced documents and ignores legacy relation events", () => {
     const peerA = freshDb();
     const peerB = freshDb();
-    const { a, b } = createNotesOn(peerA);
-    createNotesOn(peerB); // same note ids so the edge can land on B
-    const relationsA = new RelationService(peerA);
+    const notes = new NoteService(peerA);
+    const target = notes.create({ title: "Target" });
+    const source = notes.create({
+      title: "Source",
+      content: {
+        type: "doc",
+        content: [{
+          type: "paragraph",
+          content: [{ type: "noteReference", attrs: { noteId: target.id, title: "Target" } }],
+        }],
+      },
+    });
     const cursor = { id: 0 };
-
-    relationsA.createRelation(a, b, "uses");
     sync(peerA, peerB, cursor);
-
-    const edge = peerB.sqlite
-      .prepare(
-        "SELECT source_note_id,target_note_id,relation_type FROM relations WHERE source_note_id=? AND target_note_id=?",
-      )
-      .get(a, b) as
-      { source_note_id: string; target_note_id: string; relation_type: string } | undefined;
-    expect(edge).toBeDefined();
-    expect(edge?.relation_type).toBe("uses");
-  });
-
-  it("propagates a deleted relation to a peer", () => {
-    const peerA = freshDb();
-    const peerB = freshDb();
-    const { a, b } = createNotesOn(peerA);
-    createNotesOn(peerB);
-    const relationsA = new RelationService(peerA);
-    const cursor = { id: 0 };
-
-    const created = relationsA.createRelation(a, b, "related");
+    const links = new RelationService(peerB);
+    expect(links.listRelations(target.id).backlinks).toMatchObject([{ noteId: source.id }]);
+    const legacy = {
+      changeId: 1, entityType: "relation", entityId: "retired", changeKind: "created",
+      createdAt: 1, data: { id: "retired", sourceNoteId: target.id, targetNoteId: source.id,
+        relationType: "uses", createdAt: 1 },
+    };
+    expect(applySyncChanges(peerB.sqlite, [legacy]).applied).toBe(0);
+    expect(links.graph().edges).toEqual([{ source: source.id, target: target.id, kind: "link" }]);
+    expect(fullSnapshotChanges(peerB.sqlite).some((row) => row.entityType === "relation")).toBe(false);
+    notes.update(source.id, {
+      content: { type: "doc", content: [{ type: "paragraph" }] },
+      expectedVersion: source.version,
+    });
     sync(peerA, peerB, cursor);
-    expect(
-      peerB.sqlite.prepare("SELECT 1 FROM relations WHERE id=?").get(created!.id),
-    ).toBeDefined();
-
-    relationsA.deleteRelation(created!.id);
-    sync(peerA, peerB, cursor);
-    expect(
-      peerB.sqlite.prepare("SELECT 1 FROM relations WHERE id=?").get(created!.id),
-    ).toBeUndefined();
-  });
-
-  it("refuses to resurrect a relation the peer deleted after its creation", () => {
-    const peerA = freshDb();
-    const peerB = freshDb();
-    const { a, b } = createNotesOn(peerA);
-    createNotesOn(peerB);
-
-    // Seed an edge with an explicitly old creation timestamp directly so the
-    // anti-resurrection guard has a deterministic comparison point.
-    const R = "99999999-9999-9999-9999-999999999999";
-    const OLD = 1000;
-    peerA.sqlite
-      .prepare(
-        "INSERT INTO relations (id,source_note_id,target_note_id,relation_type,created_at) VALUES (?,?,?,?,?)",
-      )
-      .run(R, a, b, "related", OLD);
-    peerA.sqlite
-      .prepare(
-        "INSERT INTO sync_change_log (entity_type,entity_id,change_kind,created_at) VALUES ('relation',?,?,?)",
-      )
-      .run(R, "created", OLD);
-
-    // B receives the creation.
-    sync(peerA, peerB, { id: 0 });
-    expect(peerB.sqlite.prepare("SELECT 1 FROM relations WHERE id=?").get(R)).toBeDefined();
-
-    // B deletes the edge. The change-log row is the only deletion receipt.
-    peerB.sqlite.prepare("DELETE FROM relations WHERE id=?").run(R);
-    recordChange(peerB.sqlite, "relation", R, "deleted", OLD + 1);
-    expect(peerB.sqlite.prepare("SELECT COUNT(*) c FROM sync_tombstones").get()).toEqual({ c: 0 });
-
-    // A replays the old creation change. The guard must reject resurrection.
-    applySyncChanges(
-      peerB.sqlite,
-      [
-        {
-          changeId: 999,
-          entityType: "relation",
-          entityId: R,
-          changeKind: "created",
-          data: {
-            id: R,
-            sourceNoteId: a,
-            targetNoteId: b,
-            relationType: "related",
-            createdAt: OLD,
-          },
-          createdAt: OLD,
-        },
-      ],
-      false,
-    );
-    expect(peerB.sqlite.prepare("SELECT 1 FROM relations WHERE id=?").get(R)).toBeUndefined();
+    expect(links.listRelations(target.id).backlinks).toEqual([]);
   });
 });
 

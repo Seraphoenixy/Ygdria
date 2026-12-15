@@ -24,8 +24,34 @@ describe("migration integrity", () => {
         .get(),
     ).toEqual({ value: "stable-v1" });
     expect(sqlite.prepare("SELECT COUNT(*) count FROM schema_migrations").get()).toEqual({
-      count: 11,
+      count: 12,
     });
+  });
+
+  it("retires manual edges without changing notes, body links or cursor numbering", () => {
+    const sqlite = createDb();
+    applyMigrations(sqlite);
+    expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE name IN ('relations','legacy_relations_v22')").all()).toEqual([]);
+    sqlite.exec(`
+      DELETE FROM schema_migrations WHERE version=23;
+      CREATE TABLE relations(id TEXT,source_note_id TEXT,relation_type TEXT,target_note_id TEXT,created_at INTEGER);
+      INSERT INTO relations VALUES ('edge','a','uses','b',1);
+      INSERT INTO note_links SELECT id,'b' FROM notes LIMIT 1;
+      INSERT INTO sync_change_log(entity_type,entity_id,change_kind,created_at)
+        VALUES ('note','a','updated',1),('relation','edge','created',2);
+    `);
+    const head = sqlite.prepare("SELECT seq FROM sqlite_sequence WHERE name='sync_change_log'").pluck();
+    const previous = head.get();
+    const notes = sqlite.prepare("SELECT id,content_hash,version FROM notes ORDER BY id").all();
+    applyMigrations(sqlite);
+    applyMigrations(sqlite);
+    expect(sqlite.prepare("SELECT id,content_hash,version FROM notes ORDER BY id").all()).toEqual(notes);
+    expect(sqlite.prepare("SELECT * FROM legacy_relations_v22").all()).toMatchObject([{ id: "edge", relation_type: "uses" }]);
+    expect(sqlite.prepare("SELECT * FROM note_links WHERE target_note_id='b'").get()).toBeDefined();
+    expect(sqlite.prepare("SELECT 1 FROM sync_change_log WHERE entity_type='relation'").get()).toBeUndefined();
+    expect(sqlite.prepare("SELECT 1 FROM sync_change_log WHERE entity_id='a'").get()).toBeDefined();
+    expect(head.get()).toBe(previous);
+    sqlite.close();
   });
 
   it("rejects the removed file note type", () => {
@@ -42,7 +68,15 @@ describe("migration integrity", () => {
   it("upgrades an existing v11 database without requiring removed migrations", () => {
     const sqlite = createDb();
     applyMigrations(sqlite);
-    sqlite.prepare("DELETE FROM schema_migrations WHERE version IN (12,13,14)").run();
+    // Replaying v12 requires the relations table that existed before v23.
+    sqlite.exec(`
+      CREATE TABLE relations (
+        id TEXT PRIMARY KEY, source_note_id TEXT REFERENCES notes(id) ON DELETE CASCADE,
+        relation_type TEXT, target_note_id TEXT REFERENCES notes(id) ON DELETE CASCADE,
+        created_at INTEGER
+      );
+      DELETE FROM schema_migrations WHERE version IN (12,13,14,23);
+    `);
     sqlite
       .prepare("UPDATE notes SET title=? WHERE id=?")
       .run("v11 data survives", "00000000-0000-4000-8000-000000000001");
@@ -55,7 +89,7 @@ describe("migration integrity", () => {
         .get("00000000-0000-4000-8000-000000000001"),
     ).toEqual({ title: "v11 data survives" });
     expect(sqlite.prepare("SELECT COUNT(*) count FROM schema_migrations").get()).toEqual({
-      count: 11,
+      count: 12,
     });
     expect(sqlite.prepare("PRAGMA table_info(sync_rebaseline_required)").all()).toContainEqual(
       expect.objectContaining({ name: "snapshot_max_change_id" }),

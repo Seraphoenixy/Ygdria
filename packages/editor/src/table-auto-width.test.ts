@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Schema, Node as PmNode } from "@tiptap/pm/model";
-import { tableNodes } from "@tiptap/pm/tables";
+import { tableNodes, TableMap } from "@tiptap/pm/tables";
 import {
+  AutoWidthTableView,
   computeColumnWidths,
   estimateTextWidth,
   fillColumnWidths,
@@ -145,6 +146,81 @@ describe("computeColumnWidths", () => {
       120, 60,
     ]);
   });
+
+  it("does not cap a column below its content while the table still fits", () => {
+    const cells: CellMeasure[] = [
+      { column: 0, colspan: 1, width: 600 },
+      { column: 1, colspan: 1, width: 80 },
+    ];
+    const widths = computeColumnWidths(2, cells, 900, {
+      minColumnWidth: 60,
+      maxColumnWidth: 5000,
+      maxColumnRatio: 0.5,
+      cellPadding: 20,
+    });
+    // The preferred widths (620 + 100) fit in 900, so the 450px ratio cap
+    // must not squeeze the wide column and leave the table short.
+    expect(widths).toEqual([620, 100]);
+  });
+
+  it("applies the cap once the preferred widths overflow", () => {
+    const cells: CellMeasure[] = [
+      { column: 0, colspan: 1, width: 600 },
+      { column: 1, colspan: 1, width: 600 },
+    ];
+    const widths = computeColumnWidths(2, cells, 900, {
+      minColumnWidth: 60,
+      maxColumnWidth: 5000,
+      maxColumnRatio: 0.5,
+      cellPadding: 20,
+    });
+    expect(widths[0]).toBe(450);
+    expect(widths[1]).toBe(450);
+    expect(total(widths)).toBe(900);
+  });
+
+  it("rounds a column up rather than a fraction below its content", () => {
+    const cells: CellMeasure[] = [
+      { column: 0, colspan: 1, width: 100.4 },
+      { column: 1, colspan: 1, width: 100.4 },
+    ];
+    const widths = computeColumnWidths(2, cells, 400, { ...uncapped, cellPadding: 0 });
+    expect(widths).toEqual([101, 101]);
+    expect(widths.every((width) => width >= 100.4)).toBe(true);
+  });
+
+  it("keeps the total inside the container when rounding up would overflow", () => {
+    const cells: CellMeasure[] = [
+      { column: 0, colspan: 1, width: 133.3 },
+      { column: 1, colspan: 1, width: 133.3 },
+      { column: 2, colspan: 1, width: 133.3 },
+    ];
+    const widths = computeColumnWidths(3, cells, 400, { ...uncapped, cellPadding: 0 });
+    expect(widths.every((width) => Number.isInteger(width))).toBe(true);
+    expect(total(widths)).toBe(400);
+  });
+
+  it("uses each cell's own padding instead of the shared default", () => {
+    const cells: CellMeasure[] = [
+      { column: 0, colspan: 1, width: 100, padding: 40 },
+      { column: 1, colspan: 1, width: 100, padding: 12 },
+    ];
+    expect(computeColumnWidths(2, cells, 900, uncapped)).toEqual([140, 112]);
+  });
+
+  it("gives narrow columns their full width before widening a wide one", () => {
+    const cells: CellMeasure[] = [
+      { column: 0, colspan: 1, width: 900 },
+      { column: 1, colspan: 1, width: 40 },
+      { column: 2, colspan: 1, width: 50 },
+    ];
+    const widths = computeColumnWidths(3, cells, 400, uncapped);
+    // The two narrow columns render on one line; only the wide one wraps.
+    expect(widths[1]).toBe(60);
+    expect(widths[2]).toBe(70);
+    expect(widths[0]).toBe(270);
+    expect(total(widths)).toBe(400);
+  });
 });
 
 describe("sampleRowIndices", () => {
@@ -192,7 +268,43 @@ function tableNode(): PmNode {
   });
 }
 
+it("updates automatic widths without mapping all 10000 rows", () => {
+  const small = tableNode();
+  const table = small.type.create(
+    null,
+    Array.from({ length: 10_000 }, () => small.child(1)),
+  );
+  const edited = table.replace(4, 4, table.slice(3, 4));
+  const view = new AutoWidthTableView(table, 25);
+  const map = vi.spyOn(TableMap, "get");
+  try {
+    view.applyLayout(720);
+    expect(view.update(edited)).toBe(true);
+    view.applyLayout(720);
+    expect(map).not.toHaveBeenCalled();
+  } finally {
+    map.mockRestore();
+    view.destroy();
+  }
+});
+
 describe("measureTableCells", () => {
+  it("reuses the measurements of unchanged cells", () => {
+    const host = document.createElement("table");
+    host.innerHTML = "<tbody><tr><th>a</th><th>b</th></tr><tr><td>c</td><td>d</td></tr></tbody>";
+    const root = host.querySelector("tbody")!;
+    const cache = new WeakMap();
+    let reads = 0;
+    const measure = () => ++reads;
+    const table = tableNode();
+    measureTableCells(root, table, measure, cache);
+    measureTableCells(root, table, measure, cache);
+    expect(reads).toBe(4);
+    const changed = table.replace(4, 4, table.slice(4, 5));
+    measureTableCells(root, changed, measure, cache);
+    expect(reads).toBe(5);
+  });
+
   it("measures each cell's text and tracks visual columns", () => {
     const host = document.createElement("table");
     host.innerHTML = `
@@ -245,7 +357,64 @@ describe("measureTableCells", () => {
     );
     expect(cells[0].width).toBe(5);
   });
+
+  it("breaks a code block into lines instead of summing them", () => {
+    const host = attachedTable(
+      `<tbody><tr><td><pre style="padding: 0; border: 0"><code>a\nbb\nccc</code></pre></td></tr></tbody>`,
+    );
+    try {
+      const cells = measureTableCells(
+        host.querySelector("tbody")!,
+        tableNode(),
+        (text) => text.length,
+      );
+      expect(cells[0].width).toBe(3);
+    } finally {
+      host.remove();
+    }
+  });
+
+  it("adds the horizontal box of the cell itself", () => {
+    const host = attachedTable(
+      `<tbody><tr><td style="padding-left: 11px; padding-right: 11px; border-left: 1px solid red; border-right: 1px solid red"><p>name</p></td></tr></tbody>`,
+    );
+    try {
+      const cells = measureTableCells(
+        host.querySelector("tbody")!,
+        tableNode(),
+        (text) => text.length,
+      );
+      expect(cells[0].padding).toBe(24);
+    } finally {
+      host.remove();
+    }
+  });
+
+  it("counts inline code padding once per element", () => {
+    const host = attachedTable(
+      `<tbody><tr><td><p>x <code style="padding-left: 2px; padding-right: 2px">ab</code></p></td></tr></tbody>`,
+    );
+    try {
+      const cells = measureTableCells(
+        host.querySelector("tbody")!,
+        tableNode(),
+        (text) => text.length,
+      );
+      // "x " + "ab" + 2px of inline padding on each side.
+      expect(cells[0].width).toBe(8);
+    } finally {
+      host.remove();
+    }
+  });
 });
+
+/** A table attached to the document, so computed styles resolve. */
+function attachedTable(body: string): HTMLTableElement {
+  const host = document.createElement("table");
+  host.innerHTML = body;
+  document.body.appendChild(host);
+  return host;
+}
 
 describe("firstRowColumnWidths and fillColumnWidths", () => {
   it("reports zero for columns without a stored width", () => {

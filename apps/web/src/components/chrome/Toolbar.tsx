@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Ellipsis, FileCode2, FileText, History, Home, Lock, Menu, PanelRight, Pencil, RotateCcw, Unlock } from "lucide-react";
+import { EDITOR_OPEN_SEARCH_EVENT } from "@ygdria/editor";
+import { Check, Search, Ellipsis, FileCode2, FileText, History, Home, Lock, Menu, PanelRight, Pencil, RotateCcw, Unlock } from "lucide-react";
 import type { SaveState } from "../../hooks/useNoteDrafts";
 import { t, type Locale } from "../../lib/i18n";
 import { FocusModeButton } from "./FocusModeButton";
@@ -175,6 +176,17 @@ export function Toolbar({
             </button>
             {moreOpen && (
               <div className="action-menu toolbar-more-menu" role="menu">
+                {noteType === "code" && onToggleEditing && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      window.dispatchEvent(new CustomEvent(EDITOR_OPEN_SEARCH_EVENT));
+                    }}
+                  >
+                    <Search size={16} /> <span>{t(locale, "findReplace")}</span>
+                  </button>
+                )}
                 {canViewRevisionHistory && onViewRevisionHistory && (
                   <button
                     role="menuitem"

@@ -19,7 +19,7 @@ import { hasPastedContent, normalizePastedHtml, pasteClipboardHtml } from "./cli
 import { markdownToTiptap, tiptapToMarkdown } from "./markdown.js";
 import { YgdriaCodeBlock } from "./CodeBlock.js";
 import { SearchReplace, SearchReplaceBar } from "./SearchReplaceBar.js";
-import { EDITOR_OPEN_SEARCH_EVENT } from "./search-events.js";
+import { useEditorSearch } from "./useEditorSearch.js";
 import { Redacted } from "./Redacted.js";
 import { NoteReference, activateNoteReference } from "./NoteReference.js";
 import { selectTable, selectTableColumn, selectTableRow, TABLE_ACTION_LABELS } from "./table-actions.js";
@@ -288,7 +288,8 @@ export function YgdriaEditor({
   writeClipboardText?: (text: string) => Promise<void>;
 }) {
   const [contextMenu, setContextMenu] = useState<EditorContextMenu>(null);
-  const [searchOpen, setSearchOpen] = useState(false);
+  const contextMenuRef = useRef<HTMLDivElement>(null);
+  const lastPointerTypeRef = useRef<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const onSaveRef = useRef(onSave);
   const onNavigateNoteRef = useRef(onNavigateNote);
@@ -300,7 +301,6 @@ export function YgdriaEditor({
   const onUploadErrorRef = useRef(onUploadError);
   const documentIdRef = useRef(documentId);
   const initializedEditor = useRef<Editor | null>(null);
-  const revealedSnippet = useRef<string | undefined>(undefined);
   onSaveRef.current = onSave;
   if (onSave) lastEditableOnSaveRef.current = onSave;
   onUploadErrorRef.current = onUploadError;
@@ -468,14 +468,27 @@ export function YgdriaEditor({
           }
           return false;
         },
+        pointerdown: (_view, event) => {
+          lastPointerTypeRef.current = (event as PointerEvent).pointerType || null;
+          return false;
+        },
         contextmenu: (view, event) => {
+          const isTouchContext =
+            lastPointerTypeRef.current === "touch" ||
+            (lastPointerTypeRef.current === null &&
+              typeof window !== "undefined" &&
+              window.matchMedia?.("(pointer: coarse)").matches);
+          // Let touch devices use the native OS text-selection handles and
+          // floating Copy/Cut/Paste bar instead of blocking them with a
+          // pointer-positioned desktop menu.
+          if (isTouchContext) return false;
           event.preventDefault();
           window.dispatchEvent(new Event("ygdria:editor-context-menu-open"));
           const mouseEvent = event as MouseEvent;
           const hasSelection = !view.state.selection.empty;
           const isInTable = editor?.isActive("table") ?? false;
           setContextMenu({
-            x: Math.max(8, Math.min(mouseEvent.clientX, window.innerWidth - 316)),
+            x: Math.max(8, Math.min(mouseEvent.clientX, window.innerWidth - 368)),
             y: Math.max(8, Math.min(mouseEvent.clientY, window.innerHeight - (isInTable ? 560 : 230))),
             hasSelection,
             isInTable,
@@ -525,25 +538,7 @@ export function YgdriaEditor({
     if (!documentChanged) editor.commands.setTextSelection({ from, to });
     documentIdRef.current = documentId;
   }, [normalizedContent, documentId, editor]);
-  useEffect(() => {
-    if (!editor || markdownView || !searchSnippet || revealedSnippet.current === searchSnippet) return;
-    let frame = requestAnimationFrame(() => {
-      if (editor.isDestroyed || !editor.commands.revealSearchSnippet(searchSnippet)) return;
-      const reveal = () => {
-        if (!editor.isDestroyed)
-          editor.view.dom.querySelector(".ygdria-search-current")?.scrollIntoView({ block: "center" });
-      };
-      reveal();
-      if (deferBlocks(editor.state.doc.childCount) && editor.view.dom.querySelector(".tableWrapper, .ygdria-math")) {
-        // Nearby tables and formulas acquire their final size after the first scroll.
-        frame = requestAnimationFrame(() => {
-          frame = requestAnimationFrame(reveal);
-        });
-      }
-      revealedSnippet.current = searchSnippet;
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [editor, markdownView, searchSnippet, normalizedContent]);
+  const { searchOpen, closeSearch } = useEditorSearch(editor, searchSnippet, normalizedContent, markdownView);
   useEffect(() => () => editor?.destroy(), [editor]);
   useEffect(() => {
     if (!editor || !resolveImageSrc) return;
@@ -578,50 +573,6 @@ export function YgdriaEditor({
     if (editor) onEditorReady?.(editor);
   }, [editor]);
 
-  // The toolbar's overflow menu requests the bar through a custom event:
-  // touch devices have no Ctrl+F, so this is their only entry point.
-  useEffect(() => {
-    const onOpenSearch = () => {
-      if (searchOpen) {
-        const input = document.querySelector<HTMLInputElement>(".ygdria-search-input");
-        if (input) {
-          input.focus();
-          input.select();
-        }
-        return;
-      }
-      setSearchOpen(true);
-    };
-    window.addEventListener(EDITOR_OPEN_SEARCH_EVENT, onOpenSearch);
-    return () => window.removeEventListener(EDITOR_OPEN_SEARCH_EVENT, onOpenSearch);
-  }, [searchOpen]);
-
-  // Open the find/replace bottom bar with Ctrl/Cmd+F, overriding the browser's
-  // native page search while the note body is focused. When the bar is already
-  // open, re-select its query so typing replaces it.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && (event.key === "f" || event.key === "F")) {
-        event.preventDefault();
-        if (searchOpen) {
-          const input = document.querySelector<HTMLInputElement>(".ygdria-search-input");
-          if (input) {
-            input.focus();
-            input.select();
-          }
-          return;
-        }
-        setSearchOpen(true);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [searchOpen]);
-
-  const closeSearch = () => {
-    setSearchOpen(false);
-    if (editor && !editor.isDestroyed && !markdownView) editor.commands.clearSearch();
-  };
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
@@ -633,11 +584,25 @@ export function YgdriaEditor({
     const closeOnPointerDown = () => setContextMenu(null);
     window.addEventListener("keydown", close);
     window.addEventListener("mousedown", closeOnPointerDown);
+    window.addEventListener("pointerdown", closeOnPointerDown);
     return () => {
       window.removeEventListener("keydown", close);
       window.removeEventListener("mousedown", closeOnPointerDown);
+      window.removeEventListener("pointerdown", closeOnPointerDown);
     };
   }, [contextMenu, searchOpen, markdownView, editor]);
+
+  useLayoutEffect(() => {
+    const menu = contextMenuRef.current;
+    if (!contextMenu || !menu) return;
+    const vw = window.visualViewport?.width ?? window.innerWidth;
+    const vh = window.visualViewport?.height ?? window.innerHeight;
+    const clampedX = Math.max(8, Math.min(contextMenu.x, vw - menu.offsetWidth - 8));
+    const clampedY = Math.max(8, Math.min(contextMenu.y, vh - menu.offsetHeight - 8));
+    if (clampedX !== contextMenu.x || clampedY !== contextMenu.y) {
+      setContextMenu((current) => (current ? { ...current, x: clampedX, y: clampedY } : null));
+    }
+  }, [contextMenu]);
 
   // ── Markdown view state ──
   const [markdownText, setMarkdownText] = useState("");
@@ -725,6 +690,11 @@ export function YgdriaEditor({
     const selected = editor.state.doc.cut(from, to).toJSON() as NoteContent;
     return tiptapToMarkdown(selected).markdown;
   };
+  const selectedPlainText = () => {
+    if (!editor || editor.state.selection.empty) return "";
+    const { from, to } = editor.state.selection;
+    return editor.state.doc.textBetween(from, to, "\n\n");
+  };
   const copySelectedImage = async (): Promise<boolean> => {
     if (!editor) return false;
     const sel = editor.state.selection as { from: number; node?: { type?: { name?: string }; attrs?: Record<string, unknown> } };
@@ -788,8 +758,30 @@ export function YgdriaEditor({
         }
       }
     }
-    editor?.commands.focus();
-    document.execCommand(command);
+    const text = selectedPlainText();
+    if (!readOnly && !editor?.view.hasFocus()) {
+      editor?.commands.focus();
+    }
+    let executed = false;
+    try {
+      executed = document.execCommand(command);
+    } catch {
+      executed = false;
+    }
+    if (command === "copy" && !executed && text) {
+      try {
+        await doWriteText(text);
+      } catch {
+        // Clipboard write rejected
+      }
+    } else if (command === "cut" && !executed && !readOnly && text) {
+      try {
+        await doWriteText(text);
+        editor?.chain().focus().deleteSelection().run();
+      } catch {
+        // Clipboard write rejected
+      }
+    }
     closeMenu();
   };
   const doReadText = readClipboardText ?? (() => navigator.clipboard.readText());
@@ -868,10 +860,15 @@ export function YgdriaEditor({
       )}
       {contextMenu && (
         <div
+          ref={contextMenuRef}
           className="action-menu editor-context-menu"
           role="menu"
           style={{ left: contextMenu.x, top: contextMenu.y }}
-          onMouseDown={(event) => event.stopPropagation()}
+          onPointerDown={(event) => event.stopPropagation()}
+          onMouseDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
           onClick={(event) => event.stopPropagation()}
         >
           <EditorMenuButton

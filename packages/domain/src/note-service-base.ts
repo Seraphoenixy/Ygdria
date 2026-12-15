@@ -24,6 +24,26 @@ import {
 } from "@ygdria/shared";
 import { readCodeLanguage, readTags, codeProperties, tagsProperties } from "./properties-utils.js";
 type Store = ReturnType<typeof createDatabase>;
+
+// Preserve source line breaks and adjacent text split by inline marks.
+function sourceText(value: unknown): string {
+  if (!value || typeof value !== "object") return "";
+  const node = value as { type?: string; text?: string; attrs?: { title?: string }; content?: unknown[] };
+  if (node.type === "text") return node.text ?? "";
+  if (node.type === "hardBreak") return "\n";
+  if (node.type === "noteReference") return node.attrs?.title ?? "";
+  const inline = ["paragraph", "heading", "codeBlock"].includes(node.type ?? "");
+  return node.content?.map(sourceText).join(inline ? "" : "\n") ?? "";
+}
+
+function singleBlockLanguage(document: NoteContent): string | undefined {
+  if (document.content?.length !== 1) return;
+  const block = document.content[0] as { type?: string; attrs?: { language?: unknown } } | null;
+  const language = block?.attrs?.language;
+  if (block?.type === "codeBlock" && typeof language === "string" && language && language.length <= 64)
+    return language;
+}
+
 // `updated_at` is used as a last-writer-wins version by sync. Date.now() alone
 // can return the same value for consecutive mutations, causing a causally later
 // delete/restore to be discarded by a peer's strict version comparison.
@@ -121,6 +141,7 @@ export class NoteServiceBase {
     type?: "text" | "code";
     content?: NoteContent;
     code?: string;
+    codeLanguage?: string;
     tags?: string[];
     noteId?: string;
     placementId?: string;
@@ -138,7 +159,7 @@ export class NoteServiceBase {
     const stored = encodeDocumentContent(rawContent);
     const propsJson =
       noteType === "code"
-        ? codeProperties("plaintext", tagsProperties(input.tags))
+        ? codeProperties(input.codeLanguage ?? "plaintext", tagsProperties(input.tags))
         : tagsProperties(input.tags);
     const p = this.store.sqlite
       .prepare(
@@ -436,7 +457,7 @@ export class NoteServiceBase {
           ? typeof old.content === "string"
             ? old.content
             : ""
-          : plainText(old.content as NoteContent);
+          : sourceText(old.content);
       const document: NoteContent =
         old.type === "code"
           ? {
@@ -482,7 +503,7 @@ export class NoteServiceBase {
         const nextPropsJson =
           nextType === "code"
             ? codeProperties(
-                input.codeLanguage ?? old.codeLanguage ?? "plaintext",
+                input.codeLanguage ?? singleBlockLanguage(document) ?? readCodeLanguage(oldPropsJson),
                 tagsProperties(input.tags, oldPropsJson),
               )
             : tagsProperties(input.tags, oldPropsJson);

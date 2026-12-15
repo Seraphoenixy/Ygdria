@@ -9,11 +9,20 @@ let height = 50;
 let hook: ReturnType<typeof useNotePosition>;
 const key = "ygdria.position.test";
 
-function Reader({ snippet, tables }: { snippet?: string; tables?: boolean }) {
+function Reader({ snippet, tables, backlink }: { snippet?: string; tables?: boolean; backlink?: boolean }) {
   hook = useNotePosition("test", false, snippet);
   const editor = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const dom = editor.current!;
+    if (backlink) {
+      hook.backlinkRequest.current = { sourceId: "test", targetId: "target", occurrence: 1 };
+      for (const noteId of ["target", "other", "target"]) {
+        const link = document.createElement("span");
+        link.className = "note-reference";
+        link.dataset.noteId = noteId;
+        dom.appendChild(link);
+      }
+    }
     const area = hook.documentScrollRef.current!;
     Array.from(dom.children).forEach((child, index) => {
       child.getBoundingClientRect = () => {
@@ -58,6 +67,19 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it("centers the requested occurrence instead of restoring the previous reading position", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.setItem(key, JSON.stringify({ top: 300, left: 0 }));
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () => root.render(<Reader backlink />));
+  const references = document.querySelectorAll(".note-reference");
+  expect(scroll.mock.contexts[0]).toBe(references[2]);
+  expect(document.querySelector(".backlink-target")).toBe(references[2]);
+  expect(hook.backlinkRequest.current).toBeNull();
+  scroll.mockRestore();
+});
+
 it("restores the same block and offset when preceding blocks change height", async () => {
   const area = await open();
   area.scrollTop = 217;
@@ -68,6 +90,21 @@ it("restores the same block and offset when preceding blocks change height", asy
   });
   height = 80;
   expect((await open()).scrollTop).toBe(337);
+});
+
+it("measures only the last scroll position of a frame", async () => {
+  const area = await open();
+  const read = vi.spyOn(area, "getBoundingClientRect");
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+  for (const top of [100, 150, 210]) {
+    area.scrollTop = top;
+    area.dispatchEvent(new Event("scroll"));
+  }
+  expect(read).not.toHaveBeenCalled();
+  expect(frames).toHaveLength(1);
+  frames[0](0);
+  expect(read).toHaveBeenCalledOnce();
 });
 
 it("converts legacy pixels using the full layout", async () => {

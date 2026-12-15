@@ -31,6 +31,14 @@ describe("incremental sync", () => {
     expect(body.maxChangeId).toBeGreaterThanOrEqual(0);
   });
 
+  it("creates a code copy with its language and tags in one write", async () => {
+    const app = createApp();
+    apps.push(app);
+    const payload = { title: "copy", type: "code", code: "echo ok", codeLanguage: "bash", tags: ["dev"] };
+    const result = await app.inject({ method: "POST", url: "/api/v1/notes", payload });
+    expect(result.json()).toMatchObject({ content: payload.code, codeLanguage: "bash", tags: ["dev"] });
+  });
+
   it("returns changes after creating a note", async () => {
     const app = createApp();
     apps.push(app);
@@ -241,6 +249,8 @@ describe("incremental sync", () => {
       exists: true, id: uploaded.json().id, canReuse: true,
     });
 
+    const batch = await app.inject(byHash + "/exists?ids=" + uploaded.json().id + "," + alias);
+    expect(batch.json()).toMatchObject({ exists: true, matchedIds: [uploaded.json().id] });
     const reuse = `${byHash}${query}&attachmentId=${alias}&reuse=1`;
     const results = await Promise.all([
       app.inject({ method: "POST", url: reuse, headers }),

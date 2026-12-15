@@ -13,7 +13,6 @@ import { deferBlocks, whenNearby } from "./nearby-blocks.js";
  * so a table imported without explicit widths keeps its GFM representation on
  * export.
  */
-
 export interface TableAutoWidthOptions {
   /** Smallest readable column, about four CJK glyphs. */
   minColumnWidth: number;
@@ -21,7 +20,7 @@ export interface TableAutoWidthOptions {
   maxColumnWidth: number;
   /** A single column never exceeds this share of the container width. */
   maxColumnRatio: number;
-  /** Horizontal cell padding and border, in pixels. */
+  /** Horizontal cell padding and border, used when a cell's box cannot be measured. */
   cellPadding: number;
 }
 
@@ -38,22 +37,30 @@ export interface CellMeasure {
   colspan: number;
   /** Unwrapped content width in pixels, excluding cell padding. */
   width: number;
+  /**
+   * Horizontal padding and borders of this cell, in pixels. Measured from the
+   * cell when the DOM resolves styles; otherwise the option default applies.
+   */
+  padding?: number;
 }
 
 /**
  * Distribute `available` pixels across `columnCount` columns.
  *
- * 1. A column's preferred width is the widest unmerged cell it contains.
+ * 1. A column's preferred width is the widest unmerged cell it contains,
+ *    including that cell's own horizontal padding and borders.
  * 2. A merged cell wider than the columns it spans adds the deficit to them
  *    in proportion to their preferred widths.
- * 3. Preferred widths are clamped to the readable minimum and to the single
- *    column cap, so one long URL cannot take the table.
- * 4. When they fit, they are used unchanged: a short table stays narrow.
- * 5. When they exceed the container, every column starts at the minimum and
- *    the rest is handed out by each column's remaining deficit, so columns
- *    with long content get the space they need.
- * 6. When even the minimum widths do not fit, they are returned as-is and the
+ * 3. When the preferred widths fit, they are used unchanged: a short table
+ *    stays narrow, and no column is capped below what its content needs.
+ * 4. When they exceed the container, a single column is held to the cap so
+ *    one long URL cannot take the table; every column then starts at the
+ *    minimum and the rest is handed out by each column's remaining deficit,
+ *    so columns with long content get the space they need.
+ * 5. When even the minimum widths do not fit, they are returned as-is and the
  *    table scrolls inside its wrapper.
+ * 6. Widths are rounded up to whole pixels whenever the container has slack,
+ *    so a column is never a fraction of a pixel narrower than its content.
  */
 export function computeColumnWidths(
   columnCount: number,
@@ -68,17 +75,21 @@ export function computeColumnWidths(
   };
   const available = Number.isFinite(availableWidth) ? Math.max(0, availableWidth) : 0;
   const preferred = new Array<number>(count).fill(minColumnWidth);
+  const paddingOf = (cell: CellMeasure) =>
+    cell.padding !== undefined && Number.isFinite(cell.padding)
+      ? Math.max(0, cell.padding)
+      : cellPadding;
 
   for (const cell of cells) {
     if (cell.colspan !== 1 || cell.column < 0 || cell.column >= count) continue;
-    preferred[cell.column] = Math.max(preferred[cell.column], cell.width + cellPadding);
+    preferred[cell.column] = Math.max(preferred[cell.column], cell.width + paddingOf(cell));
   }
   for (const cell of cells) {
     if (cell.colspan <= 1) continue;
     const start = Math.max(0, Math.min(cell.column, count - 1));
     const end = Math.min(count, start + cell.colspan);
     const total = preferred.slice(start, end).reduce((sum, width) => sum + width, 0);
-    const needed = cell.width + cellPadding;
+    const needed = cell.width + paddingOf(cell);
     if (needed <= total) continue;
     const scale = needed / total;
     for (let column = start; column < end; column++) preferred[column] *= scale;
@@ -91,11 +102,19 @@ export function computeColumnWidths(
   if (!cells.some((cell) => cell.width > 0)) {
     // An empty table has no content to size against; let it fill the text
     // column so it reads as an editing surface.
-    return roundWidths(new Array<number>(count).fill(Math.max(minColumnWidth, available / count)));
+    return roundWidths(
+      new Array<number>(count).fill(Math.max(minColumnWidth, available / count)),
+      available,
+    );
   }
 
+  const preferredTotal = preferred.reduce((sum, width) => sum + width, 0);
+  if (preferredTotal <= available) return roundWidths(preferred, available);
+
   // A single column may take the whole table; with several columns one column
-  // is held to a share of the container so the others stay readable.
+  // is held to a share of the container so the others stay readable. The cap
+  // only applies once the table would overflow, so content that fits is never
+  // squeezed below its measured width.
   const cap =
     count > 1
       ? Math.max(minColumnWidth, Math.min(maxColumnWidth, available * maxColumnRatio))
@@ -103,49 +122,74 @@ export function computeColumnWidths(
   for (let column = 0; column < count; column++) {
     preferred[column] = Math.min(cap, Math.max(minColumnWidth, preferred[column]));
   }
-  const preferredTotal = preferred.reduce((sum, width) => sum + width, 0);
+  const cappedTotal = preferred.reduce((sum, width) => sum + width, 0);
 
-  if (preferredTotal < available) return roundWidths(preferred);
+  if (cappedTotal <= available) return roundWidths(preferred, available);
   if (minColumnWidth * count >= available) {
-    return roundWidths(new Array<number>(count).fill(minColumnWidth));
+    return new Array<number>(count).fill(minColumnWidth);
   }
-  return roundWidths(waterFill(preferred, available, minColumnWidth));
+  return roundWidths(waterFill(preferred, available, minColumnWidth), available);
 }
 
-/** Give every column the minimum, then hand out the rest by remaining deficit. */
+/**
+ * Give every column the minimum, then hand the rest to the narrowest columns
+ * first, so as many cells as possible render on one line and only the widest
+ * columns wrap. Columns that still cannot reach their preferred width share
+ * what is left in proportion to their remaining deficit.
+ */
 function waterFill(preferred: number[], available: number, minimum: number): number[] {
   const widths = preferred.map(() => minimum);
   let remaining = available - minimum * widths.length;
-  let active = widths
-    .map((width, column) => (preferred[column] - width > 0.01 ? column : -1))
-    .filter((column) => column >= 0);
-  while (remaining > 0.01 && active.length > 0) {
-    const gaps = active.map((column) => preferred[column] - widths[column]);
-    const totalGap = gaps.reduce((sum, gap) => sum + gap, 0);
-    if (totalGap <= 0.01) break;
-    const share = Math.min(remaining, totalGap);
-    active.forEach((column, index) => {
-      widths[column] += (share * gaps[index]) / totalGap;
-    });
-    remaining -= share;
-    active = active.filter((column) => preferred[column] - widths[column] > 0.01);
+  if (remaining <= 0.01) return widths;
+  const order = preferred
+    .map((width, column) => ({ column, width: Math.max(width, minimum) }))
+    .sort((left, right) => left.width - right.width || left.column - right.column);
+  const short: number[] = [];
+  for (const { column, width } of order) {
+    const gap = width - minimum;
+    if (gap <= 0.01) continue;
+    if (gap <= remaining + 0.001) {
+      widths[column] = width;
+      remaining -= gap;
+    } else {
+      short.push(column);
+    }
   }
+  if (short.length === 0 || remaining <= 0.01) return widths;
+  const gaps = short.map((column) => preferred[column] - widths[column]);
+  const totalGap = gaps.reduce((sum, gap) => sum + gap, 0);
+  if (totalGap <= 0.01) return widths;
+  short.forEach((column, index) => {
+    widths[column] += (remaining * gaps[index]) / totalGap;
+  });
   return widths;
 }
 
-/** Round to whole pixels and put the rounding difference on the widest column. */
-function roundWidths(widths: number[]): number[] {
-  const rounded = widths.map((width) => Math.max(1, Math.round(width)));
-  const exactTotal = Math.round(widths.reduce((sum, width) => sum + width, 0));
-  const difference = exactTotal - rounded.reduce((sum, width) => sum + width, 0);
-  if (difference !== 0) {
-    let widest = 0;
-    for (let index = 1; index < rounded.length; index++) {
-      if (rounded[index] > rounded[widest]) widest = index;
-    }
-    rounded[widest] = Math.max(1, rounded[widest] + difference);
+/**
+ * Round to whole pixels, never below the measured width when the container has
+ * room: a column half a pixel narrower than its content wraps its last glyph.
+ * When rounding up would not fit the container, whole pixels are handed out by
+ * largest fractional remainder so the total stays inside `available`.
+ */
+function roundWidths(widths: number[], available?: number): number[] {
+  const ceiled = widths.map((width) => Math.max(1, Math.ceil(width)));
+  const ceiledTotal = ceiled.reduce((sum, width) => sum + width, 0);
+  if (available === undefined || ceiledTotal <= available + 0.001) return ceiled;
+
+  const floors = widths.map((width) => Math.max(1, Math.floor(width)));
+  let remaining = Math.max(
+    0,
+    Math.floor(available) - floors.reduce((sum, width) => sum + width, 0),
+  );
+  const order = widths
+    .map((width, index) => ({ index, fraction: width - Math.floor(width) }))
+    .sort((left, right) => right.fraction - left.fraction || left.index - right.index);
+  for (const { index } of order) {
+    if (remaining <= 0) break;
+    floors[index] += 1;
+    remaining -= 1;
   }
-  return rounded;
+  return floors;
 }
 
 const SAMPLE_HEAD_ROWS = 40;
@@ -231,6 +275,24 @@ function fontOf(element: Element | null): string {
   return `${style.fontStyle || "normal"} ${style.fontWeight || "normal"} ${style.fontSize || "16px"} ${style.fontFamily || "serif"}`;
 }
 
+/** Horizontal padding and borders of an element, 0 when styles do not resolve. */
+function horizontalBox(element: Element): number {
+  const win = element.ownerDocument.defaultView;
+  if (!win) return 0;
+  const style = win.getComputedStyle(element);
+  let total = 0;
+  for (const property of [
+    "padding-left",
+    "padding-right",
+    "border-left-width",
+    "border-right-width",
+  ]) {
+    const value = Number.parseFloat(style.getPropertyValue(property));
+    if (Number.isFinite(value)) total += value;
+  }
+  return total;
+}
+
 const BLOCK_TAGS = new Set([
   "p",
   "div",
@@ -251,20 +313,35 @@ const BLOCK_TAGS = new Set([
 
 /**
  * Widest unwrapped line inside `root`, in pixels. Block-level children start
- * a new line; inline content accumulates until a block boundary or <br>.
+ * a new line and carry their own left inset (list indent, blockquote padding,
+ * pre padding); inline content accumulates until a block boundary or <br>.
+ * `root`'s own box is not included, so its caller adds it.
  */
-function measureWidestLine(root: Element, measure: TextMeasure): number {
+function measureWidestLine(
+  root: Element,
+  measure: TextMeasure,
+  preformatted = root.tagName === "PRE",
+): number {
   let widest = 0;
   let current = 0;
   const flush = () => {
     if (current > widest) widest = current;
     current = 0;
   };
-  const walk = (node: Node) => {
+  const walk = (node: Node, isPreformatted: boolean) => {
     if (node.nodeType === 3) {
-      const parent = node.parentElement;
-      current += measure(node.textContent ?? "", fontOf(parent));
-      if (parent?.tagName === "CODE") current += 4;
+      const text = node.textContent ?? "";
+      const font = fontOf(node.parentElement);
+      if (isPreformatted) {
+        // A code block breaks at newlines; measuring it as one line would
+        // overstate the column by the length of every line combined.
+        for (const line of text.split("\n")) {
+          current += measure(line, font);
+          flush();
+        }
+      } else {
+        current += measure(text, font);
+      }
       return;
     }
     if (node.nodeType !== 1) return;
@@ -280,18 +357,59 @@ function measureWidestLine(root: Element, measure: TextMeasure): number {
       flush();
       return;
     }
-    if (BLOCK_TAGS.has(tag)) {
-      flush();
-      if (tag === "ul" || tag === "ol" || tag === "li") current += 20;
-      for (const child of Array.from(element.childNodes)) walk(child);
-      flush();
+    if (INLINE_BOX_TAGS.has(tag)) {
+      // Inline padding is part of the run; measuring the subtree once keeps
+      // it from being counted again for every text node it holds.
+      current += measureWidestLine(element, measure, isPreformatted) + horizontalBox(element);
       return;
     }
-    for (const child of Array.from(element.childNodes)) walk(child);
+    if (BLOCK_TAGS.has(tag)) {
+      flush();
+      widest = Math.max(
+        widest,
+        measureWidestLine(element, measure, tag === "pre") + blockInset(element, tag),
+      );
+      return;
+    }
+    for (const child of Array.from(element.childNodes)) walk(child, isPreformatted);
   };
-  walk(root);
+  for (const child of Array.from(root.childNodes)) walk(child, preformatted);
   flush();
   return widest;
+}
+
+/** Inline elements whose padding widens the text run they contain. */
+const INLINE_BOX_TAGS = new Set(["code", "mark"]);
+
+/**
+ * Horizontal inset a block element adds around its text: a list's marker and
+ * indentation, a blockquote's rule and padding, a code block's padding.
+ */
+function blockInset(element: Element, tag: string): number {
+  const win = element.ownerDocument.defaultView;
+  const style = win?.getComputedStyle(element) ?? null;
+  const read = (property: string) => {
+    const value = Number.parseFloat(style?.getPropertyValue(property) ?? "");
+    return Number.isFinite(value) ? value : null;
+  };
+  if (tag === "ul" || tag === "ol") return read("padding-left") ?? (tag === "ol" ? 29 : 24);
+  if (tag === "blockquote") {
+    return (
+      (read("padding-left") ?? 16) +
+      (read("padding-right") ?? 0) +
+      (read("border-left-width") ?? 3) +
+      (read("border-right-width") ?? 0)
+    );
+  }
+  if (tag === "pre") {
+    return (
+      (read("padding-left") ?? 18) +
+      (read("padding-right") ?? 18) +
+      (read("border-left-width") ?? 1) +
+      (read("border-right-width") ?? 1)
+    );
+  }
+  return 0;
 }
 
 /**
@@ -302,6 +420,7 @@ export function measureTableCells(
   root: Element,
   table: ProseMirrorNode,
   measure: TextMeasure = createTextMeasure(root.ownerDocument.defaultView),
+  cache?: WeakMap<Element, { node: ProseMirrorNode; width: number }>,
 ): CellMeasure[] {
   const cells: CellMeasure[] = [];
   const rows = root.children;
@@ -314,7 +433,17 @@ export function measureTableCells(
     row.forEach((cell, _offset, cellIndex) => {
       const colspan = Math.max(1, Number(cell.attrs.colspan) || 1);
       const element = elements[cellIndex];
-      cells.push({ column, colspan, width: element ? measureWidestLine(element, measure) : 0 });
+      let width = 0;
+      if (element) {
+        const previous = cache?.get(element);
+        if (previous?.node === cell) width = previous.width;
+        else {
+          width = measureWidestLine(element, measure);
+          cache?.set(element, { node: cell, width });
+        }
+      }
+      const measured = element ? horizontalBox(element) : 0;
+      cells.push({ column, colspan, width, ...(measured > 0 ? { padding: measured } : {}) });
       column += colspan;
     });
   }
@@ -387,6 +516,8 @@ export function fillColumnWidths(
  */
 export class AutoWidthTableView extends TableView {
   private frame = 0;
+  private measurements = new WeakMap<Element, { node: ProseMirrorNode; width: number }>();
+  private measure?: TextMeasure;
   private cancelActivation?: () => void;
   private observer: ResizeObserver | null = null;
   /** Widths from the last content-based layout, or null after a stored layout. */
@@ -421,10 +552,8 @@ export class AutoWidthTableView extends TableView {
     // Re-apply the previous layout synchronously so the table does not
     // collapse to minimum widths for one frame before re-measuring. A column
     // count change invalidates the old widths; the scheduled pass handles it.
-    if (
-      this.computedWidths?.length === TableMap.get(node).width &&
-      !firstRowColumnWidths(node).some((width) => width > 0)
-    ) {
+    const widths = firstRowColumnWidths(node);
+    if (this.computedWidths?.length === widths.length && !widths.some((width) => width > 0)) {
       this.writeWidths(this.computedWidths);
     }
     this.schedule();
@@ -464,19 +593,29 @@ export class AutoWidthTableView extends TableView {
       this.writeStoredWidths();
       return;
     }
-    const cells = measureTableCells(this.contentDOM, this.node);
-    const widths = computeColumnWidths(TableMap.get(this.node).width, cells, available);
+    this.measure ??= createTextMeasure(this.dom.ownerDocument.defaultView);
+    const cells = measureTableCells(this.contentDOM, this.node, this.measure, this.measurements);
+    const widths = computeColumnWidths(known.length, cells, available);
     this.computedWidths = widths;
     this.writeWidths(widths);
   }
 
   private observe(): void {
     if (typeof ResizeObserver === "undefined") return;
-    this.observer = new ResizeObserver(() => this.schedule());
+    const remeasure = () => {
+      this.measurements = new WeakMap();
+      this.schedule();
+    };
+    let width = this.dom.clientWidth;
+    this.observer = new ResizeObserver(() => {
+      if (width === this.dom.clientWidth) return;
+      width = this.dom.clientWidth;
+      remeasure();
+    });
     this.observer.observe(this.dom);
     this.dom.ownerDocument.fonts?.ready
       .then(() => {
-        if (this.observer) this.schedule();
+        if (this.observer) remeasure();
       })
       .catch(() => {});
   }

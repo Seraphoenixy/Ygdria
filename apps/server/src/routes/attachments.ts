@@ -62,10 +62,19 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
 
   app.get("/api/v1/attachments/by-hash/:hash/exists", async (req) => {
     const hash = (req.params as { hash: string }).hash;
-    const { attachmentId } = req.query as { attachmentId?: string };
-    const row = sqlite
-      .prepare("SELECT id FROM attachments WHERE content_hash=? ORDER BY id=? DESC LIMIT 1")
-      .get(hash, attachmentId ?? null) as { id: string } | undefined;
+    const { attachmentId, ids } = req.query as { attachmentId?: string; ids?: string };
+    const exact = sqlite.prepare("SELECT id FROM attachments WHERE id=? AND content_hash=?");
+    if (ids !== undefined) {
+      if (typeof ids !== "string" || ids.split(",").length > 64)
+        throw httpError(400, "Expected up to 64 attachment IDs");
+      const matchedIds = ids.split(",").filter((id) => exact.get(id, hash));
+      const source = sqlite.prepare("SELECT id FROM attachments WHERE content_hash=? LIMIT 1")
+        .get(hash) as { id: string } | undefined;
+      return { exists: !!source, id: source?.id ?? null, matchedIds };
+    }
+    const row = ((attachmentId && exact.get(attachmentId, hash)) ||
+      sqlite.prepare("SELECT id FROM attachments WHERE content_hash=? LIMIT 1").get(hash)) as
+      { id: string } | undefined;
     return {
       exists: Boolean(row),
       id: row?.id ?? null,
@@ -104,11 +113,10 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     if (query.reuse === "1" && !query.attachmentId)
       throw httpError(400, "attachmentId is required to reuse an attachment");
     attachments.assertUploadAllowed(noteId, { allowTrashed: true });
-    const existing = sqlite
-      .prepare(
-        "SELECT id,filename,mime_type mimeType,size,storage_key storageKey,content_hash contentHash,created_at createdAt FROM attachments WHERE content_hash=? ORDER BY id=? DESC LIMIT 1",
-      )
-      .get(hash, query.attachmentId ?? null) as
+    const lookup = "SELECT id,filename,mime_type mimeType,size,storage_key storageKey,content_hash contentHash,created_at createdAt FROM attachments WHERE content_hash=?";
+    const existing = ((query.attachmentId &&
+      sqlite.prepare(lookup + " AND id=?").get(hash, query.attachmentId)) ||
+      sqlite.prepare(lookup + " LIMIT 1").get(hash)) as
       | {
           id: string;
           filename: string;

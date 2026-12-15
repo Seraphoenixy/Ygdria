@@ -4,7 +4,7 @@ import type {
   GraphData,
   NoteContent,
   NoteResponse,
-  RelationWithPeer,
+  NoteRelations,
   SearchResult,
   SyncMaintenanceStats,
   TreePlacement,
@@ -191,6 +191,7 @@ export class YgdriaClient {
     type?: "text" | "code";
     content?: NoteContent;
     code?: string;
+    codeLanguage?: string;
     tags?: string[];
   }) {
     return this.request<NoteResponse>("/api/v1/notes", {
@@ -300,9 +301,11 @@ export class YgdriaClient {
       { method: "POST" },
     );
   }
-  hasAttachmentByHash(hash: string, attachmentId?: string) {
-    const id = attachmentId ? `?attachmentId=${encodeURIComponent(attachmentId)}` : "";
-    return this.request<{ exists: boolean; id: string | null; canReuse?: boolean }>(
+  hasAttachmentByHash(hash: string, attachmentId?: string, ids?: string[]) {
+    const id = ids?.length
+      ? "?ids=" + encodeURIComponent(ids.join(","))
+      : attachmentId ? "?attachmentId=" + encodeURIComponent(attachmentId) : "";
+    return this.request<{ exists: boolean; id: string | null; canReuse?: boolean; matchedIds?: string[] }>(
       `/api/v1/attachments/by-hash/${encodeURIComponent(hash)}/exists${id}`,
     );
   }
@@ -643,30 +646,7 @@ export class YgdriaClient {
     return this.request<{ id: string }>("/api/v1/maintenance/database", { method: "POST" });
   }
   listRelations(noteId: string) {
-    return this.request<{
-      outgoing: RelationWithPeer[];
-      incoming: RelationWithPeer[];
-    }>("/api/v1/relations?noteId=" + encodeURIComponent(noteId), { method: "GET" });
-  }
-  createRelation(sourceNoteId: string, targetNoteId: string, relationType: string) {
-    return this.request<{
-      id: string;
-      sourceNoteId: string;
-      targetNoteId: string;
-      relationType: string;
-      createdAt: number;
-      duplicate: boolean;
-    }>("/api/v1/relations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sourceNoteId, targetNoteId, relationType }),
-    });
-  }
-  deleteRelation(id: string) {
-    return this.request<{ deleted: boolean }>(
-      "/api/v1/relations/" + encodeURIComponent(id),
-      { method: "DELETE" },
-    );
+    return this.request<NoteRelations>("/api/v1/relations?noteId=" + encodeURIComponent(noteId), { method: "GET" });
   }
   graph() {
     return this.request<GraphData>("/api/v1/graph");

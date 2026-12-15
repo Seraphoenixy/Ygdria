@@ -6,6 +6,10 @@ type UseWorkspaceTabsOptions = {
   onActivate: (tab: WorkspaceTab | undefined, editing?: boolean) => void;
 };
 
+export function resolveTabEditing(editable: boolean, saved?: boolean, requested?: boolean) {
+  return editable && (requested === true || saved === true);
+}
+
 /** Keep an already-open note tab tied to the placement that was just opened. */
 export function updateNoteTabPlacement(tab: WorkspaceTab, placementId?: string): WorkspaceTab {
   if (tab.kind !== "note" || placementId === undefined || tab.placementId === placementId) return tab;

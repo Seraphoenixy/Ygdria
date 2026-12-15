@@ -19,6 +19,37 @@ describe("note_links projection", () => {
       db.sqlite.prepare("SELECT target_note_id targetNoteId FROM note_links WHERE note_id=? ORDER BY target_note_id").all(noteId) as Array<{ targetNoteId: string }>
     ).map((row) => row.targetNoteId);
 
+  it("deduplicates targets but preserves individual masked backlink contexts in document order", () => {
+    const target = notes.create({ title: "Target" });
+    const ref = { type: "noteReference", attrs: { noteId: target.id, title: "Alias" } };
+    const source = notes.create({
+      title: "Source",
+      content: {
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [
+            { type: "text", text: "First " }, ref,
+            { type: "text", text: "Secret", marks: [{ type: "redacted" }] },
+          ] },
+          { type: "blockquote", content: [{ type: "paragraph", content: [
+            { type: "text", text: "Second " }, ref, { type: "text", text: " end" },
+          ] }] },
+        ],
+      },
+    });
+    expect(relations.listRelations(source.id).outgoingLinks).toEqual([
+      { noteId: target.id, title: "Target", isProtected: false },
+    ]);
+    const { backlinks } = relations.listRelations(target.id);
+    expect(backlinks).toMatchObject([
+      { noteId: source.id, title: "Source", occurrence: 0, before: "First ", label: "Alias" },
+      { noteId: source.id, occurrence: 1, after: " end", label: "Alias" },
+    ]);
+    expect(JSON.stringify(backlinks)).not.toContain("Secret");
+    notes.setProtected(source.id, { protected: true, contentCiphertext: "enc" });
+    expect(relations.listRelations(target.id).backlinks).toEqual([]);
+  });
+
   it("projects body note references on create and keeps them current on update", () => {
     const target = notes.create({ title: "Target" }).id;
     const source = notes.create({
@@ -36,6 +67,7 @@ describe("note_links projection", () => {
       expectedVersion: 1,
     });
     expect(linksOf(source)).toEqual([]);
+    expect(relations.listRelations(target).backlinks).toEqual([]);
   });
 
   it("cascades with the source note and filters dangling targets in the graph", () => {
@@ -54,6 +86,7 @@ describe("note_links projection", () => {
     }).id;
 
     const graph = relations.graph();
+    expect(relations.listRelations(source).outgoingLinks.map((link) => link.noteId)).toEqual([target]);
     expect(graph.edges).toContainEqual({ source, target, kind: "link" });
     // Dangling targets never become edges.
     expect(graph.edges.filter((edge) => edge.target === "00000000-0000-4000-8000-0000000000ff")).toHaveLength(0);

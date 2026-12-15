@@ -214,6 +214,7 @@ export function SearchReplaceBar({
   };
 
   const replaceOne = () => {
+    if (readOnly) return;
     if (markdownView) {
       const match = mdMatches[mdCurrent];
       if (!match || !textarea || textarea.disabled) return;
@@ -229,6 +230,7 @@ export function SearchReplaceBar({
   };
 
   const replaceAllMatches = () => {
+    if (readOnly) return;
     if (markdownView) {
       const sorted = [...mdMatches].sort((a, b) => b.from - a.from);
       let next = markdownText;

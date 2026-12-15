@@ -11,12 +11,11 @@ import {
   type SimulationLinkDatum,
   type SimulationNodeDatum,
 } from "d3-force";
-import type { GraphEdge } from "@ygdria/shared";
 import type { YgdriaClient } from "@ygdria/api-client";
 import { t, type Locale } from "../../lib/i18n";
+import { NoteTreeGraph } from "./NoteTreeGraph";
 import {
   buildAdjacency,
-  countEdgesByKind,
   decorateNodes,
   fitTransform,
   nodeRadius,
@@ -27,13 +26,12 @@ import {
 } from "./graphModel";
 
 type SimNode = GraphNodeView & SimulationNodeDatum;
-type SimLink = SimulationLinkDatum<SimNode> & { kind: GraphEdge["kind"] };
+type SimLink = SimulationLinkDatum<SimNode>;
 
 type GraphColors = {
   node: string;
   nodeStroke: string;
   nodeProtected: string;
-  edgeRelation: string;
   edgeLink: string;
   edgeDim: string;
   label: string;
@@ -48,7 +46,6 @@ function readGraphColors(canvas: HTMLCanvasElement): GraphColors {
     node: pick("--graph-node", "#2f81f7"),
     nodeStroke: pick("--graph-node-stroke", "#ffffff"),
     nodeProtected: pick("--graph-node-protected", "#8b949e"),
-    edgeRelation: pick("--graph-edge-relation", "rgba(47, 129, 247, 0.55)"),
     edgeLink: pick("--graph-edge-link", "rgba(139, 148, 158, 0.4)"),
     edgeDim: pick("--graph-edge-dim", "rgba(139, 148, 158, 0.12)"),
     label: pick("--graph-label", "#34353a"),
@@ -57,14 +54,35 @@ function readGraphColors(canvas: HTMLCanvasElement): GraphColors {
   };
 }
 
-type GraphViewProps = {
+type LinkGraphProps = {
   client: YgdriaClient;
   locale: Locale;
-  onOpenNote: (noteId: string) => void;
+  onOpenNote: (noteId: string, placementId?: string) => void;
 };
 
+export function GraphView(props: LinkGraphProps) {
+  const [tree, setTree] = useState(false);
+  const switcher = (
+    <div className="graph-modes" role="group" aria-label={t(props.locale, "graphView")}>
+      <button className="graph-btn" aria-pressed={!tree} onClick={() => setTree(false)}>
+        {t(props.locale, "graphLinks")}
+      </button>
+      <button className="graph-btn" aria-pressed={tree} onClick={() => setTree(true)}>
+        {t(props.locale, "graphTree")}
+      </button>
+    </div>
+  );
+  return tree ? (
+    <NoteTreeGraph {...props} switcher={switcher} />
+  ) : (
+    <LinkGraph {...props} switcher={switcher} />
+  );
+}
+
 /** Force-directed knowledge graph on a self-drawn canvas. */
-export function GraphView({ client, locale, onOpenNote }: GraphViewProps) {
+function LinkGraph({ client, locale, onOpenNote, switcher }: LinkGraphProps & {
+  switcher: React.ReactNode;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const simRef = useRef<Simulation<SimNode, SimLink> | null>(null);
@@ -91,10 +109,6 @@ export function GraphView({ client, locale, onOpenNote }: GraphViewProps) {
   const viewNodes = useMemo(
     () => (graphQuery.data ? decorateNodes(graphQuery.data, protectedLabel) : []),
     [graphQuery.data, protectedLabel],
-  );
-  const edgeCounts = useMemo(
-    () => countEdgesByKind(graphQuery.data?.edges ?? []),
-    [graphQuery.data],
   );
   const adjacency = useMemo(
     () => buildAdjacency(graphQuery.data?.edges ?? []),
@@ -127,11 +141,7 @@ export function GraphView({ client, locale, onOpenNote }: GraphViewProps) {
       if (source.x === undefined || source.y === undefined || target.x === undefined || target.y === undefined)
         continue;
       const dimmed = Boolean(hover) && source.id !== hover && target.id !== hover;
-      context.strokeStyle = dimmed
-        ? colors.edgeDim
-        : link.kind === "relation"
-          ? colors.edgeRelation
-          : colors.edgeLink;
+      context.strokeStyle = dimmed ? colors.edgeDim : colors.edgeLink;
       context.lineWidth = dimmed ? 1 : 1.4;
       const a = worldToScreen({ x: source.x, y: source.y }, transform);
       const b = worldToScreen({ x: target.x, y: target.y }, transform);
@@ -214,7 +224,6 @@ export function GraphView({ client, locale, onOpenNote }: GraphViewProps) {
     const links: SimLink[] = graphQuery.data.edges.map((edge) => ({
       source: edge.source,
       target: edge.target,
-      kind: edge.kind,
     }));
     nodesRef.current = nodes;
     linksRef.current = links;
@@ -368,6 +377,7 @@ export function GraphView({ client, locale, onOpenNote }: GraphViewProps) {
   return (
     <div className="graph-view">
       <div className="graph-header">
+        {switcher}
         <span className="graph-stats">
           {graphQuery.isLoading
             ? t(locale, "loading")
@@ -375,16 +385,6 @@ export function GraphView({ client, locale, onOpenNote }: GraphViewProps) {
                 nodes: String(viewNodes.length),
                 edges: String(links.length),
               })}
-        </span>
-        <span className="graph-legend">
-          <span className="graph-legend-item">
-            <i className="graph-legend-swatch relation" />
-            {t(locale, "graphLegendRelation")} ({edgeCounts.relation})
-          </span>
-          <span className="graph-legend-item">
-            <i className="graph-legend-swatch link" />
-            {t(locale, "graphLegendLink")} ({edgeCounts.link})
-          </span>
         </span>
         <span className="graph-actions">
           <button className="graph-btn" onClick={fitView} disabled={!hasData}>
