@@ -8,15 +8,12 @@ import { loadConfig, type Config } from "./config.js";
 import { registerCreateNote } from "./tools/create-note.js";
 import { registerDeleteNote } from "./tools/delete-note.js";
 import { registerEditContent } from "./tools/edit-content.js";
-import { registerGetNote } from "./tools/get-note.js";
 import { registerTreeNavigation } from "./tools/get-tree.js";
 import { registerListTags } from "./tools/list-tags.js";
-import { registerMovePlacement } from "./tools/move-placement.js";
-import { registerReplaceContent } from "./tools/replace-content.js";
 import { registerSearchNotes } from "./tools/search-notes.js";
-import { registerSearchByTag } from "./tools/search-by-tag.js";
 import { registerConvenienceTools } from "./tools/convenience.js";
 import { registerUpdateNote } from "./tools/update-note.js";
+import { registerUploadImage } from "./tools/upload-image.js";
 
 export function createServer(config: Config): McpServer {
   const client = new EtapiClient({ baseUrl: config.baseUrl });
@@ -30,17 +27,14 @@ export function createServer(config: Config): McpServer {
 
   registerConvenienceTools(server, client);
   registerSearchNotes(server, client);
-  registerSearchByTag(server, client);
   registerListTags(server, client);
   registerTreeNavigation(server, client);
-  registerGetNote(server, client);
 
   registerCreateNote(server, client);
   registerDeleteNote(server, client);
   registerUpdateNote(server, client);
   registerEditContent(server, client);
-  registerReplaceContent(server, client);
-  registerMovePlacement(server, client);
+  registerUploadImage(server, client);
 
   server.registerResource(
     "ygdria-note",

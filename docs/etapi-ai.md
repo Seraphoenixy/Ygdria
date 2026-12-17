@@ -213,6 +213,6 @@ Content-Type: application/json
 
 - `get_section` 返回的 content 原样作为章节替换的 oldText，同时使用其 version 和 headingPath。
 - 追加使用 `operation: "append"`，标签增删使用 `operation: "tags"`，章节替换使用 `operation: "replace_section"`。
-- 创建建议携带 Idempotency-Key，追加必须携带。同一本机数据库及操作范围内，30 天内可以使用相同键和参数重试。带键写入返回最小回执，另行读取正文。
+- 创建与追加均建议携带 Idempotency-Key。同一本机数据库及操作范围内，30 天内可以使用相同键和参数重试。带键写入返回最小回执，另行读取正文。
 - 追加文本按 Markdown 新块处理；代码为字面字符串，调用方自己提供换行。
 - 批量读取和移动逐项报告结果；批量移动不是跨请求事务。

@@ -78,6 +78,7 @@ describe("note reference navigation", () => {
     try {
       const html = editor.getHTML();
       expect(html).toContain('data-note-id="target-id"');
+      expect(editor.getText()).toContain("阅读与小说");
       editor.commands.setContent(html);
       expect(editor.getJSON()).toEqual(content);
     } finally {

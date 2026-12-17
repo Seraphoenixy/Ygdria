@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { appendTiptapDocument, markdownToTiptap, tiptapToMarkdown } from "./markdown.js";
+import { appendTiptapDocument, markdownToTiptap, plainText, tiptapToMarkdown } from "./markdown.js";
 describe("Markdown conversion", () => {
   it("keeps note references", () => {
     const d = markdownToTiptap("See [[note:abc|RAIM]]").document;
@@ -126,5 +126,9 @@ describe("Markdown conversion", () => {
     expect(exported.markdown).toContain("Body text[^1] with more[^note]");
     expect(exported.markdown).toContain("[^1]: First footnote with $D_i - J_i$");
     expect(exported.markdown).toContain("[^note]: Second footnote");
+  });
+  it("joins inline link text without spaces and indexes link URLs in plainText", () => {
+    const document = markdownToTiptap("请看[React](https://react.dev)文档\n\n第二段").document;
+    expect(plainText(document)).toBe("请看React文档 第二段 https://react.dev");
   });
 });

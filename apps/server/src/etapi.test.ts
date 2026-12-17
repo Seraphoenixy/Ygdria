@@ -182,16 +182,14 @@ describe("switch-controlled local ETAPI",()=>{
     const note = (await app.inject({ url: `/etapi/notes/${id}`, headers })).json();
     expect(note.version).toBe(2);
     expect(note.content.match(/added/g)).toHaveLength(1);
-    expect(
-      (
-        await app.inject({
-          method: "POST",
-          url,
-          headers: { "x-ygdria-external-access": "1" },
-          payload: append,
-        })
-      ).statusCode,
-    ).toBe(400);
+    const withoutKey = await app.inject({
+      method: "POST",
+      url,
+      headers: { "x-ygdria-external-access": "1" },
+      payload: append,
+    });
+    expect(withoutKey.statusCode).toBe(200);
+    expect(withoutKey.json().version).toBe(3);
     expect(
       (
         await app.inject({

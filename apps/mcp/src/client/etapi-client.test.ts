@@ -228,3 +228,29 @@ test("HTTP errors are mapped without retrying", async () => {
   );
   assert.equal(calls, 1);
 });
+
+test("getNote preserves timestamp and archivedAt fields from ETAPI response", async () => {
+  const client = new EtapiClient({
+    baseUrl: "http://127.0.0.1:4318",
+    fetchImpl: mockFetch(() =>
+      Response.json({
+        id: "note-1",
+        title: "Title",
+        type: "text",
+        content: "Body",
+        contentFormat: "markdown",
+        properties: { tags: [] },
+        placements: [],
+        version: 2,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+        archivedAt: null,
+      }),
+    ),
+  });
+
+  const note = await client.getNote("note-1", "markdown");
+  assert.equal(note.createdAt, "2026-01-01T00:00:00.000Z");
+  assert.equal(note.updatedAt, "2026-01-02T00:00:00.000Z");
+  assert.equal(note.archivedAt, null);
+});

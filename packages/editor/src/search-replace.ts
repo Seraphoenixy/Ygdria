@@ -59,18 +59,46 @@ export function computeMatches(doc: any, term: string, options: SearchOptionsSta
   const matches: SearchMatch[] = [];
   if (!term) return matches;
   const regex = buildSearchRegex(term, options);
+  type Span = { start: number; end: number; pos: number; atomSize?: number };
+  const runs: Array<{ text: string; endPos: number; spans: Span[] }> = [];
   doc.descendants((node: any, pos: number) => {
-    if (!node.isText || !node.text) return;
-    const text = node.text;
-    regex.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(text)) !== null) {
-      const from = pos + match.index;
-      const to = from + match[0].length;
-      matches.push({ from, to });
-      if (match[0].length === 0) regex.lastIndex += 1;
+    const isReference = node.type?.name === "noteReference";
+    const text = isReference ? node.attrs?.title || node.attrs?.noteId || "" : node.isText ? node.text : "";
+    if (typeof text !== "string" || !text) return;
+    const atomSize = isReference ? (typeof node.nodeSize === "number" ? node.nodeSize : 1) : undefined;
+    const nodeLen = atomSize ?? text.length;
+    const last = runs[runs.length - 1];
+    if (last && pos === last.endPos) {
+      const start = last.text.length;
+      last.text += text;
+      last.endPos = pos + nodeLen;
+      last.spans.push({ start, end: last.text.length, pos, atomSize });
+    } else {
+      runs.push({
+        text,
+        endPos: pos + nodeLen,
+        spans: [{ start: 0, end: text.length, pos, atomSize }],
+      });
     }
   });
+  for (const run of runs) {
+    regex.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(run.text)) !== null) {
+      const matchStart = match.index;
+      const matchEnd = matchStart + match[0].length;
+      const startSpan = run.spans.find((s) => matchStart >= s.start && matchStart < s.end);
+      const endSpan = run.spans.find((s) => matchEnd > s.start && matchEnd <= s.end) ?? startSpan;
+      if (startSpan && endSpan) {
+        const from = startSpan.atomSize ? startSpan.pos : startSpan.pos + (matchStart - startSpan.start);
+        const to = endSpan.atomSize ? endSpan.pos + endSpan.atomSize : endSpan.pos + (matchEnd - endSpan.start);
+        matches.push(
+          startSpan === endSpan && startSpan.atomSize ? { from, to, node: true } : { from, to },
+        );
+      }
+      if (match[0].length === 0) regex.lastIndex += 1;
+    }
+  }
   return matches;
 }
 
@@ -78,14 +106,15 @@ function findSnippetMatch(doc: Node, snippet: string): SearchMatch | undefined {
   const marked = /<mark>([\s\S]+?)<\/mark>/.exec(snippet);
   if (!marked) return;
 
-  // The search index joins text and note reference titles with a single space.
+  // Contiguous inline nodes share one text run; separate blocks are joined by a space.
   let indexedText = "";
+  let prevEnd: number | undefined;
   const spans: Array<{ start: number; end: number; position: number; atomSize?: number }> = [];
   doc.descendants((node, position) => {
     const reference = node.type.name === "noteReference";
     const text = reference ? node.attrs.title : node.text;
     if (typeof text !== "string" || !text) return;
-    if (spans.length) indexedText += " ";
+    if (spans.length && prevEnd !== position) indexedText += " ";
     const start = indexedText.length;
     indexedText += text;
     spans.push({
@@ -94,6 +123,7 @@ function findSnippetMatch(doc: Node, snippet: string): SearchMatch | undefined {
       position,
       atomSize: reference ? node.nodeSize : undefined,
     });
+    prevEnd = position + (reference ? node.nodeSize : text.length);
   });
 
   const context = snippet.replaceAll(/<\/?mark>/g, "").replace(/^…|…$/g, "");
@@ -104,14 +134,16 @@ function findSnippetMatch(doc: Node, snippet: string): SearchMatch | undefined {
   if (offset < 0) return;
   if (contextIndex < 0 && indexedText.indexOf(marked[1], offset + 1) >= 0) return;
 
-  const span = spans.find(({ start, end }) => offset >= start && offset < end);
-  if (!span) return;
-  if (span.atomSize) {
-    return { from: span.position, to: span.position + span.atomSize, node: true };
+  const startSpan = spans.find(({ start, end }) => offset >= start && offset < end);
+  const matchEnd = offset + marked[1].length;
+  const endSpan = spans.find(({ start, end }) => matchEnd > start && matchEnd <= end) ?? startSpan;
+  if (!startSpan || !endSpan) return;
+  if (startSpan.atomSize) {
+    return { from: startSpan.position, to: startSpan.position + startSpan.atomSize, node: true };
   }
   return {
-    from: span.position + offset - span.start,
-    to: span.position + Math.min(offset + marked[1].length, span.end) - span.start,
+    from: startSpan.position + offset - startSpan.start,
+    to: endSpan.position + matchEnd - endSpan.start,
   };
 }
 

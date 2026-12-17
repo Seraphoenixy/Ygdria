@@ -5,7 +5,11 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "./index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { EtapiClient } from "./client/etapi-client.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { registerDeleteNote } from "./tools/delete-note.js";
+import { registerUploadImage } from "./tools/upload-image.js";
 
 async function inspectServer(): Promise<{
   tools: string[];
@@ -39,31 +43,24 @@ test("all tools are available under the Ygdria access switch", async () => {
   assert.deepEqual(result.resourceTemplates, ["ygdria://note/{noteId}"]);
   assert.deepEqual(result.tools, [
     "append_content",
-    "create_note",
-    "delete_note",
+    "create_notes",
+    "delete_notes",
     "edit_content",
-    "get_note",
     "get_notes",
     "get_section",
-    "get_tree_node",
     "get_tree_overview",
-    "get_tree_subtree",
     "list_tags",
-    "list_tree_children",
-    "list_tree_roots",
-    "move_placement",
     "move_placements",
-    "replace_content",
     "replace_section",
     "resolve_tree_nodes",
-    "search_by_tag",
     "search_notes",
     "update_note",
     "update_tags",
+    "upload_image",
   ]);
 });
 
-test("delete_note validates the version and reports success and structural conflicts through MCP", async () => {
+test("delete_notes validates versions and reports per-item success and structural conflicts through MCP", async () => {
   let calls = 0;
   const server = new McpServer({ name: "delete-test", version: "1.0.0" });
   registerDeleteNote(
@@ -86,29 +83,85 @@ test("delete_note validates the version and reports success and structural confl
     const tool = (await client.listTools()).tools[0];
     assert.ok(tool);
     assert.equal(tool.annotations?.destructiveHint, true);
-    assert.ok(tool.inputSchema.required?.includes("expectedVersion"));
-    for (const args of [{ noteId: "note-1" }, { noteId: "note-1", expectedVersion: 0 }]) {
-      const invalid = await client.callTool({ name: "delete_note", arguments: args });
+    assert.ok(tool.inputSchema.required?.includes("items"));
+    for (const args of [
+      { items: [{ noteId: "note-1" }] },
+      { items: [{ noteId: "note-1", expectedVersion: 0 }] },
+    ]) {
+      const invalid = await client.callTool({ name: "delete_notes", arguments: args });
       assert.equal(invalid.isError, true);
     }
     assert.equal(calls, 0);
-    const deleted = await client.callTool({
-      name: "delete_note",
-      arguments: { noteId: "note-1", expectedVersion: 1 },
+    const batch = await client.callTool({
+      name: "delete_notes",
+      arguments: {
+        items: [
+          { noteId: "note-1", expectedVersion: 1 },
+          { noteId: "note-2", expectedVersion: 1 },
+        ],
+      },
     });
-    assert.deepEqual(deleted.structuredContent, { id: "note-1", deleted: true, undoId: "undo-1" });
-    const conflict = await client.callTool({
-      name: "delete_note",
-      arguments: { noteId: "note-2", expectedVersion: 1 },
+    const structured = batch.structuredContent as {
+      items: Array<{ noteId: string; ok: boolean; result?: unknown; error?: { status: number; details: { error: { message: string } } } }>;
+      processed: number;
+    };
+    assert.equal(structured.processed, 2);
+    assert.deepEqual(structured.items[0], {
+      noteId: "note-1",
+      ok: true,
+      result: { id: "note-1", deleted: true, undoId: "undo-1" },
     });
-    assert.equal(conflict.isError, true);
-    const content = (conflict.content as Array<{ type: string; text: string }>)[0];
-    assert.ok(content);
-    assert.equal(JSON.parse(content.text).status, 409);
-    assert.equal(JSON.parse(content.text).details.error.message, "Note has child placements");
+    assert.equal(structured.items[1]!.ok, false);
+    assert.equal(structured.items[1]!.error!.status, 409);
+    assert.equal(structured.items[1]!.error!.details.error.message, "Note has child placements");
     assert.equal(calls, 2);
   } finally {
     await client.close();
     await server.close();
+  }
+});
+
+test("upload_image reads filePath and uploads base64 to ETAPI", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ygdria-mcp-img-"));
+  const filePath = join(dir, "diagram.png");
+  writeFileSync(filePath, Buffer.from("png-bytes"));
+  const server = new McpServer({ name: "upload-test", version: "1.0.0" });
+  registerUploadImage(
+    server,
+    new EtapiClient({
+      baseUrl: "http://127.0.0.1:4318",
+      fetchImpl: (async (url, init) => {
+        assert.equal(url, "http://127.0.0.1:4318/etapi/notes/note-1/images");
+        const body = JSON.parse(String(init?.body));
+        assert.equal(body.filename, "diagram.png");
+        assert.equal(body.dataBase64, Buffer.from("png-bytes").toString("base64"));
+        return Response.json({
+          id: "att-1",
+          filename: "diagram.png",
+          url: "/api/v1/attachments/att-1",
+          markdown: "![diagram.png](/api/v1/attachments/att-1)",
+        });
+      }) as typeof fetch,
+    }),
+  );
+  const client = new Client({ name: "test", version: "1.0.0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(b);
+  await client.connect(a);
+  try {
+    const res = await client.callTool({
+      name: "upload_image",
+      arguments: { noteId: "note-1", filePath },
+    });
+    assert.deepEqual(res.structuredContent, {
+      id: "att-1",
+      filename: "diagram.png",
+      url: "/api/v1/attachments/att-1",
+      markdown: "![diagram.png](/api/v1/attachments/att-1)",
+    });
+  } finally {
+    await client.close();
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

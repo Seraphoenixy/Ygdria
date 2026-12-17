@@ -3,109 +3,74 @@ import { z } from "zod";
 import type { EtapiClient } from "../client/etapi-client.js";
 import { failure, success } from "./shared.js";
 
-const pageInput = {
-  includeArchived: z.boolean().optional().default(false),
-  limit: z.number().int().min(1).max(100).optional().default(50),
-  cursor: z.string().min(1).optional(),
+type ResolvedNode = {
+  placementId: string;
+  title: string;
+  [key: string]: unknown;
 };
+
+async function resolveByPath(
+  client: Pick<EtapiClient, "resolveTreeNodes">,
+  path: string[],
+  parentPlacementId: string | undefined,
+  includeArchived: boolean,
+  limit: number,
+): Promise<{ items: ResolvedNode[] }> {
+  let parentIds: Array<string | undefined> = [parentPlacementId];
+  let current: ResolvedNode[] = [];
+  for (const segment of path) {
+    const next: ResolvedNode[] = [];
+    for (const parentId of parentIds.slice(0, 10)) {
+      const response = (await client.resolveTreeNodes({
+        query: segment,
+        parentPlacementId: parentId,
+        includeArchived,
+        limit: 100,
+      })) as { items?: ResolvedNode[] };
+      const matches = (response.items ?? []).filter((item) => item.title === segment);
+      next.push(...matches);
+    }
+    current = next;
+    if (current.length === 0) break;
+    parentIds = current.map((item) => item.placementId);
+  }
+  return { items: current.slice(0, limit) };
+}
 
 export function registerTreeNavigation(server: McpServer, client: EtapiClient): void {
   server.registerTool(
-    "list_tree_roots",
-    {
-      title: "List Ygdria tree roots",
-      description:
-        "List only top-level tree nodes, paginated. Use resolve_tree_nodes for direct lookup or get_tree_overview for a budgeted overview.",
-      inputSchema: pageInput,
-      annotations: { readOnlyHint: true, openWorldHint: false },
-    },
-    async (input) => {
-      try {
-        return success(await client.getTreeRoots(input));
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    "get_tree_node",
-    {
-      title: "Get a Ygdria tree node",
-      description: "Read compact metadata for exactly one placement node.",
-      inputSchema: {
-        placementId: z.string().min(1),
-        includeArchived: z.boolean().optional().default(false),
-      },
-      annotations: { readOnlyHint: true, openWorldHint: false },
-    },
-    async ({ placementId, includeArchived }) => {
-      try {
-        return success(await client.getTreeNode(placementId, includeArchived));
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    "list_tree_children",
-    {
-      title: "List direct Ygdria tree children",
-      description:
-        "List direct child placement nodes, paginated. Use hasChildren to decide whether further expansion is useful.",
-      inputSchema: { placementId: z.string().min(1), ...pageInput },
-      annotations: { readOnlyHint: true, openWorldHint: false },
-    },
-    async ({ placementId, ...input }) => {
-      try {
-        return success(await client.getTreeChildren(placementId, input));
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    "get_tree_subtree",
-    {
-      title: "Get a bounded Ygdria subtree",
-      description:
-        "Read one placement and its descendants within explicit depth and node limits; use get_tree_overview to explore across roots within a response budget.",
-      inputSchema: {
-        placementId: z.string().min(1),
-        includeArchived: z.boolean().optional().default(false),
-        maxDepth: z.number().int().min(1).max(10).default(1),
-        maxNodes: z.number().int().min(1).max(500).default(100),
-      },
-      annotations: { readOnlyHint: true, openWorldHint: false },
-    },
-    async ({ placementId, ...input }) => {
-      try {
-        return success(await client.getTreeSubtree(placementId, input));
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
     "resolve_tree_nodes",
     {
-      title: "Resolve Ygdria tree nodes by name",
+      title: "Resolve Ygdria tree nodes by name or path",
       description:
-        "Find candidate placement nodes by a title fragment, then navigate with their placementId values.",
+        "Find candidate placement nodes by a title fragment (query) or an exact multi-segment title path (path), then navigate with their placementId values.",
       inputSchema: {
-        query: z.string().trim().min(1).max(500),
+        query: z.string().trim().min(1).max(500).optional(),
+        path: z.array(z.string().trim().min(1).max(500)).min(1).max(20).optional(),
         parentPlacementId: z.string().min(1).optional(),
         includeArchived: z.boolean().optional().default(false),
         limit: z.number().int().min(1).max(100).default(20),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async (input) => {
+    async ({ query, path, parentPlacementId, includeArchived, limit }) => {
       try {
-        return success(await client.resolveTreeNodes(input));
+        if ((!query && !path) || (query && path)) {
+          throw new Error("Provide either query or path.");
+        }
+        if (path) {
+          return success(
+            await resolveByPath(client, path, parentPlacementId, includeArchived, limit),
+          );
+        }
+        return success(
+          await client.resolveTreeNodes({
+            query: query!,
+            parentPlacementId,
+            includeArchived,
+            limit,
+          }),
+        );
       } catch (error) {
         return failure(error);
       }

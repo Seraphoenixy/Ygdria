@@ -102,4 +102,30 @@ describe("note_links projection", () => {
     expect(linksOf(note.id)).toEqual([]);
     expect(linksOf(code.id)).toEqual([]);
   });
+
+  it("indexes linked text contiguously and indexes link URLs for search", () => {
+    const created = notes.create({
+      title: "Link Search",
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              { type: "text", text: "请看" },
+              {
+                type: "text",
+                text: "链接",
+                marks: [{ type: "link", attrs: { href: "https://example.com/guide" } }],
+              },
+              { type: "text", text: "说明" },
+            ],
+          },
+        ],
+      },
+    });
+    expect(notes.search("请看链接").map((item) => item.noteId)).toContain(created.id);
+    expect(notes.search("链接说明").map((item) => item.noteId)).toContain(created.id);
+    expect(notes.search("example.com").map((item) => item.noteId)).toContain(created.id);
+  });
 });

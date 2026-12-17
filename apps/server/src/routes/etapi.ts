@@ -118,8 +118,6 @@ export function registerEtapiRoutes(app: FastifyInstance, deps: EtapiRouteDeps) 
       req.headers["idempotency-key"],
       req.log,
     );
-    if (input.operation === "append" && !key)
-      throw httpError(400, "Append requires Idempotency-Key");
     const note = notes.externalMutation(`local:operation:${id}`, key, input, () =>
       notes.operateExternal(id, input),
     );

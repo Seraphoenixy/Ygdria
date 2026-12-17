@@ -32,14 +32,51 @@ function snapshotBody(value: unknown) {
   return parsed.success ? { type: "text" as const, content: parsed.data } : undefined;
 }
 
+async function applyConflictResolution(
+  conflict: SyncConflict,
+  side: "keepMine" | "takeTheirs",
+  theirs: TheirsSnapshot | null,
+  client: Pick<YgdriaClient, "getNote" | "updateNote">,
+): Promise<"resolved" | "localUnavailable" | "missingBody"> {
+  const body = side === "keepMine" ? snapshotBody(conflict.mineContent) : snapshotBody(theirs?.content);
+  if (!conflict.isProtected && !body) return "missingBody";
+  if (!conflict.isProtected && body) {
+    const title = side === "keepMine" ? conflict.title : theirs?.title;
+    const properties = side === "keepMine" ? conflict.mineProperties : theirs?.properties;
+    const fields = { ...body, ...properties };
+    try {
+      const local = await client.getNote(conflict.noteId);
+      await client.updateNote(conflict.noteId, {
+        ...fields,
+        ...(title && { title }),
+        expectedVersion: local.version,
+      });
+    } catch (error) {
+      if ((error as { statusCode?: number } | null)?.statusCode === 404) {
+        return "localUnavailable";
+      }
+      throw error;
+    }
+  }
+  return "resolved";
+}
+
 function SyncConflictCard({
   conflict,
   client,
   remoteClient,
   locale,
   onResolve,
+  selectable,
+  selected,
+  onToggleSelect,
+  batchResolving,
 }: Pick<SyncConflictsDialogProps, "client" | "remoteClient" | "locale" | "onResolve"> & {
   conflict: SyncConflict;
+  selectable: boolean;
+  selected: boolean;
+  onToggleSelect: (noteId: string) => void;
+  batchResolving: boolean;
 }) {
   // Prefer the snapshot captured when the conflict was detected: the remote's
   // live copy may already have been changed by a later sync. Records persisted
@@ -93,7 +130,7 @@ function SyncConflictCard({
   }, [remoteClient, conflict.noteId, hasSnapshot]);
 
   const resolve = async (side: ResolvedSide) => {
-    if (resolving) return;
+    if (resolving || batchResolving) return;
     if (localUnavailable) {
       if (side !== "deleteRemote") return;
       setResolving(side);
@@ -101,24 +138,23 @@ function SyncConflictCard({
       onResolve(conflict.noteId, side);
       return;
     }
-    const body = side === "keepMine" ? mineBody : theirsBody;
-    if (!conflict.isProtected && !body) return;
     setResolving(side);
     setResolveError(null);
     try {
-      if (!conflict.isProtected && body) {
-        const title = side === "keepMine" ? conflict.title : theirs?.title;
-        const properties = side === "keepMine" ? conflict.mineProperties : theirs?.properties;
-        const fields = { ...body, ...properties };
-        try {
-          const local = await client.getNote(conflict.noteId);
-          await client.updateNote(conflict.noteId, { ...fields, ...(title && { title }), expectedVersion: local.version });
-        } catch (error) {
-          if ((error as { statusCode?: number } | null)?.statusCode !== 404) throw error;
-          setLocalUnavailable(true);
-          setResolving(null);
-          return;
-        }
+      const outcome = await applyConflictResolution(
+        conflict,
+        side === "keepMine" ? "keepMine" : "takeTheirs",
+        theirs,
+        client,
+      );
+      if (outcome === "missingBody") {
+        setResolving(null);
+        return;
+      }
+      if (outcome === "localUnavailable") {
+        setLocalUnavailable(true);
+        setResolving(null);
+        return;
       }
       onResolve(conflict.noteId, side);
     } catch (error) {
@@ -138,6 +174,16 @@ function SyncConflictCard({
   return (
     <article className="sync-conflict-card">
       <h3 className="sync-conflict-title">
+        {selectable ? (
+          <input
+            type="checkbox"
+            className="sync-conflict-checkbox"
+            checked={selected}
+            disabled={batchResolving || resolving !== null}
+            aria-label={conflict.title || t(locale, "untitledNote")}
+            onChange={() => onToggleSelect(conflict.noteId)}
+          />
+        ) : null}
         {conflict.title || t(locale, "untitledNote")}
         {conflict.noteType === "code" ? (
           <span className="sync-conflict-tag">{t(locale, "untitledCodeNote")}</span>
@@ -225,7 +271,7 @@ function SyncConflictCard({
               type="button"
               className="conflict-taketheirs-btn"
               onClick={() => resolve("deleteRemote")}
-              disabled={resolving !== null}
+              disabled={batchResolving || resolving !== null}
             >
               {t(locale, "syncConflictDeleteRemote")}
             </button>
@@ -235,7 +281,7 @@ function SyncConflictCard({
                 type="button"
                 className="conflict-keepmine-btn"
                 onClick={() => resolve("keepMine")}
-                disabled={conflict.isProtected || !mineBody || resolving !== null}
+                disabled={conflict.isProtected || !mineBody || batchResolving || resolving !== null}
               >
                 {t(locale, "syncConflictKeepMine")}
               </button>
@@ -243,7 +289,7 @@ function SyncConflictCard({
                 type="button"
                 className="conflict-taketheirs-btn"
                 onClick={() => resolve("takeTheirs")}
-                disabled={(!conflict.isProtected && !theirsBody) || resolving !== null}
+                disabled={(!conflict.isProtected && !theirsBody) || batchResolving || resolving !== null}
               >
                 {t(locale, "syncConflictTakeTheirs")}
               </button>
@@ -251,7 +297,7 @@ function SyncConflictCard({
                 <button
                   type="button"
                   className="conflict-dismiss-btn"
-                  disabled={resolving !== null}
+                  disabled={batchResolving || resolving !== null}
                   onClick={() => onResolve(conflict.noteId)}
                 >
                   {t(locale, "syncConflictDismissRecord")}
@@ -287,11 +333,94 @@ export function SyncConflictsDialog({
   onResolve,
   onClose,
 }: SyncConflictsDialogProps) {
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [batchResolving, setBatchResolving] = useState<"keepMine" | "takeTheirs" | null>(null);
+  const [batchSummary, setBatchSummary] = useState<{ resolved: number; skipped: number } | null>(
+    null,
+  );
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => event.key === "Escape" && onClose();
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
+
+  const effectiveSelectedIds = new Set(
+    conflicts.filter((item) => selectedIds.has(item.noteId)).map((item) => item.noteId),
+  );
+  const selectedCount = effectiveSelectedIds.size;
+  const allSelected = conflicts.length > 0 && selectedCount === conflicts.length;
+
+  const toggleSelect = (noteId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(noteId)) next.delete(noteId);
+      else next.add(noteId);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(conflicts.map((item) => item.noteId)));
+    }
+  };
+
+  const resolveBatch = async (side: "keepMine" | "takeTheirs") => {
+    if (batchResolving) return;
+    const targets =
+      selectedCount > 0 ? conflicts.filter((item) => effectiveSelectedIds.has(item.noteId)) : conflicts;
+    if (targets.length === 0) return;
+
+    setBatchResolving(side);
+    setBatchSummary(null);
+    let resolved = 0;
+    let skipped = 0;
+
+    for (const item of targets) {
+      if (side === "keepMine" && item.isProtected) {
+        skipped++;
+        continue;
+      }
+      try {
+        let theirs: TheirsSnapshot | null = null;
+        if (side === "takeTheirs" && !item.isProtected) {
+          if (item.theirsContent !== undefined) {
+            theirs = {
+              version: item.theirsVersion,
+              content: item.theirsContent,
+              title: item.theirsTitle,
+              properties: item.theirsProperties,
+            };
+          } else {
+            const remote = await remoteClient.getNote(item.noteId);
+            theirs = {
+              version: remote.version,
+              content: remote.content,
+              title: remote.title,
+              properties: { tags: remote.tags ?? [], codeLanguage: remote.codeLanguage },
+            };
+          }
+        }
+        const outcome = await applyConflictResolution(item, side, theirs, client);
+        if (outcome === "resolved") {
+          onResolve(item.noteId, side);
+          resolved++;
+        } else {
+          skipped++;
+        }
+      } catch {
+        skipped++;
+      }
+    }
+
+    setBatchResolving(null);
+    if (skipped > 0) {
+      setBatchSummary({ resolved, skipped });
+    }
+  };
 
   return (
     <div className="conflict-dialog-backdrop" role="presentation" onMouseDown={onClose}>
@@ -319,6 +448,53 @@ export function SyncConflictsDialog({
             <X size={18} />
           </button>
         </header>
+        {conflicts.length > 1 ? (
+          <div className="sync-conflicts-batch-bar">
+            <label className="sync-conflicts-select-all">
+              <input
+                type="checkbox"
+                checked={allSelected}
+                disabled={batchResolving !== null}
+                onChange={toggleSelectAll}
+              />
+              <span>
+                {selectedCount > 0
+                  ? t(locale, "syncConflictSelectedCount", { count: String(selectedCount) })
+                  : t(locale, "syncConflictSelectAll")}
+              </span>
+            </label>
+            <div className="sync-conflicts-batch-actions">
+              <button
+                type="button"
+                className="conflict-keepmine-btn"
+                disabled={batchResolving !== null}
+                onClick={() => resolveBatch("keepMine")}
+              >
+                {selectedCount > 0
+                  ? t(locale, "syncConflictKeepSelectedMine", { count: String(selectedCount) })
+                  : t(locale, "syncConflictKeepAllMine")}
+              </button>
+              <button
+                type="button"
+                className="conflict-taketheirs-btn"
+                disabled={batchResolving !== null}
+                onClick={() => resolveBatch("takeTheirs")}
+              >
+                {selectedCount > 0
+                  ? t(locale, "syncConflictTakeSelectedTheirs", { count: String(selectedCount) })
+                  : t(locale, "syncConflictTakeAllTheirs")}
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {batchSummary ? (
+          <p className="revision-error sync-conflicts-batch-status" role="alert">
+            {t(locale, "syncConflictBatchResult", {
+              resolved: String(batchSummary.resolved),
+              skipped: String(batchSummary.skipped),
+            })}
+          </p>
+        ) : null}
         <div className="conflict-dialog-body sync-conflicts-body">
           {conflicts.length === 0 ? (
             <p className="revision-diff-hint">{t(locale, "syncConflictEmpty")}</p>
@@ -331,6 +507,10 @@ export function SyncConflictsDialog({
                 remoteClient={remoteClient}
                 locale={locale}
                 onResolve={onResolve}
+                selectable={conflicts.length > 1}
+                selected={effectiveSelectedIds.has(conflict.noteId)}
+                onToggleSelect={toggleSelect}
+                batchResolving={batchResolving !== null}
               />
             ))
           )}

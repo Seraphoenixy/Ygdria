@@ -57,4 +57,37 @@ describe("computeMatches", () => {
   it("returns no matches for an empty term", () => {
     expect(computeMatches(fakeDoc("hello"), "", { caseSensitive: false, wholeWord: false })).toEqual([]);
   });
+
+  it("matches phrases spanning contiguous inline link nodes without crossing blocks", () => {
+    const doc = {
+      descendants(cb: (node: any, pos: number) => void) {
+        cb({ isText: true, text: "请看" }, 1);
+        cb({ isText: true, text: "链接" }, 3);
+        cb({ isText: true, text: "文档" }, 5);
+        cb({ isText: true, text: "另一段" }, 9);
+      },
+    };
+    expect(
+      computeMatches(doc, "请看链接文档", { caseSensitive: false, wholeWord: false }),
+    ).toEqual([{ from: 1, to: 7 }]);
+    expect(
+      computeMatches(doc, "文档另", { caseSensitive: false, wholeWord: false }),
+    ).toEqual([]);
+  });
+
+  it("matches text inside and across inline noteReference nodes", () => {
+    const doc = {
+      descendants(cb: (node: any, pos: number) => void) {
+        cb({ isText: true, text: "要求" }, 1);
+        cb({ type: { name: "noteReference" }, attrs: { noteId: "n1", title: "中心软件" }, nodeSize: 1 }, 3);
+        cb({ isText: true, text: "规范" }, 4);
+      },
+    };
+    expect(
+      computeMatches(doc, "中心软件", { caseSensitive: false, wholeWord: false }),
+    ).toEqual([{ from: 3, to: 4, node: true }]);
+    expect(
+      computeMatches(doc, "要求中心软件规范", { caseSensitive: false, wholeWord: false }),
+    ).toEqual([{ from: 1, to: 6 }]);
+  });
 });

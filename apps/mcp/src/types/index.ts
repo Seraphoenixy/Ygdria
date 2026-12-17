@@ -1,8 +1,8 @@
-export type NoteFormat = "markdown" | "json" | "html";
+export type NoteFormat = "markdown" | "json";
 export type NoteType = "text" | "code";
 
 export interface SearchNoteItem {
-  /** Identifier accepted by get_note, update_note, and replace_content. */
+  /** Identifier accepted by get_notes and update_note. */
   noteId: string;
   title: string;
   snippet: string;
@@ -25,6 +25,9 @@ export interface Note {
   properties: unknown;
   placements: unknown;
   version: number;
+  createdAt?: string;
+  updatedAt?: string;
+  archivedAt?: string | null;
 }
 
 export type JsonObject = Record<string, unknown>;

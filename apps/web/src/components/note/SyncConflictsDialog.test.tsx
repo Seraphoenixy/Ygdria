@@ -194,4 +194,79 @@ describe("SyncConflictsDialog resolution", () => {
     expect(dialog.updateNote).not.toHaveBeenCalled();
     expect(dialog.onResolve).toHaveBeenCalledWith("n1");
   });
+
+  it("resolves all eligible conflicts in batch and reports skipped items", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const host = document.createElement("div");
+    root = createRoot(host);
+    const getNote = vi.fn().mockImplementation(async (id: string) => {
+      if (id === "n2") throw notFound;
+      return { version: 5 };
+    });
+    const updateNote = vi.fn().mockResolvedValue({});
+    const onResolve = vi.fn();
+    await act(async () => {
+      root!.render(
+        <SyncConflictsDialog
+          conflicts={[
+            conflict({ noteId: "n1", title: "笔记1", theirsTitle: "远端1", theirsContent: para("远端1") }),
+            conflict({ noteId: "n2", title: "笔记2", theirsTitle: "远端2", theirsContent: para("远端2") }),
+            conflict({ noteId: "n3", title: "笔记3", theirsTitle: "远端3", theirsContent: para("远端3") }),
+          ]}
+          client={{ getNote, updateNote }}
+          remoteClient={{ getNote: vi.fn() }}
+          locale="zh-CN"
+          onResolve={onResolve}
+          onClose={vi.fn()}
+        />,
+      );
+    });
+    const btn = [...host.querySelectorAll("button")].find(
+      (item) => item.textContent === "全部保留我的修改",
+    );
+    expect(btn).toBeDefined();
+    await act(async () => btn!.click());
+
+    expect(onResolve).toHaveBeenCalledTimes(2);
+    expect(onResolve).toHaveBeenCalledWith("n1", "keepMine");
+    expect(onResolve).toHaveBeenCalledWith("n3", "keepMine");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("已处理 2 项，1 项未处理");
+  });
+
+  it("resolves only selected conflicts when checkboxes are checked", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const host = document.createElement("div");
+    root = createRoot(host);
+    const getNote = vi.fn().mockResolvedValue({ version: 5 });
+    const updateNote = vi.fn().mockResolvedValue({});
+    const onResolve = vi.fn();
+    await act(async () => {
+      root!.render(
+        <SyncConflictsDialog
+          conflicts={[
+            conflict({ noteId: "n1", title: "笔记1", theirsTitle: "远端1", theirsContent: para("远端1") }),
+            conflict({ noteId: "n2", title: "笔记2", theirsTitle: "远端2", theirsContent: para("远端2") }),
+          ]}
+          client={{ getNote, updateNote }}
+          remoteClient={{ getNote: vi.fn() }}
+          locale="zh-CN"
+          onResolve={onResolve}
+          onClose={vi.fn()}
+        />,
+      );
+    });
+    const checkbox = host.querySelector('input[aria-label="笔记2"]') as HTMLInputElement;
+    expect(checkbox).toBeTruthy();
+    await act(async () => checkbox.click());
+
+    const btn = [...host.querySelectorAll("button")].find(
+      (item) => item.textContent === "采用远端 (1)",
+    );
+    expect(btn).toBeDefined();
+    await act(async () => btn!.click());
+
+    expect(onResolve).toHaveBeenCalledTimes(1);
+    expect(onResolve).toHaveBeenCalledWith("n2", "takeTheirs");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
 });

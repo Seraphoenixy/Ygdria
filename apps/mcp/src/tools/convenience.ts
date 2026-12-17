@@ -1,7 +1,45 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { EtapiClient } from "../client/etapi-client.js";
-import { failure, success } from "./shared.js";
+import { EtapiError, type EtapiClient } from "../client/etapi-client.js";
+import { compactMutationResult, errorDetails, failure, runBatch, success, versionConflict } from "./shared.js";
+
+export interface OutlineHeading {
+  level: number;
+  text: string;
+  path: string[];
+}
+
+export function extractMarkdownOutline(markdown: string): OutlineHeading[] {
+  const headings: OutlineHeading[] = [];
+  const stack: Array<{ level: number; text: string }> = [];
+  let fence: { char: string; length: number } | null = null;
+  for (const line of markdown.split(/\r?\n/)) {
+    const trimmed = line.trimStart();
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
+    if (fenceMatch) {
+      const marker = fenceMatch[1]!;
+      if (!fence) {
+        fence = { char: marker[0]!, length: marker.length };
+        continue;
+      }
+      if (marker[0] === fence.char && marker.length >= fence.length && trimmed.slice(marker.length).trim() === "") {
+        fence = null;
+        continue;
+      }
+    }
+    if (fence) continue;
+    const match = /^(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/.exec(line);
+    if (!match) continue;
+    const level = match[1]!.length;
+    const text = match[2]!.trim();
+    while (stack.length > 0 && stack[stack.length - 1]!.level >= level) {
+      stack.pop();
+    }
+    stack.push({ level, text });
+    headings.push({ level, text, path: stack.map((item) => item.text) });
+  }
+  return headings;
+}
 
 type TreeNode = {
   placementId: string;
@@ -65,7 +103,7 @@ export async function treeOverview(
     const children: Array<z.infer<typeof pendingSchema>> = [];
     let consumed = 0;
     for (const node of page.items) {
-      const size = Buffer.byteLength(JSON.stringify(node, null, 2), "utf8") + 1;
+      const size = Buffer.byteLength(JSON.stringify(node), "utf8") + 1;
       if (bytes + size > input.maxBytes) {
         byteLimited = true;
         break;
@@ -91,6 +129,9 @@ export async function treeOverview(
     if (consumed < page.items.length || page.nextCursor)
       pending.unshift({ ...task, cursor: cursor ?? undefined });
     pending.unshift(...children);
+  }
+  if (byteLimited && items.length === 0) {
+    throw new Error("Tree node exceeds maxBytes budget; increase maxBytes.");
   }
   const hasMore = pending.length > 0;
   return {
@@ -144,23 +185,24 @@ export function registerConvenienceTools(server: McpServer, client: EtapiClient)
     "get_notes",
     {
       description:
-        "Read up to 50 notes with per-note results. Choose metadata, excerpt, or full Markdown; a byte budget defers remaining IDs for another call. Protected notes remain inaccessible.",
+        "Read 1 to 50 notes with per-note results. Choose metadata, excerpt, outline (heading paths for get_section), or full (Markdown or Tiptap JSON); a byte budget defers remaining IDs for another call. Protected notes remain inaccessible.",
       inputSchema: {
         noteIds: z.array(z.string().min(1)).min(1).max(50),
-        view: z.enum(["metadata", "excerpt", "full"]).default("full"),
+        view: z.enum(["metadata", "excerpt", "outline", "full"]).default("full"),
+        format: z.enum(["markdown", "json"]).default("markdown"),
         excerptLength: z.number().int().min(1).max(5000).default(500),
         maxBytes: z.number().int().min(4096).max(5_000_000).default(500_000),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ noteIds, view, excerptLength, maxBytes }) => {
+    async ({ noteIds, view, format, excerptLength, maxBytes }) => {
       const items: unknown[] = [];
       let bytes = 2;
       const remainingNoteIds: string[] = [];
       for (const [index, id] of noteIds.entries()) {
         let item: unknown;
         try {
-          const note = await client.getNote(id, "markdown");
+          const note = await client.getNote(id, view === "full" ? format : "markdown");
           const { content, ...metadata } = note;
           item = {
             ok: true,
@@ -172,12 +214,17 @@ export function registerConvenienceTools(server: McpServer, client: EtapiClient)
                       ...metadata,
                       excerpt: String(content).slice(0, excerptLength),
                     }
-                  : note,
+                  : view === "outline"
+                    ? {
+                        ...metadata,
+                        headings: extractMarkdownOutline(String(content)),
+                      }
+                    : note,
           };
         } catch (error) {
-          item = { ok: false, noteId: id, error: failure(error) };
+          item = { ok: false, noteId: id, error: errorDetails(error) };
         }
-        const size = Buffer.byteLength(JSON.stringify(item, null, 2), "utf8") + 1;
+        const size = Buffer.byteLength(JSON.stringify(item), "utf8") + 1;
         if (bytes + size > maxBytes) {
           remainingNoteIds.push(...noteIds.slice(index));
           break;
@@ -218,41 +265,12 @@ export function registerConvenienceTools(server: McpServer, client: EtapiClient)
     "append_content",
     {
       description:
-        "Append Markdown blocks (or literal code) to the latest note without replacing existing content. Required idempotencyKey makes retries safe for 30 days on the same local Ygdria database. Optionally require expectedVersion.",
+        "Append Markdown blocks (or literal code) to the latest note without replacing existing content. Optional idempotencyKey makes retries safe for 30 days on the same local Ygdria database; without a key, verify note content before retrying after a network error. Optionally require expectedVersion.",
       inputSchema: {
         noteId,
         text: z.string().min(1).max(1_000_000),
-        idempotencyKey: key,
-        expectedVersion,
-      },
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
-    },
-    async ({ noteId, idempotencyKey, ...input }) => {
-      try {
-        return success(
-          await client.operateNote(noteId, { operation: "append", ...input }, idempotencyKey),
-        );
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-  server.registerTool(
-    "update_tags",
-    {
-      description:
-        "Add and remove tags on the latest note without replacing unrelated tags. Additions win if a tag appears in both lists.",
-      inputSchema: {
-        noteId,
-        addTags: z.array(z.string().trim().min(1).max(64)).max(20).default([]),
-        removeTags: z.array(z.string().trim().min(1).max(64)).max(20).default([]),
-        expectedVersion,
         idempotencyKey: key.optional(),
+        expectedVersion,
       },
       annotations: {
         readOnlyHint: false,
@@ -264,12 +282,52 @@ export function registerConvenienceTools(server: McpServer, client: EtapiClient)
     async ({ noteId, idempotencyKey, ...input }) => {
       try {
         return success(
-          await client.operateNote(noteId, { operation: "tags", ...input }, idempotencyKey),
+          compactMutationResult(
+            await client.operateNote(noteId, { operation: "append", ...input }, idempotencyKey),
+          ),
         );
       } catch (error) {
         return failure(error);
       }
     },
+  );
+  server.registerTool(
+    "update_tags",
+    {
+      description:
+        "Add and remove tags on 1 to 50 notes sequentially without replacing unrelated tags. Additions win if a tag appears in both lists. Stops on authentication or permission errors.",
+      inputSchema: {
+        items: z
+          .array(
+            z.object({
+              noteId,
+              addTags: z.array(z.string().trim().min(1).max(64)).max(20).default([]),
+              removeTags: z.array(z.string().trim().min(1).max(64)).max(20).default([]),
+              expectedVersion,
+              idempotencyKey: key.optional(),
+            }),
+          )
+          .min(1)
+          .max(50),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ items }) =>
+      success(
+        await runBatch(
+          items,
+          async ({ noteId, idempotencyKey, ...input }) =>
+            compactMutationResult(
+              await client.operateNote(noteId, { operation: "tags", ...input }, idempotencyKey),
+            ),
+          ({ noteId }) => ({ noteId }),
+        ),
+      ),
   );
   server.registerTool(
     "replace_section",
@@ -294,13 +352,18 @@ export function registerConvenienceTools(server: McpServer, client: EtapiClient)
     async ({ noteId, idempotencyKey, ...input }) => {
       try {
         return success(
-          await client.operateNote(
-            noteId,
-            { operation: "replace_section", ...input },
-            idempotencyKey,
+          compactMutationResult(
+            await client.operateNote(
+              noteId,
+              { operation: "replace_section", ...input },
+              idempotencyKey,
+            ),
           ),
         );
       } catch (error) {
+        if (error instanceof EtapiError && error.status === 409) {
+          return versionConflict(client, noteId);
+        }
         return failure(error);
       }
     },
@@ -329,31 +392,13 @@ export function registerConvenienceTools(server: McpServer, client: EtapiClient)
         openWorldHint: false,
       },
     },
-    async ({ moves }) => {
-      const items: unknown[] = [];
-      for (const { placementId, ...input } of moves) {
-        try {
-          items.push({
-            placementId,
-            ok: true,
-            result: await client.movePlacement(placementId, input),
-          });
-        } catch (error) {
-          items.push({ placementId, ok: false, error: failure(error) });
-          if (
-            error &&
-            typeof error === "object" &&
-            "status" in error &&
-            (error.status === 401 || error.status === 403)
-          )
-            break;
-        }
-      }
-      return success({
-        items,
-        processed: items.length,
-        unprocessed: moves.slice(items.length),
-      });
-    },
+    async ({ moves }) =>
+      success(
+        await runBatch(
+          moves,
+          ({ placementId, ...input }) => client.movePlacement(placementId, input),
+          ({ placementId }) => ({ placementId }),
+        ),
+      ),
   );
 }

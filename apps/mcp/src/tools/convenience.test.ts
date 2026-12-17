@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { treeOverview } from "./convenience.js";
+import { extractMarkdownOutline, treeOverview } from "./convenience.js";
 import { EtapiClient, EtapiError } from "../client/etapi-client.js";
 import { failure } from "./shared.js";
 
@@ -230,5 +230,157 @@ test("batch moves preserve partial success and stop on denied permissions", asyn
   assert.equal(calls, 2);
   assert.equal(result.items[0]!.ok, true);
   assert.equal(result.items[1]!.ok, false);
+  assert.equal((result.items[1]!.error as { status: number }).status, 403);
   assert.equal(result.unprocessed.length, 1);
+});
+
+test("overview rejects when a single node exceeds maxBytes without making progress", async () => {
+  const client = {
+    async getTreeRoots() {
+      return { items: [{ placementId: "big", title: "x".repeat(5000), hasChildren: false }], nextCursor: null };
+    },
+    async getTreeChildren() {
+      return { items: [], nextCursor: null };
+    },
+  };
+  await assert.rejects(treeOverview(client, { ...defaults, maxBytes: 4096 }), /maxBytes/);
+});
+
+test("replace_section returns latest note on 409 version conflict", async () => {
+  const client = new EtapiClient({
+    baseUrl: "http://127.0.0.1:4318",
+    fetchImpl: async (url, init) => {
+      if (init?.method === "POST") {
+        return Response.json({ error: { code: "ConflictError" } }, { status: 409 });
+      }
+      assert.ok(String(url).includes("/etapi/notes/note-1"));
+      return Response.json({
+        id: "note-1",
+        title: "Title",
+        type: "text",
+        content: "# Heading\n\nLatest",
+        contentFormat: "markdown",
+        properties: { tags: [] },
+        placements: [],
+        version: 4,
+      });
+    },
+  });
+  const server = new McpServer({ name: "test", version: "1" });
+  registerConvenienceTools(server, client);
+  const caller = new McpClient({ name: "test", version: "1" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(b);
+  await caller.connect(a);
+  try {
+    const result = await caller.callTool({
+      name: "replace_section",
+      arguments: {
+        noteId: "note-1",
+        headingPath: ["Heading"],
+        oldText: "Old",
+        text: "New",
+        expectedVersion: 3,
+      },
+    });
+    assert.equal(result.isError, true);
+    const content = (result.content as Array<{ type: string; text: string }>)[0];
+    assert.ok(content);
+    const payload = JSON.parse(content.text);
+    assert.equal(payload.error, "version_conflict");
+    assert.equal(payload.latest.version, 4);
+  } finally {
+    await caller.close();
+    await server.close();
+  }
+});
+
+test("get_notes outline view extracts heading paths while skipping fenced code blocks", async () => {
+  const markdown = [
+    "# Intro",
+    "Text",
+    "```markdown",
+    "# Not a heading",
+    "```",
+    "## Details",
+    "### Sub",
+    "## Next",
+  ].join("\n");
+  assert.deepEqual(extractMarkdownOutline(markdown), [
+    { level: 1, text: "Intro", path: ["Intro"] },
+    { level: 2, text: "Details", path: ["Intro", "Details"] },
+    { level: 3, text: "Sub", path: ["Intro", "Details", "Sub"] },
+    { level: 2, text: "Next", path: ["Intro", "Next"] },
+  ]);
+
+  const client = new EtapiClient({
+    baseUrl: "http://127.0.0.1:4318",
+    fetchImpl: async () =>
+      Response.json({
+        id: "note-1",
+        title: "Doc",
+        type: "text",
+        content: markdown,
+        contentFormat: "markdown",
+        properties: { tags: [] },
+        placements: [],
+        version: 5,
+      }),
+  });
+  const result = await invoke(client, "get_notes", {
+    noteIds: ["note-1"],
+    view: "outline",
+  });
+  assert.equal(result.items[0]!.ok, true);
+  const note = result.items[0]!.note as Record<string, unknown>;
+  assert.equal("content" in note, false);
+  assert.equal((note.headings as Array<unknown>).length, 4);
+});
+
+test("append_content works without idempotencyKey and update_tags batches sequentially", async () => {
+  let calls = 0;
+  const client = new EtapiClient({
+    baseUrl: "http://127.0.0.1:4318",
+    fetchImpl: async (_url, init) => {
+      calls++;
+      const body = JSON.parse(String(init?.body));
+      if (body.operation === "append") {
+        assert.equal(new Headers(init?.headers).get("idempotency-key"), null);
+        return Response.json({ id: "n1", version: 2, updatedAt: "2026-01-01", content: "full" });
+      }
+      return calls === 2
+        ? Response.json({ id: "n1", version: 3, updatedAt: "2026-01-01" })
+        : Response.json({ error: { code: "NotFoundError" } }, { status: 404 });
+    },
+  });
+  const server = new McpServer({ name: "test", version: "1" });
+  registerConvenienceTools(server, client);
+  const caller = new McpClient({ name: "test", version: "1" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(b);
+  await caller.connect(a);
+  try {
+    const appended = await caller.callTool({
+      name: "append_content",
+      arguments: { noteId: "n1", text: "more" },
+    });
+    assert.deepEqual(appended.structuredContent, { id: "n1", version: 2, updatedAt: "2026-01-01" });
+
+    const tagged = await caller.callTool({
+      name: "update_tags",
+      arguments: {
+        items: [
+          { noteId: "n1", addTags: ["a"] },
+          { noteId: "n2", addTags: ["b"] },
+        ],
+      },
+    });
+    const structured = tagged.structuredContent as { items: Array<Record<string, unknown>>; processed: number };
+    assert.equal(structured.processed, 2);
+    assert.equal(structured.items[0]!.ok, true);
+    assert.equal(structured.items[1]!.ok, false);
+  } finally {
+    await caller.close();
+    await server.close();
+  }
 });

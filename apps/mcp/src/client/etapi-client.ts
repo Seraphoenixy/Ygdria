@@ -90,6 +90,11 @@ function noteFromResponse(value: unknown): Note {
     properties: source.properties ?? {},
     placements: source.placements ?? [],
     version: Number(source.version),
+    ...(typeof source.createdAt === "string" ? { createdAt: source.createdAt } : {}),
+    ...(typeof source.updatedAt === "string" ? { updatedAt: source.updatedAt } : {}),
+    ...(source.archivedAt === null || typeof source.archivedAt === "string"
+      ? { archivedAt: source.archivedAt }
+      : {}),
   };
 }
 
@@ -221,10 +226,6 @@ export class EtapiClient {
     );
   }
 
-  capabilities(): Promise<{ access: string }> {
-    return this.request("/etapi/capabilities");
-  }
-
   operateNote(
     noteId: string,
     input: Record<string, unknown>,
@@ -281,6 +282,16 @@ export class EtapiClient {
   movePlacement(placementId: string, input: MovePlacementInput): Promise<unknown> {
     return this.request(`/etapi/placements/${encodeURIComponent(placementId)}`, {
       method: "PATCH",
+      json: input,
+    });
+  }
+
+  uploadImage(
+    noteId: string,
+    input: { filename: string; dataBase64: string },
+  ): Promise<unknown> {
+    return this.request(`/etapi/notes/${encodeURIComponent(noteId)}/images`, {
+      method: "POST",
       json: input,
     });
   }

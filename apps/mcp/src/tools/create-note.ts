@@ -1,22 +1,29 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { EtapiClient } from "../client/etapi-client.js";
-import { failure, success } from "./shared.js";
+import { compactMutationResult, runBatch, success } from "./shared.js";
 
 export function registerCreateNote(server: McpServer, client: EtapiClient): void {
   server.registerTool(
-    "create_note",
+    "create_notes",
     {
-      title: "Create a Ygdria note",
+      title: "Create Ygdria notes",
       description:
-        "Create a note within the user-authorized task, including necessary notes for organizing or summarizing. Use a unique idempotencyKey; on an uncertain network result retry only with the same key and identical parameters within 30 days.",
+        "Create 1 to 50 notes sequentially within the user-authorized task, returning per-item receipts. Use a unique idempotencyKey per note; on an uncertain network result retry only with the same key and identical parameters within 30 days. Stops on authentication or permission errors.",
       inputSchema: {
-        title: z.string().min(1),
-        parentPlacementId: z.string().min(1).optional(),
-        type: z.enum(["text", "code"]).optional().default("text"),
-        content: z.string().default(""),
-        idempotencyKey: z.string().min(1).max(200).optional(),
-        tags: z.array(z.string()).optional(),
+        items: z
+          .array(
+            z.object({
+              title: z.string().trim().min(1).max(500),
+              parentPlacementId: z.string().min(1).optional(),
+              type: z.enum(["text", "code"]).optional().default("text"),
+              content: z.string().max(10_000_000).default(""),
+              idempotencyKey: z.string().min(1).max(200).optional(),
+              tags: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
+            }),
+          )
+          .min(1)
+          .max(50),
       },
       annotations: {
         readOnlyHint: false,
@@ -25,12 +32,13 @@ export function registerCreateNote(server: McpServer, client: EtapiClient): void
         openWorldHint: false,
       },
     },
-    async (input) => {
-      try {
-        return success(await client.createNote(input));
-      } catch (error) {
-        return failure(error);
-      }
-    },
+    async ({ items }) =>
+      success(
+        await runBatch(
+          items,
+          async (item) => compactMutationResult(await client.createNote(item)),
+          ({ title }) => ({ title }),
+        ),
+      ),
   );
 }

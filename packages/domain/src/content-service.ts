@@ -961,15 +961,23 @@ export class NoteService extends PlacementService {
     if (!row) throw new NotFoundError("Placement not found");
   }
   private withMatchedPlacements(results: SearchResult[], placementId?: string): SearchResult[] {
-    if (!placementId || results.length === 0) return results;
+    if (results.length === 0) return results;
     const noteIds = results.map((result) => result.noteId);
     const placeholders = noteIds.map(() => "?").join(",");
-    const rows = this.store.sqlite
-      .prepare(
-        `WITH RECURSIVE subtree AS (SELECT id,note_id FROM placements WHERE id=? UNION ALL SELECT p.id,p.note_id FROM placements p JOIN subtree s ON p.parent_placement_id=s.id)
+    const rows = (
+      placementId
+        ? this.store.sqlite
+            .prepare(
+              `WITH RECURSIVE subtree AS (SELECT id,note_id FROM placements WHERE id=? UNION ALL SELECT p.id,p.note_id FROM placements p JOIN subtree s ON p.parent_placement_id=s.id)
        SELECT id placementId,note_id noteId FROM subtree WHERE note_id IN (${placeholders})`,
-      )
-      .all(placementId, ...noteIds) as Array<{ placementId: string; noteId: string }>;
+            )
+            .all(placementId, ...noteIds)
+        : this.store.sqlite
+            .prepare(
+              `SELECT id placementId,note_id noteId FROM placements WHERE note_id IN (${placeholders}) ORDER BY created_at,id`,
+            )
+            .all(...noteIds)
+    ) as Array<{ placementId: string; noteId: string }>;
     const byNoteId = new Map<string, string[]>();
     for (const row of rows)
       byNoteId.set(row.noteId, [...(byNoteId.get(row.noteId) ?? []), row.placementId]);

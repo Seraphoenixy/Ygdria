@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { EtapiError, type EtapiClient } from "../client/etapi-client.js";
-import { failure, success, versionConflict } from "./shared.js";
+import { compactMutationResult, failure, success, versionConflict } from "./shared.js";
 
 export function registerEditContent(server: McpServer, client: EtapiClient): void {
   server.registerTool(
@@ -9,7 +9,7 @@ export function registerEditContent(server: McpServer, client: EtapiClient): voi
     {
       title: "Precisely edit Ygdria note content",
       description:
-        "Apply atomic literal oldText/newText edits to a note read earlier with get_note. Each target must match exactly as expected; use dryRun to preview.",
+        "Apply atomic literal oldText/newText edits to a note read earlier with get_notes. Each target must match exactly as expected; use dryRun to preview.",
       inputSchema: {
         noteId: z.string().min(1),
         expectedVersion: z
@@ -54,13 +54,12 @@ export function registerEditContent(server: McpServer, client: EtapiClient): voi
           (expectedVersion !== undefined && version !== undefined && expectedVersion !== version)
         )
           throw new Error("Provide expectedVersion; legacy version must agree if supplied");
-        return success(
-          await client.editContent(noteId, {
-            expectedVersion: currentVersion,
-            edits,
-            dryRun,
-          }),
-        );
+        const result = await client.editContent(noteId, {
+          expectedVersion: currentVersion,
+          edits,
+          dryRun,
+        });
+        return success(dryRun ? result : compactMutationResult(result));
       } catch (error) {
         if (error instanceof EtapiError && error.status === 409) {
           return versionConflict(client, noteId);

@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { EtapiError, type EtapiClient } from "../client/etapi-client.js";
-import { failure, success, versionConflict } from "./shared.js";
+import { compactMutationResult, failure, success, versionConflict } from "./shared.js";
 
 export function registerUpdateNote(server: McpServer, client: EtapiClient): void {
   server.registerTool(
@@ -13,10 +13,10 @@ export function registerUpdateNote(server: McpServer, client: EtapiClient): void
       inputSchema: {
         noteId: z.string().min(1),
         expectedVersion: z.number().int().positive(),
-        codeLanguage: z.string().min(1).max(64).optional(),
-        title: z.string().min(1).optional(),
-        content: z.string().optional(),
-        tags: z.array(z.string()).optional(),
+        codeLanguage: z.string().trim().min(1).max(64).optional(),
+        title: z.string().trim().min(1).max(500).optional(),
+        content: z.string().max(10_000_000).optional(),
+        tags: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
       },
       annotations: {
         readOnlyHint: false,
@@ -27,7 +27,17 @@ export function registerUpdateNote(server: McpServer, client: EtapiClient): void
     },
     async ({ noteId, ...update }) => {
       try {
-        return success(await client.updateNote(noteId, update));
+        if (
+          update.title === undefined &&
+          update.content === undefined &&
+          update.tags === undefined &&
+          update.codeLanguage === undefined
+        ) {
+          throw new Error(
+            "Provide at least one editable field: title, content, tags, or codeLanguage.",
+          );
+        }
+        return success(compactMutationResult(await client.updateNote(noteId, update)));
       } catch (error) {
         if (error instanceof EtapiError && error.status === 409) {
           return versionConflict(client, noteId);
