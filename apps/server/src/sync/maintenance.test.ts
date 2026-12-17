@@ -463,3 +463,118 @@ describe("snapshot content fallback", () => {
     }
   });
 });
+
+describe("push origin filtering", () => {
+  it("skips self-pushed changes on pull and fast-forwards cursor when no foreign changes follow", async () => {
+    const app = buildApp({ databaseUrl: ":memory:" });
+    try {
+      const note = (
+        await app.inject({
+          method: "POST",
+          url: "/api/v1/notes",
+          payload: { title: "Template" },
+        })
+      ).json();
+      const baseline = (
+        await app.inject({ method: "GET", url: "/api/v1/sync/changes?cursor=0&limit=500" })
+      ).json();
+      const template = baseline.changes.find(
+        (c: any) => c.entityType === "note" && c.entityId === note.id,
+      );
+      expect(template).toBeDefined();
+
+      const peerA = "peer-aaaa-1111";
+      const peerB = "peer-bbbb-2222";
+      const noteA = {
+        ...template,
+        entityId: "11111111-1111-4111-8111-11111111111a",
+        createdAt: Date.now() + 1000,
+        data: {
+          ...template.data,
+          id: "11111111-1111-4111-8111-11111111111a",
+          title: "From A",
+          createdAt: Date.now() + 1000,
+          updatedAt: Date.now() + 1000,
+        },
+      };
+
+      const pushA = await app.inject({
+        method: "POST",
+        url: "/api/v1/sync/push",
+        payload: { peerId: peerA, changes: [noteA] },
+      });
+      expect(pushA.statusCode).toBe(200);
+      expect(pushA.json()).toEqual({ applied: 1, rejected: [] });
+
+      // Peer A pulls from baseline.cursor: gets 0 changes and cursor fast-forwards to maxChangeId.
+      const pullA = (
+        await app.inject({
+          method: "GET",
+          url: `/api/v1/sync/changes?cursor=${baseline.maxChangeId}&peerId=${peerA}`,
+        })
+      ).json();
+      expect(pullA.changes).toEqual([]);
+      expect(pullA.hasMore).toBe(false);
+      expect(pullA.cursor).toBe(pullA.maxChangeId);
+      expect(pullA.maxChangeId).toBeGreaterThan(baseline.maxChangeId);
+
+      // Peer B pulls from baseline.cursor: receives Peer A's note.
+      const pullB = (
+        await app.inject({
+          method: "GET",
+          url: `/api/v1/sync/changes?cursor=${baseline.maxChangeId}&peerId=${peerB}`,
+        })
+      ).json();
+      expect(pullB.changes.map((c: any) => c.entityId)).toEqual([noteA.entityId]);
+
+      // Peer B pushes a note, then Peer A pushes another note; Peer A must still receive B's note
+      // and skip its own, advancing cursor to maxChangeId.
+      const noteB = {
+        ...template,
+        entityId: "22222222-2222-4222-8222-22222222222b",
+        createdAt: Date.now() + 2000,
+        data: {
+          ...template.data,
+          id: "22222222-2222-4222-8222-22222222222b",
+          title: "From B",
+          createdAt: Date.now() + 2000,
+          updatedAt: Date.now() + 2000,
+        },
+      };
+      await app.inject({
+        method: "POST",
+        url: "/api/v1/sync/push",
+        payload: { peerId: peerB, changes: [noteB] },
+      });
+      const noteA2 = {
+        ...noteA,
+        entityId: "33333333-3333-4333-8333-33333333333c",
+        createdAt: Date.now() + 3000,
+        data: {
+          ...noteA.data,
+          id: "33333333-3333-4333-8333-33333333333c",
+          title: "From A2",
+          createdAt: Date.now() + 3000,
+          updatedAt: Date.now() + 3000,
+        },
+      };
+      await app.inject({
+        method: "POST",
+        url: "/api/v1/sync/push",
+        payload: { peerId: peerA, changes: [noteA2] },
+      });
+
+      const pullA2 = (
+        await app.inject({
+          method: "GET",
+          url: `/api/v1/sync/changes?cursor=${pullA.cursor}&peerId=${peerA}`,
+        })
+      ).json();
+      expect(pullA2.changes.map((c: any) => c.entityId)).toEqual([noteB.entityId]);
+      expect(pullA2.hasMore).toBe(false);
+      expect(pullA2.cursor).toBe(pullA2.maxChangeId);
+    } finally {
+      await app.close();
+    }
+  });
+});

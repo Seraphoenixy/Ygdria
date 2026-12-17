@@ -219,7 +219,7 @@ Ygdria 提供**基于游标的增量同步**，不是 CRDT，也不做细粒度�
 
 ### 5.1 变更日志与游标
 
-- 服务端在 `sync_change_log` 表中按自增 `id` 有序记录每次实体变更（`entityType` / `entityId` / `changeKind` / `createdAt`）。每条 mutation（创建/更新/删除）写一行；删除事件是唯一的永久删除凭证，不再额外保留墓碑。
+- 服务端在 `sync_change_log` 表中按自增 `id` 有序记录每次实体变更（`entityType` / `entityId` / `changeKind` / `createdAt` / `sourceKey`）。每条 mutation（创建/更新/删除）写一行；删除事件是唯一的永久删除凭证，不再额外保留墓碑。`POST /api/v1/sync/push` 会记录推送方 `sourceKey`，`GET /api/v1/sync/changes` 携带 `peerId` 时自动跳过该来源自身的最新变更，并在末尾无其他设备变更时直接将 `cursor` 快进至 `maxChangeId`，避免客户端回拉自己刚上传的内容。
 - 每个 peer 在 `sync_cursors` 表中维护独立的游标行：`peerId → lastAdvanceId`。客户端分页拉取 `?cursor=N&limit=M`，服务端返回 `{ cursor, hasMore, changes, maxChangeId }`；客户端在成功应用后调用 `/sync/advance` 把游标推进到返回的 `cursor`。
 - 客户端首次连接时先拉取快照。已建立的会话按游标增量拉取。服务端发现游标落在已裁剪的区间或超出日志高水位时返回 `SYNC_REBASELINE_REQUIRED`，设备重新登录后也适用。
 - 设备确认游标后，服务端用数据库独立密钥对安装实例的 `peerId` 和游标签发 HMAC-SHA256 回执。客户端按远端地址和安装实例在本地保存最近一次回执。回执仅证明同步位置，所有远端请求仍需通过设备认证。

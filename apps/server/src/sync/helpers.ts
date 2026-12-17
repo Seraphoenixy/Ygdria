@@ -863,6 +863,7 @@ export function applySyncChanges(
   sqlite: SyncSqlite,
   changes: SyncEntityChange[],
   recordOutbound = true,
+  sourceKey?: string,
 ): { applied: number; rejected: RejectedSyncChange[] } {
   let applied = 0;
   const rejected: RejectedSyncChange[] = [];
@@ -892,7 +893,7 @@ export function applySyncChanges(
     changeKind: ChangeKind,
     createdAt?: number,
   ) => {
-    if (recordOutbound) recordChange(sqlite, entityType, entityId, changeKind, createdAt);
+    if (recordOutbound) recordChange(sqlite, entityType, entityId, changeKind, createdAt, sourceKey);
   };
   const ordered = orderSyncChanges(changes);
   // Clock arbitration: a record claiming to be from further in the future than

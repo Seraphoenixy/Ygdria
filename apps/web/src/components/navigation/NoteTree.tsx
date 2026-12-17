@@ -1,5 +1,5 @@
 import { ChevronRight, Code2, Copy, FileText, Folder, Lock, Plus } from "lucide-react";
-import { useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import type React from "react";
 import { t, type Locale } from "../../lib/i18n";
 import { effectiveSelectedPlacementIds } from "../../lib/tree-selection";
@@ -30,6 +30,20 @@ export function NoteTree({
   type DropMode = "before" | "inside" | "after";
   const [draggingIds, setDraggingIds] = useState<string[]>();
   const [dropTarget, setDropTarget] = useState<{ placementId: string; mode: DropMode }>();
+  const activeItemRef = useRef<HTMLDivElement | null>(null);
+  const lastSelectedPlacementIdRef = useRef<string | undefined>(undefined);
+  const pendingScrollPlacementIdRef = useRef<string | undefined>(undefined);
+  if (selectedPlacementId !== lastSelectedPlacementIdRef.current) {
+    lastSelectedPlacementIdRef.current = selectedPlacementId;
+    pendingScrollPlacementIdRef.current = selectedPlacementId;
+  }
+  useEffect(() => {
+    if (!pendingScrollPlacementIdRef.current || pendingScrollPlacementIdRef.current !== selectedPlacementId) return;
+    const element = activeItemRef.current;
+    if (!element || typeof element.scrollIntoView !== "function") return;
+    pendingScrollPlacementIdRef.current = undefined;
+    element.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selectedPlacementId, expanded, placements]);
   const selectionIds = effectiveSelectedPlacementIds(selectedPlacementIds, selectedPlacementId);
   const childrenByParent = new Map<string | null, TreePlacement[]>();
   for (const placement of placements) {
@@ -88,6 +102,7 @@ export function NoteTree({
         style={{ "--tree-guide-left": `${2 + depth * 10}px` } as React.CSSProperties}
       >
         <div
+          ref={placement.placementId === selectedPlacementId ? activeItemRef : undefined}
           className={`tree-item ${placement.placementId === selectedPlacementId ? "active" : ""} ${selectedPlacementIds.has(placement.placementId) ? "multi-selected" : ""} ${placement.isTrashed ? "trashed" : ""} ${placement.isArchived ? "archived" : ""} ${draggingIds?.includes(placement.placementId) ? "dragging" : ""} ${isDropTarget ? `drop-${dropTarget.mode}` : ""}`}
           style={{ marginLeft: -13 + depth * 10 - (hasChildren ? 0 : 20) }}
           draggable={isDraggable}

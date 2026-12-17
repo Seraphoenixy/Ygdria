@@ -24,7 +24,7 @@ describe("migration integrity", () => {
         .get(),
     ).toEqual({ value: "stable-v1" });
     expect(sqlite.prepare("SELECT COUNT(*) count FROM schema_migrations").get()).toEqual({
-      count: 12,
+      count: 13,
     });
   });
 
@@ -89,7 +89,7 @@ describe("migration integrity", () => {
         .get("00000000-0000-4000-8000-000000000001"),
     ).toEqual({ title: "v11 data survives" });
     expect(sqlite.prepare("SELECT COUNT(*) count FROM schema_migrations").get()).toEqual({
-      count: 12,
+      count: 13,
     });
     expect(sqlite.prepare("PRAGMA table_info(sync_rebaseline_required)").all()).toContainEqual(
       expect.objectContaining({ name: "snapshot_max_change_id" }),

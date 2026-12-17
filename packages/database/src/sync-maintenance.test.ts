@@ -691,6 +691,6 @@ describe("upgrading a v11 database", () => {
     applyMigrations(sqlite);
 
     expect(getCursor(sqlite, "desktop")).toMatchObject({ lastAdvanceId: 3 });
-    expect(sqlite.prepare("SELECT COUNT(*) c FROM schema_migrations").get()).toEqual({ c: 12 });
+    expect(sqlite.prepare("SELECT COUNT(*) c FROM schema_migrations").get()).toEqual({ c: 13 });
   });
 });

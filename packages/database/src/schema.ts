@@ -164,6 +164,7 @@ export const syncChangeLog = sqliteTable(
     entityId: text("entity_id").notNull(),
     changeKind: text("change_kind", { enum: ["created", "updated", "deleted"] }).notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    sourceKey: text("source_key"),
   },
   (table) => [
     index("sync_change_log_order_idx").on(table.id),

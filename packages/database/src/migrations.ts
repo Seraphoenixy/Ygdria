@@ -384,6 +384,18 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 24,
+    description: "Track push origin key on sync change log entries to skip self-echo pulls",
+    checksum: "d4f1a8c2e9037b51",
+    up(sqlite) {
+      const columns = sqlite.prepare("PRAGMA table_info(sync_change_log)").all() as {
+        name: string;
+      }[];
+      if (!columns.some((column) => column.name === "source_key"))
+        sqlite.exec("ALTER TABLE sync_change_log ADD COLUMN source_key text");
+    },
+  },
 ];
 
 /** The supported migration history begins at v11. Older migration records are

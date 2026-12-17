@@ -100,13 +100,13 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
     // A gated peer must re-baseline from the snapshot; incremental pull is
     // refused until it confirms a fresh cursor. An unknown peer stays unknown.
     const peerId = query.peerId;
-    if (validPeerId(peerId)) {
-      const key = cursorKey(req.device?.id, peerId);
-      if (isPeerRebaselineRequired(sqlite, key))
-        rejectIncremental(req, key, "peer-gated", cursorId);
+    const sourceKey = validPeerId(peerId) ? cursorKey(req.device?.id, peerId) : undefined;
+    if (sourceKey) {
+      if (isPeerRebaselineRequired(sqlite, sourceKey))
+        rejectIncremental(req, sourceKey, "peer-gated", cursorId);
       if (req.device && !canResumeChangeLog(sqlite, cursorId))
-        rejectIncremental(req, key, "cursor-out-of-range", cursorId);
-      touchPeerActivity(sqlite, key);
+        rejectIncremental(req, sourceKey, "cursor-out-of-range", cursorId);
+      touchPeerActivity(sqlite, sourceKey);
     }
     const requestedLimit = Number(query.limit ?? 200);
     const requestedMaxBytes = Number(query.maxBytes ?? 4 * 1024 * 1024);
@@ -114,7 +114,7 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
     const maxBytes = Number.isSafeInteger(requestedMaxBytes)
       ? Math.min(Math.max(requestedMaxBytes, 64 * 1024), 16 * 1024 * 1024)
       : 4 * 1024 * 1024;
-    const pending = getCoalescedChangesSince(sqlite, cursorId, limit);
+    const pending = getCoalescedChangesSince(sqlite, cursorId, limit, sourceKey);
     const resolved = await resolveChangeEntities(sqlite, attachmentRoot, pending, query.metadataOnly !== "1");
     const maxChangeId = getMaxChangeId(sqlite);
     const { count } = sqlite
@@ -142,8 +142,7 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
         serializedBytes = fixedBytes + Buffer.byteLength(String(serializedBytes));
       return serializedBytes;
     };
-    const makeResponse = (changes: typeof resolved, serializedBytes: number, hasMore: boolean) => {
-      const cursor = changes.length > 0 ? changes[changes.length - 1].changeId : cursorId;
+    const makeResponse = (cursor: number, changes: typeof resolved, serializedBytes: number, hasMore: boolean) => {
       const response = {
         cursor,
         hasMore,
@@ -155,20 +154,27 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
     };
     const entityChanges: typeof resolved = [];
     let changesBytes = 0;
-    let hasMore = hasChangesAfter(sqlite, cursorId);
+    let hasMore = hasChangesAfter(sqlite, cursorId, sourceKey);
     for (let index = 0; index < resolved.length; index += 1) {
       const change = resolved[index];
       const candidateBytes = changesBytes + (entityChanges.length > 0 ? 1 : 0) + serializedChanges[index];
-      const candidateHasMore = index < resolved.length - 1 || hasChangesAfter(sqlite, change.changeId);
+      const candidateHasMore = index < resolved.length - 1 || hasChangesAfter(sqlite, change.changeId, sourceKey);
       const candidateSize = serializedResponseBytes(candidateBytes, index + 1, change.changeId, candidateHasMore);
       if (entityChanges.length > 0 && candidateSize > maxBytes) break;
       entityChanges.push(change);
       changesBytes = candidateBytes;
       hasMore = candidateHasMore;
     }
+    // When self-pushed entries sit at or after the last returned non-self row
+    // with no remaining foreign changes behind them, advance the cursor to
+    // maxChangeId so the peer skips its own echo in a single empty/tail response.
+    const lastEntityId = entityChanges.at(-1)?.changeId ?? cursorId;
+    const responseCursor =
+      !hasMore && sourceKey && maxChangeId > lastEntityId ? maxChangeId : lastEntityId;
     const response = makeResponse(
+      responseCursor,
       entityChanges,
-      serializedResponseBytes(changesBytes, entityChanges.length, entityChanges.at(-1)?.changeId ?? cursorId, hasMore),
+      serializedResponseBytes(changesBytes, entityChanges.length, responseCursor, hasMore),
       hasMore,
     );
     req.log.info({ syncBatch: "pull", entities: entityChanges.length, serializedBytes: response.stats.serializedBytes, coalescedChanges, cursor: response.cursor }, "prepared sync batch");
@@ -408,15 +414,15 @@ export function registerSyncRoutes(app: FastifyInstance, deps: SyncRouteDeps) {
     // gone, so accepting a push would let it seed stale state. It must snapshot
     // first. An unknown peer is simply ignored for liveness (no cursor created).
     const peerId = body.peerId;
-    if (validPeerId(peerId)) {
-      const key = cursorKey(req.device?.id, peerId);
-      if (req.device && compacted() && !getCursor(sqlite, key))
-        sqlite.prepare("INSERT OR IGNORE INTO sync_rebaseline_required(peer_id,reason,created_at) VALUES(?,'unknown-peer',?)").run(key, Date.now());
-      if (isPeerRebaselineRequired(sqlite, key)) rejectIncremental(req, key, "peer-gated");
-      touchPeerActivity(sqlite, key);
+    const sourceKey = validPeerId(peerId) ? cursorKey(req.device?.id, peerId) : undefined;
+    if (sourceKey) {
+      if (req.device && compacted() && !getCursor(sqlite, sourceKey))
+        sqlite.prepare("INSERT OR IGNORE INTO sync_rebaseline_required(peer_id,reason,created_at) VALUES(?,'unknown-peer',?)").run(sourceKey, Date.now());
+      if (isPeerRebaselineRequired(sqlite, sourceKey)) rejectIncremental(req, sourceKey, "peer-gated");
+      touchPeerActivity(sqlite, sourceKey);
     }
     const serializedBytes = Buffer.byteLength(JSON.stringify(body));
-    const { applied, rejected } = applySyncChanges(sqlite, body.changes, recordOutbound(req));
+    const { applied, rejected } = applySyncChanges(sqlite, body.changes, recordOutbound(req), sourceKey);
     if (!req.device && validPeerId(body.sourcePeer)) {
       const remember = sqlite.prepare("INSERT INTO sync_peer_objects(peer_id,entity_id) SELECT ?,? WHERE EXISTS(SELECT 1 FROM notes WHERE id=?) ON CONFLICT(peer_id,entity_id) DO UPDATE SET pending_generation=NULL");
       for (const change of body.changes)

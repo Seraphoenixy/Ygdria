@@ -28,12 +28,13 @@ export function recordChange(
   entityId: string,
   changeKind: ChangeKind,
   createdAt = Date.now(),
+  sourceKey?: string,
 ): void {
   sqlite
     .prepare(
-      "INSERT INTO sync_change_log (entity_type, entity_id, change_kind, created_at) VALUES (?,?,?,?)",
+      "INSERT INTO sync_change_log (entity_type, entity_id, change_kind, created_at, source_key) VALUES (?,?,?,?,?)",
     )
-    .run(entityType, entityId, changeKind, createdAt);
+    .run(entityType, entityId, changeKind, createdAt, sourceKey ?? null);
   if (changeKind === "deleted") {
     // The change-log row is the deletion receipt. Persistent tombstones were
     // removed by explicit product policy; snapshots use absence as authority.
@@ -399,23 +400,38 @@ export function getCoalescedChangesSince(
   sqlite: Database.Database,
   cursorId: number,
   limit = 200,
+  excludeSourceKey?: string,
 ): SyncChange[] {
+  const excluded = excludeSourceKey ?? null;
   return sqlite
     .prepare(
       `
     SELECT l.id,l.entity_type entityType,l.entity_id entityId,l.change_kind changeKind,l.created_at createdAt
     FROM sync_change_log l
-    WHERE l.id > ? AND NOT EXISTS (
-      SELECT 1 FROM sync_change_log newer
-      WHERE newer.entity_type=l.entity_type AND newer.entity_id=l.entity_id AND newer.id>l.id
-    )
+    WHERE l.id > ?
+      AND (? IS NULL OR l.source_key IS NULL OR l.source_key != ?)
+      AND NOT EXISTS (
+        SELECT 1 FROM sync_change_log newer
+        WHERE newer.entity_type=l.entity_type AND newer.entity_id=l.entity_id AND newer.id>l.id
+      )
     ORDER BY l.id
     LIMIT ?
   `,
     )
-    .all(cursorId, limit) as SyncChange[];
+    .all(cursorId, excluded, excluded, limit) as SyncChange[];
 }
 
-export function hasChangesAfter(sqlite: Database.Database, cursorId: number): boolean {
-  return Boolean(sqlite.prepare("SELECT 1 FROM sync_change_log WHERE id>? LIMIT 1").get(cursorId));
+export function hasChangesAfter(
+  sqlite: Database.Database,
+  cursorId: number,
+  excludeSourceKey?: string,
+): boolean {
+  const excluded = excludeSourceKey ?? null;
+  return Boolean(
+    sqlite
+      .prepare(
+        "SELECT 1 FROM sync_change_log WHERE id>? AND (? IS NULL OR source_key IS NULL OR source_key != ?) LIMIT 1",
+      )
+      .get(cursorId, excluded, excluded),
+  );
 }

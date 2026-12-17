@@ -225,6 +225,7 @@ GROUP BY f.id HAVING COUNT(*) > 1;
 | `entity_id`    | `TEXT NOT NULL`                                                | 实体 ID。                                                            |
 | `change_kind`  | `TEXT NOT NULL`（`created` / `updated` / `deleted`）          | 变更类型。                                                           |
 | `created_at`   | `INTEGER NOT NULL`（毫秒时间戳）                              | 变更写入时间。                                                       |
+| `source_key`   | `TEXT`（可空）                                                 | 推送来源游标键（`deviceId:peerId`）；本机直接写入或历史记录为 `NULL`。 |
 
 索引：`sync_change_log_order_idx`（`id`）、`sync_change_log_entity_idx`（`entity_type, entity_id`）。写入与 `notes` 等实体更新在同一事务内完成，确保变更日志与业务数据一致。
 

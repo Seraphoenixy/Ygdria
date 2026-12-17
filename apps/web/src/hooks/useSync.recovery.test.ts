@@ -993,4 +993,59 @@ describe("sync failure recovery", () => {
     });
     expect(await hook.checkSyncState()).toBe("pending");
   });
+
+  it("defers incoming placements across pages until all notes in the pass are applied", async () => {
+    const placement = {
+      entityType: "placement",
+      entityId: "p1",
+      changeKind: "updated",
+      changeId: 10,
+      data: { id: "p1", noteId: "n1", parentPlacementId: "root", position: 0, updatedAt: 100 },
+    };
+    const note = {
+      entityType: "note",
+      entityId: "n1",
+      changeKind: "updated",
+      changeId: 11,
+      data: { id: "n1", contentData: "body", contentHash: "h1", updatedAt: 200 },
+    };
+    state.remote.syncChanges
+      .mockResolvedValueOnce({ changes: [placement], cursor: 10, hasMore: true })
+      .mockResolvedValueOnce({ changes: [note], cursor: 11, hasMore: false });
+    state.client.pushSyncChanges = vi.fn().mockResolvedValue({ applied: 1, rejected: [] });
+
+    await run();
+    expect(state.client.pushSyncChanges.mock.calls.map(([batch]: any) =>
+      batch.map((c: any) => `${c.entityType}:${c.entityId}`),
+    )).toEqual([["note:n1"], ["placement:p1"]]);
+    expect(state.client.advanceSyncCursor.mock.calls).toEqual([["in:remote", 11]]);
+    expect(state.remote.advanceSyncCursor).toHaveBeenCalledWith(expect.any(String), 11);
+  });
+
+  it("defers outgoing placements across pages until all notes in the pass are pushed", async () => {
+    const placement = {
+      entityType: "placement",
+      entityId: "p1",
+      changeKind: "updated",
+      changeId: 20,
+      data: { id: "p1", noteId: "n1", parentPlacementId: "root", position: 0, updatedAt: 100 },
+    };
+    const note = {
+      entityType: "note",
+      entityId: "n1",
+      changeKind: "updated",
+      changeId: 21,
+      data: { id: "n1", contentData: "body", contentHash: "h1", updatedAt: 200 },
+    };
+    state.client.syncChanges
+      .mockResolvedValueOnce({ changes: [placement], cursor: 20, hasMore: true })
+      .mockResolvedValueOnce({ changes: [note], cursor: 21, hasMore: false });
+    state.remote.pushSyncChanges = vi.fn().mockResolvedValue({ applied: 1, rejected: [] });
+
+    await run();
+    expect(state.remote.pushSyncChanges.mock.calls.map(([batch]: any) =>
+      batch.map((c: any) => `${c.entityType}:${c.entityId}`),
+    )).toEqual([["note:n1"], ["placement:p1"]]);
+    expect(state.client.advanceSyncCursor.mock.calls).toEqual([["out:remote", 21]]);
+  });
 });

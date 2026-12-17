@@ -14,6 +14,7 @@ import {
   SYNC_SNAPSHOT_EXPIRED,
   SYSTEM_ROOT_NOTE_ID,
   SYSTEM_TRASH_NOTE_ID,
+  orderSyncChanges,
 } from "@ygdria/shared";
 import { confirmRemoteCursor, localSyncPeerId, isRebaselineRequiredError } from "../lib/syncIdentity";
 import {
@@ -988,6 +989,20 @@ export function useSync({
         }
         const incomingCursor = await prepareIncoming();
         if (!incomingCursor) return;
+        const isTreeOrRevisionChange = (entityType: string) =>
+          entityType === "placement" ||
+          entityType === "placement-order" ||
+          entityType === "revision";
+        const pushInBatches = async <T extends { entityType: string }>(
+          items: readonly T[],
+          push: (batch: T[]) => Promise<void>,
+        ) => {
+          const ordered = orderSyncChanges(items);
+          for (let offset = 0; offset < ordered.length; offset += 500) {
+            await push(ordered.slice(offset, offset + 500));
+          }
+        };
+
         const outgoingCursor = await client.getSyncCursor(`out:${peer}`);
         const upload = resume("out", outgoingCursor.lastAdvanceId);
         const readOutgoing = (cursor: number) =>
@@ -998,35 +1013,63 @@ export function useSync({
             upload.ids,
           );
         let outgoing = await readOutgoing(upload.cursor);
+        type OutgoingHydrated = (typeof outgoing.hydrated)[number];
+        const deferredOutgoing: OutgoingHydrated[] = [];
+        let lastOutgoingCursor = upload.cursor;
+        const pushOutgoingBatch = async (batch: OutgoingHydrated[]) => {
+          if (!batch.length) return;
+          stage = "push";
+          cursor = lastOutgoingCursor;
+          const pushResult = await remoteClient.pushSyncChanges(
+            batch,
+            undefined,
+            selfPeer,
+            (rejected) => persistConflict(rejected, "upload"),
+          );
+          const rejectedNotes = new Set(
+            pushResult.rejected.filter((r) => r.entityType === "note").map((r) => r.entityId),
+          );
+          await copyAttachments(
+            batch,
+            client,
+            remoteClient,
+            undefined,
+            rejectedNotes,
+          );
+        };
         while (outgoing.changes.length) {
-          if (outgoing.hydrated.length) {
-            stage = "push";
-            cursor = outgoing.cursor;
-            const pushResult = await remoteClient.pushSyncChanges(
-              outgoing.hydrated,
-              undefined,
-              selfPeer,
-              (rejected) => persistConflict(rejected, "upload"),
-            );
-            const rejectedNotes = new Set(
-              pushResult.rejected.filter((r) => r.entityType === "note").map((r) => r.entityId),
-            );
-            await copyAttachments(
-              outgoing.hydrated,
-              client,
-              remoteClient,
-              undefined,
-              rejectedNotes,
-            );
+          lastOutgoingCursor = outgoing.cursor;
+          const shouldDefer = outgoing.hasMore || deferredOutgoing.length > 0;
+          if (!shouldDefer) {
+            await pushOutgoingBatch(outgoing.hydrated);
+          } else {
+            const immediate: OutgoingHydrated[] = [];
+            for (const item of outgoing.hydrated) {
+              if (isTreeOrRevisionChange(item.entityType)) deferredOutgoing.push(item);
+              else immediate.push(item);
+            }
+            await pushOutgoingBatch(immediate);
+            if (!outgoing.hasMore && deferredOutgoing.length > 0) {
+              await pushInBatches(deferredOutgoing.splice(0), pushOutgoingBatch);
+            }
           }
           if (upload.ids.size) {
             heldPages.current.set(upload.key, { ...upload, cursor: outgoing.cursor });
-          } else {
+          } else if (deferredOutgoing.length === 0) {
             await client.advanceSyncCursor(upload.key, outgoing.cursor);
             upload.base = outgoing.cursor;
           }
           if (!outgoing.hasMore) break;
           outgoing = await readOutgoing(outgoing.cursor);
+        }
+        if (deferredOutgoing.length > 0) {
+          await pushInBatches(deferredOutgoing.splice(0), pushOutgoingBatch);
+          if (upload.ids.size) {
+            heldPages.current.set(upload.key, { ...upload, cursor: lastOutgoingCursor });
+          } else {
+            await client.advanceSyncCursor(upload.key, lastOutgoingCursor);
+            upload.base = lastOutgoingCursor;
+          }
         }
         const download = resume("in", incomingCursor.lastAdvanceId);
         const readIncoming = (start: number) => {
@@ -1040,45 +1083,75 @@ export function useSync({
           );
         };
         let incoming = await readIncoming(download.cursor);
+        type IncomingHydrated = (typeof incoming.hydrated)[number];
+        const deferredIncoming: IncomingHydrated[] = [];
+        let lastIncomingCursor = download.cursor;
+        const pushIncomingBatch = async (batch: IncomingHydrated[]) => {
+          if (!batch.length) return;
+          // The local database also applies last-write-wins: a newer local note
+          // rejects the incoming remote change. Surface that divergence too —
+          // the next upload would otherwise overwrite the remote edit silently.
+          const pushResult = await client.pushSyncChanges(
+            batch,
+            "remote",
+            undefined,
+            (rejected) => persistConflict(rejected, "download"),
+            peer,
+          );
+          const rejectedNotes = new Set(
+            pushResult.rejected.filter((r) => r.entityType === "note").map((r) => r.entityId),
+          );
+          for (const id of rejectedNotes) {
+            if (resolvedConflictNotes.current.has(id)) {
+              rejectedNotes.delete(id);
+              incoming.resolvedNotes.add(id);
+            } else download.ids.add(id);
+          }
+          await copyAttachments(batch, remoteClient, client, "remote", rejectedNotes);
+        };
+        const commitIncomingCursor = async (committedCursor: number) => {
+          await client.advanceSyncCursor(download.key, committedCursor);
+          for (const id of incoming.resolvedNotes)
+            resolvedConflictNotes.current.delete(id);
+          download.base = committedCursor;
+          // Mirror the position back to the remote. Without this the server
+          // never learns that anyone consumed the batch, so its change log and
+          // the tombstones behind it could never be pruned.
+          stage = "confirm-download";
+          cursor = committedCursor;
+          await confirmRemoteCursor(remoteClient, selfPeer, committedCursor);
+        };
         while (incoming.changes.length) {
-          if (incoming.hydrated.length) {
-            // The local database also applies last-write-wins: a newer local note
-            // rejects the incoming remote change. Surface that divergence too —
-            // the next upload would otherwise overwrite the remote edit silently.
-            const pushResult = await client.pushSyncChanges(
-              incoming.hydrated,
-              "remote",
-              undefined,
-              (rejected) => persistConflict(rejected, "download"),
-              peer,
-            );
-            const rejectedNotes = new Set(
-              pushResult.rejected.filter((r) => r.entityType === "note").map((r) => r.entityId),
-            );
-            for (const id of rejectedNotes) {
-              if (resolvedConflictNotes.current.has(id)) {
-                rejectedNotes.delete(id);
-                incoming.resolvedNotes.add(id);
-              } else download.ids.add(id);
+          lastIncomingCursor = incoming.cursor;
+          const shouldDefer = incoming.hasMore || deferredIncoming.length > 0;
+          if (!shouldDefer) {
+            await pushIncomingBatch(incoming.hydrated);
+          } else {
+            const immediate: IncomingHydrated[] = [];
+            for (const item of incoming.hydrated) {
+              if (isTreeOrRevisionChange(item.entityType)) deferredIncoming.push(item);
+              else immediate.push(item);
             }
-            await copyAttachments(incoming.hydrated, remoteClient, client, "remote", rejectedNotes);
+            await pushIncomingBatch(immediate);
+            if (!incoming.hasMore && deferredIncoming.length > 0) {
+              await pushInBatches(deferredIncoming.splice(0), pushIncomingBatch);
+            }
           }
           if (download.ids.size) {
             heldPages.current.set(download.key, { ...download, cursor: incoming.cursor });
-          } else {
-            await client.advanceSyncCursor(download.key, incoming.cursor);
-            for (const id of incoming.resolvedNotes)
-              resolvedConflictNotes.current.delete(id);
-            download.base = incoming.cursor;
-            // Mirror the position back to the remote. Without this the server
-            // never learns that anyone consumed the batch, so its change log and
-            // the tombstones behind it could never be pruned.
-            stage = "confirm-download";
-            cursor = incoming.cursor;
-            await confirmRemoteCursor(remoteClient, selfPeer, incoming.cursor);
+          } else if (deferredIncoming.length === 0) {
+            await commitIncomingCursor(incoming.cursor);
           }
           if (!incoming.hasMore) break;
           incoming = await readIncoming(incoming.cursor);
+        }
+        if (deferredIncoming.length > 0) {
+          await pushInBatches(deferredIncoming.splice(0), pushIncomingBatch);
+          if (download.ids.size) {
+            heldPages.current.set(download.key, { ...download, cursor: lastIncomingCursor });
+          } else {
+            await commitIncomingCursor(lastIncomingCursor);
+          }
         }
       };
       await runSyncPass();

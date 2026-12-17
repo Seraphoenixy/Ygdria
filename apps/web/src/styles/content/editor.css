@@ -544,9 +544,15 @@ body.reading-mode .document-scroll > article.note-content.note-content-code {
   border-bottom: 1px solid var(--doc-border);
   vertical-align: middle;
   position: relative;
-  /* Wrap long URLs when calculating a column's minimum content width. */
+  /* Wrap long URLs and unspaced CJK/ASCII text when calculating column widths. */
+  white-space: normal;
   overflow-wrap: anywhere;
+  word-break: break-word;
   user-select: text;
+}
+.ygdria-document td code,
+.ygdria-document th code {
+  overflow-wrap: anywhere;
 }
 .ygdria-document td > :first-child,
 .ygdria-document th > :first-child {
