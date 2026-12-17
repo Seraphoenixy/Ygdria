@@ -88,7 +88,9 @@ it("restores the search query, results, and scroll after opening a result", asyn
     });
 
     scroller.scrollTop = 0;
-    const tabs = Array.from(host.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const tabs = Array.from(
+      host.querySelectorAll<HTMLElement>('.note-tabs [role="tab"]'),
+    );
     const search = tabs.find((tab) => tab.getAttribute("aria-selected") === "false");
     expect(tabs).toHaveLength(2);
     await act(async () => search!.click());

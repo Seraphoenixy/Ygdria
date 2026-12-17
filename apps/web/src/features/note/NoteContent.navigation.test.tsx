@@ -20,7 +20,7 @@ it.each([
   {
     type: "text" as const,
     content: markdownToTiptap("First needle.\n\nSecond **needle** here.").document,
-    snippet: "…Second  <mark>needle</mark>  here.",
+    snippet: "…Second <mark>needle</mark> here.",
     matchedText: "Second needle here.",
   },
   {
