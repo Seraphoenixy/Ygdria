@@ -206,6 +206,18 @@ body.reading-mode .document-scroll > article.note-content.note-content-code {
 .ygdria-document ol {
   padding-left: 1.8em;
 }
+.ygdria-document ol:not([type]) {
+  list-style-type: decimal;
+}
+.ygdria-document ol ol:not([type]) {
+  list-style-type: lower-alpha;
+}
+.ygdria-document ol ol ol:not([type]) {
+  list-style-type: lower-roman;
+}
+.ygdria-document ol ol ol ol:not([type]) {
+  list-style-type: decimal;
+}
 .ygdria-document li::marker {
   color: var(--doc-text);
 }
