@@ -4,15 +4,68 @@ import {
   blockNodes,
   escapeHtml,
   htmlToRichNodes,
+  orderedListType,
   richNodeToHtml,
   type RichNode,
 } from "./markdown-html.js";
+
+export { richNodeToHtml, type RichNode } from "./markdown-html.js";
 
 export type ConversionResult = {
   document: NoteContent;
   warnings: string[];
   frontMatter: Record<string, unknown>;
 };
+
+const TABLE_DELIMITER = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+const TABLE_ROW_BLOCK_START = /^\s{0,3}(?:#{1,6}\s|>|`{3,}|~{3,}|(?:[*+-]|\d+[.)])\s)/;
+
+function escapeReferencePipes(line: string): string {
+  return line.replace(/\[\[note:[^\]]+\]\]/g, (reference) =>
+    reference.replace(/(?<!\\)\|/g, "\\|"),
+  );
+}
+
+/**
+ * GFM splits table rows on every unescaped pipe. Escape the separator inside
+ * `[[note:id|title]]` on table lines so the cell keeps the whole reference;
+ * marked unescapes it again before inline parsing.
+ */
+function protectTableNoteReferences(source: string): string {
+  if (!source.includes("[[note:")) return source;
+  const lines = source.split("\n");
+  let fence: { char: string; length: number } | null = null;
+  const updateFence = (line: string): boolean => {
+    const match = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (!match) return false;
+    const char = match[1][0];
+    if (!fence) fence = { char, length: match[1].length };
+    else if (fence.char === char && match[1].length >= fence.length) fence = null;
+    return true;
+  };
+  for (let index = 0; index < lines.length; index++) {
+    if (updateFence(lines[index])) continue;
+    if (fence) continue;
+    const delimiter = lines[index + 1];
+    if (!delimiter || !delimiter.includes("|") || !TABLE_DELIMITER.test(delimiter)) continue;
+    if (!lines[index].includes("|")) continue;
+    lines[index] = escapeReferencePipes(lines[index]);
+    let row = index + 2;
+    while (row < lines.length) {
+      const line = lines[row];
+      if (
+        !line.trim() ||
+        !line.includes("|") ||
+        TABLE_ROW_BLOCK_START.test(line)
+      )
+        break;
+      lines[row] = escapeReferencePipes(line);
+      row++;
+    }
+    index = row - 1;
+  }
+  return lines.join("\n");
+}
 
 // Lex extensions respect code boundaries. Whole-source replacements would
 // accidentally interpret formulas/references inside fenced or inline code.
@@ -161,6 +214,7 @@ export function markdownToTiptap(markdown: string): ConversionResult {
     }
     source = source.slice(fm[0].length);
   }
+  source = protectTableNoteReferences(source);
   const rawContent = parser.lexer(source).flatMap((token) => markdownTokenToNodes(token, warnings));
   const content = sanitizeTiptapNodes(rawContent);
   return {
@@ -414,8 +468,9 @@ export function tiptapToMarkdown(document: NoteContent): { markdown: string; war
         );
         return `${fence}${node.attrs?.language || ""}\n${code}\n${fence}\n\n`;
       }
-      case "bulletList":
       case "orderedList":
+        if (orderedListType(node.attrs?.type)) return html(node) + "\n\n";
+      case "bulletList":
       case "taskList":
         return (
           children

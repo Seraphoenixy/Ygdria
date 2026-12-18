@@ -322,6 +322,111 @@ describe("measureTableCells", () => {
     ]);
   });
 
+  it("keeps visual columns after a rowspan cell", () => {
+    const node = PmNode.fromJSON(tableSchema, {
+      type: "table",
+      content: [
+        {
+          type: "table_row",
+          content: [
+            {
+              type: "table_header",
+              attrs: { rowspan: 2 },
+              content: [{ type: "paragraph", content: [{ type: "text", text: "12" }] }],
+            },
+            {
+              type: "table_header",
+              content: [{ type: "paragraph", content: [{ type: "text", text: "description" }] }],
+            },
+            { type: "table_header", content: [{ type: "paragraph" }] },
+            { type: "table_header", content: [{ type: "paragraph" }] },
+          ],
+        },
+        {
+          type: "table_row",
+          content: [
+            {
+              type: "table_cell",
+              content: [{ type: "paragraph", content: [{ type: "text", text: "ab" }] }],
+            },
+            {
+              type: "table_cell",
+              content: [{ type: "paragraph", content: [{ type: "text", text: "cd" }] }],
+            },
+            { type: "table_cell", content: [{ type: "paragraph" }] },
+          ],
+        },
+      ],
+    });
+    const host = document.createElement("table");
+    host.innerHTML = `
+      <tbody>
+        <tr><th rowspan="2"><p>12</p></th><th><p>description</p></th><th><p></p></th><th><p></p></th></tr>
+        <tr><td><p>ab</p></td><td><p>cd</p></td><td><p></p></td></tr>
+      </tbody>`;
+    const cells = measureTableCells(
+      host.querySelector("tbody")!,
+      node,
+      (text) => text.length * 10,
+    );
+    expect(cells).toEqual([
+      { column: 0, colspan: 1, width: 20 },
+      { column: 1, colspan: 1, width: 110 },
+      { column: 2, colspan: 1, width: 0 },
+      { column: 3, colspan: 1, width: 0 },
+      { column: 1, colspan: 1, width: 20 },
+      { column: 2, colspan: 1, width: 20 },
+      { column: 3, colspan: 1, width: 0 },
+    ]);
+  });
+
+  it("keeps visual columns after a cell spanning columns and rows", () => {
+    const node = PmNode.fromJSON(tableSchema, {
+      type: "table",
+      content: [
+        {
+          type: "table_row",
+          content: [
+            {
+              type: "table_header",
+              attrs: { colspan: 2, rowspan: 2 },
+              content: [{ type: "paragraph", content: [{ type: "text", text: "wide" }] }],
+            },
+            {
+              type: "table_header",
+              content: [{ type: "paragraph", content: [{ type: "text", text: "x" }] }],
+            },
+          ],
+        },
+        {
+          type: "table_row",
+          content: [
+            {
+              type: "table_cell",
+              content: [{ type: "paragraph", content: [{ type: "text", text: "y" }] }],
+            },
+          ],
+        },
+      ],
+    });
+    const host = document.createElement("table");
+    host.innerHTML = `
+      <tbody>
+        <tr><th colspan="2" rowspan="2"><p>wide</p></th><th><p>x</p></th></tr>
+        <tr><td><p>y</p></td></tr>
+      </tbody>`;
+    const cells = measureTableCells(
+      host.querySelector("tbody")!,
+      node,
+      (text) => text.length * 10,
+    );
+    expect(cells.map((cell) => [cell.column, cell.colspan, cell.width])).toEqual([
+      [0, 2, 40],
+      [2, 1, 10],
+      [2, 1, 10],
+    ]);
+  });
+
   it("advances the column by colspan and starts a new line per paragraph", () => {
     const node = PmNode.fromJSON(tableSchema, {
       type: "table",

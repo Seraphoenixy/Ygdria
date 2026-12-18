@@ -413,6 +413,43 @@ function blockInset(element: Element, tag: string): number {
 }
 
 /**
+ * Visual start column of each cell for the requested rows. A rowspan cell from
+ * an earlier row occupies its columns, so the cells of later rows start after
+ * those columns even though the rows themselves omit the spanned cell.
+ */
+function visualColumnStarts(
+  table: ProseMirrorNode,
+  rowIndices: number[],
+): Map<number, number[]> {
+  const result = new Map<number, number[]>();
+  if (rowIndices.length === 0) return result;
+  const wanted = new Set(rowIndices);
+  const lastRow = rowIndices[rowIndices.length - 1];
+  // First row index (exclusive) at which each column becomes free again.
+  const occupiedUntil = new Map<number, number>();
+  for (let rowIndex = 0; rowIndex <= lastRow; rowIndex++) {
+    const row = table.child(rowIndex);
+    const starts: number[] = [];
+    let column = 0;
+    row.forEach((cell) => {
+      while ((occupiedUntil.get(column) ?? 0) > rowIndex) column++;
+      starts.push(column);
+      const colspan = Math.max(1, Number(cell.attrs.colspan) || 1);
+      const rowspan = Math.max(1, Number(cell.attrs.rowspan) || 1);
+      if (rowspan > 1) {
+        const end = rowIndex + rowspan;
+        for (let index = column; index < column + colspan; index++) {
+          if (end > (occupiedUntil.get(index) ?? 0)) occupiedUntil.set(index, end);
+        }
+      }
+      column += colspan;
+    });
+    if (wanted.has(rowIndex)) result.set(rowIndex, starts);
+  }
+  return result;
+}
+
+/**
  * Measure the cells of the sampled rows. `root` is the table body element;
  * its rows and cells follow the ProseMirror node order.
  */
@@ -424,12 +461,15 @@ export function measureTableCells(
 ): CellMeasure[] {
   const cells: CellMeasure[] = [];
   const rows = root.children;
-  for (const rowIndex of sampleRowIndices(table.childCount)) {
+  const indices = sampleRowIndices(table.childCount);
+  const startsByRow = visualColumnStarts(table, indices);
+  for (const rowIndex of indices) {
     const row = table.child(rowIndex);
     const rowElement = rows[rowIndex];
     if (!rowElement) continue;
     const elements = Array.from(rowElement.children);
-    let column = 0;
+    const starts = startsByRow.get(rowIndex) ?? [];
+    let fallbackColumn = 0;
     row.forEach((cell, _offset, cellIndex) => {
       const colspan = Math.max(1, Number(cell.attrs.colspan) || 1);
       const element = elements[cellIndex];
@@ -443,8 +483,9 @@ export function measureTableCells(
         }
       }
       const measured = element ? horizontalBox(element) : 0;
+      const column = starts[cellIndex] ?? fallbackColumn;
       cells.push({ column, colspan, width, ...(measured > 0 ? { padding: measured } : {}) });
-      column += colspan;
+      fallbackColumn = column + colspan;
     });
   }
   return cells;

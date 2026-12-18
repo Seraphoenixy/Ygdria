@@ -206,7 +206,7 @@ export function SettingsPage({
         <div className="settings-card"><div className="settings-row">
           <div><strong>{t(locale, "transferFormat")}</strong><p>{t(locale, "transferFormatHint")}</p></div>
           <select className="settings-select" value={settings.transferFormat} onChange={(event) => updateSettings({ transferFormat: event.target.value as StoredSettings["transferFormat"] })}>
-            <option value="markdown">Markdown</option><option value="json">JSON</option>
+            <option value="markdown">Markdown</option><option value="html">HTML</option><option value="json">JSON</option>
           </select>
         </div></div>
       </section>

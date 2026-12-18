@@ -31,6 +31,18 @@ function safeUrl(value: string, image = false) {
   );
 }
 
+export type OrderedListType = "a" | "A" | "i" | "I";
+
+export function orderedListType(value: unknown): OrderedListType | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (trimmed === "a" || trimmed === "lower-alpha" || trimmed === "lower-latin") return "a";
+  if (trimmed === "A" || trimmed === "upper-alpha" || trimmed === "upper-latin") return "A";
+  if (trimmed === "i" || trimmed === "lower-roman") return "i";
+  if (trimmed === "I" || trimmed === "upper-roman") return "I";
+  return undefined;
+}
+
 function styleValue(value: unknown): string | undefined {
   return typeof value === "string" && /^[#\w(),.%\s+-]+$/.test(value) ? value : undefined;
 }
@@ -257,10 +269,14 @@ export function htmlToRichNodes(html: string, warnings: string[]): RichNode[] {
     if (name === "blockquote") return [{ type: "blockquote", content: blockNodes(children()) }];
     if (name === "ul" || name === "ol") {
       const task = attrs["data-type"] === "taskList";
+      const listType =
+        name === "ol" ? orderedListType(attrs.type ?? css["list-style-type"]) : undefined;
       return [
         {
           type: task ? "taskList" : name === "ol" ? "orderedList" : "bulletList",
-          ...(name === "ol" ? { attrs: { start: Number(attrs.start) || 1 } } : {}),
+          ...(name === "ol"
+            ? { attrs: { start: Number(attrs.start) || 1, ...(listType ? { type: listType } : {}) } }
+            : {}),
           content: children().filter((n) => n.type === (task ? "taskItem" : "listItem")),
         },
       ];
@@ -343,7 +359,8 @@ export function richNodeToHtml(node: RichNode, warnings: string[]): string {
         attr("rowspan", attrs.rowspan) +
         attr("data-colwidth", attrs.colwidth?.join(",")),
     );
-  if (node.type === "orderedList") return wrap("ol", attr("start", attrs.start));
+  if (node.type === "orderedList")
+    return wrap("ol", attr("start", attrs.start) + attr("type", orderedListType(attrs.type)));
   if (node.type === "taskList") return wrap("ul", ' data-type="taskList"');
   if (node.type === "taskItem")
     return wrap("li", ` data-type="taskItem" data-checked="${Boolean(attrs.checked)}"`);

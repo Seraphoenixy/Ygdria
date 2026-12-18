@@ -17,6 +17,7 @@ import { Extension, Node, type Editor } from "@tiptap/core";
 import type { NoteContent } from "@ygdria/shared";
 import { hasPastedContent, normalizePastedHtml, pasteClipboardHtml } from "./clipboard.js";
 import { markdownToTiptap, tiptapToMarkdown } from "./markdown.js";
+import { orderedListType } from "./markdown-html.js";
 import { YgdriaCodeBlock } from "./CodeBlock.js";
 import { SearchReplace, SearchReplaceBar } from "./SearchReplaceBar.js";
 import { useEditorSearch } from "./useEditorSearch.js";
@@ -29,6 +30,28 @@ import { deferBlocks, whenNearby } from "./nearby-blocks.js";
 import katex from "katex";
 // @ts-ignore
 import "katex/dist/katex.min.css";
+
+const OrderedListType = Extension.create({
+  name: "orderedListType",
+  addGlobalAttributes() {
+    return [
+      {
+        types: ["orderedList"],
+        attributes: {
+          type: {
+            default: null,
+            parseHTML: (element) =>
+              orderedListType(element.getAttribute("type") ?? element.style.listStyleType) ?? null,
+            renderHTML: (attributes) => {
+              const listType = orderedListType(attributes.type);
+              return listType ? { type: listType } : {};
+            },
+          },
+        },
+      },
+    ];
+  },
+});
 
 type EditorContextMenu = { x: number; y: number; hasSelection: boolean; isInTable: boolean } | null;
 
@@ -311,6 +334,7 @@ export function YgdriaEditor({
       // Link and Underline are configured explicitly below; disable the
       // StarterKit variants to avoid registering the same Tiptap extension twice.
       StarterKit.configure({ codeBlock: false, link: false, underline: false }),
+      OrderedListType,
       YgdriaCodeBlock,
       Underline,
       TextStyle,

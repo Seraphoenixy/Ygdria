@@ -16,7 +16,7 @@ export type StoredSettings = {
   revisionIntervalMinutes: number;
   revisionIntervalUnit: TimeUnit;
   revisionLimit: number;
-  transferFormat: "markdown" | "json";
+  transferFormat: "markdown" | "html" | "json";
   syncServerUrl: string;
   syncConnectionTimeoutSeconds: number;
 };

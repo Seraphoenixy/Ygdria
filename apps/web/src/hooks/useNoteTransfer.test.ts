@@ -10,6 +10,11 @@ import {
   markdownDownloadFilename,
   useNoteTransfer,
 } from "./useNoteTransfer";
+import {
+  buildHtmlExportArchive,
+  buildSingleHtmlExportDocument,
+  htmlDownloadFilename,
+} from "../lib/htmlExport";
 
 describe("Markdown export filename", () => {
   it("uses the note title", () => {
@@ -168,5 +173,235 @@ it("imports a mixed file selection under the same parent and reports failures to
     await act(async () => root.unmount());
     logError.mockRestore();
     vi.unstubAllGlobals();
+  }
+});
+
+describe("HTML note-tree export", () => {
+  it("builds a navigable HTML archive with relative note links, tables, and ordered list types", () => {
+    const archive = buildHtmlExportArchive([
+      {
+        noteId: "n-root",
+        sourcePlacementId: "p-root",
+        parentSourceId: null,
+        title: "NASA-HDBK-2203",
+        type: "text",
+        content: {
+          type: "doc",
+          content: [
+            {
+              type: "heading",
+              attrs: { level: 2 },
+              content: [{ type: "text", text: "1. 目的" }],
+            },
+            {
+              type: "paragraph",
+              content: [
+                { type: "noteReference", attrs: { noteId: "n-child", title: "8.27 检查单" } },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        noteId: "n-child",
+        sourcePlacementId: "p-child",
+        parentSourceId: "p-root",
+        title: "8.27 检查单",
+        type: "text",
+        content: {
+          type: "doc",
+          content: [
+            {
+              type: "table",
+              content: [
+                {
+                  type: "tableRow",
+                  content: [
+                    {
+                      type: "tableHeader",
+                      attrs: { colspan: 2, rowspan: 1 },
+                      content: [{ type: "paragraph", content: [{ type: "text", text: "Header" }] }],
+                    },
+                  ],
+                },
+                {
+                  type: "tableRow",
+                  content: [
+                    {
+                      type: "tableCell",
+                      content: [
+                        {
+                          type: "orderedList",
+                          attrs: { start: 2, type: "a" },
+                          content: [
+                            {
+                              type: "listItem",
+                              content: [
+                                { type: "paragraph", content: [{ type: "text", text: "Item b" }] },
+                              ],
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                    {
+                      type: "tableCell",
+                      content: [
+                        {
+                          type: "paragraph",
+                          content: [
+                            { type: "noteReference", attrs: { noteId: "n-root", title: "Back" } },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+
+    const files = unzipSync(archive);
+    const decoder = new TextDecoder();
+    expect(files["index.html"]).toBeDefined();
+    expect(files["assets/style.css"]).toBeDefined();
+    expect(files["assets/tree.js"]).toBeDefined();
+
+    const treeJs = decoder.decode(files["assets/tree.js"]);
+    expect(treeJs).toContain("NASA-HDBK-2203");
+    expect(treeJs).toContain("8.27 检查单");
+
+    const rootHtml = decoder.decode(files["NASA-HDBK-2203.html"]);
+    const childHtml = decoder.decode(files["NASA-HDBK-2203/8.27 检查单.html"]);
+
+    expect(rootHtml).toContain('href="assets/style.css"');
+    expect(rootHtml).toContain('src="assets/tree.js"');
+    expect(rootHtml).toContain('data-current-path="NASA-HDBK-2203.html"');
+    expect(rootHtml).toContain('href="NASA-HDBK-2203/8.27%20%E6%A3%80%E6%9F%A5%E5%8D%95.html"');
+    expect(rootHtml).toContain('id="ygdria-resizer"');
+    expect(rootHtml).toContain('id="ygdria-sidebar-close"');
+    expect(rootHtml).toContain("ygdria-tree-toggle");
+    expect(rootHtml).toContain('class="ygdria-outline"');
+    expect(rootHtml).toContain('id="ygdria-outline-resizer"');
+    expect(rootHtml).toContain('id="ygdria-outline-close"');
+    expect(rootHtml).toContain('id="ygdria-outline-filter"');
+    expect(rootHtml).toContain('href="#h-1"');
+    expect(rootHtml).toContain('<h2 id="h-1">1. 目的</h2>');
+    expect(childHtml).toContain('href="../assets/style.css"');
+    expect(childHtml).toContain('src="../assets/tree.js"');
+    expect(childHtml).toContain('href="../NASA-HDBK-2203.html"');
+    expect(childHtml).toContain('<th colspan="2" rowspan="1">');
+    expect(childHtml).toContain('<ol start="2" type="a">');
+  });
+
+  it("exports a single note as standalone HTML", () => {
+    expect(htmlDownloadFilename("6.1 - 安全设计")).toBe("6.1 - 安全设计.html");
+    const html = buildSingleHtmlExportDocument({
+      noteId: "n-1",
+      sourcePlacementId: "p-1",
+      parentSourceId: null,
+      title: "6.1 - 安全设计",
+      type: "code",
+      content: "if (a && b) {}",
+    });
+    expect(html).toContain("<style>");
+    expect(html).toContain("if (a &amp;&amp; b) {}");
+  });
+});
+
+it("remaps internal [[note:...]] references when re-importing an exported Markdown ZIP", async () => {
+  type TransferOptions = Parameters<typeof useNoteTransfer>[0];
+  let seq = 0;
+  const createNote = vi.fn<TransferOptions["client"]["createNote"]>(async ({ title }) => ({
+    id: `new-${++seq}`,
+    title,
+    type: "text",
+    content: null,
+    version: 1,
+    createdAt: "",
+    updatedAt: "",
+  }));
+  const updateNote = vi.fn().mockResolvedValue({});
+  const placementChildren = vi.fn(async () => [
+    { noteId: "new-1", placementId: "pl-1" },
+    { noteId: "new-2", placementId: "pl-2" },
+  ]);
+  const options: TransferOptions = {
+    client: {
+      createNote,
+      updateNote,
+      placementChildren,
+    } as unknown as TransferOptions["client"],
+    tree: [],
+    locale: "en",
+    refreshTree: vi.fn(),
+    session: {} as TransferOptions["session"],
+    unlocked: false,
+    onImportComplete: vi.fn(),
+  };
+
+  const archive = buildMarkdownExportArchive([
+    {
+      noteId: "old-root",
+      sourcePlacementId: "p-root",
+      parentSourceId: null,
+      title: "Root",
+      markdown: "See [[note:old-child|Child]] and [[note:external-id|Outside]].",
+    },
+    {
+      noteId: "old-child",
+      sourcePlacementId: "p-child",
+      parentSourceId: "p-root",
+      title: "Child",
+      markdown: "Back to [[note:old-root|Root]].",
+    },
+  ]);
+
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  let transfer: ReturnType<typeof useNoteTransfer>;
+  let importing: Promise<void> | undefined;
+
+  function Workspace() {
+    transfer = useNoteTransfer(options);
+    return createElement(WorkspaceLayout, {
+      treeCollapsed: false,
+      showInspector: false,
+      inspectorCollapsed: true,
+      hasWindowControls: false,
+      treePanelWidth: 250,
+      inspectorPanelWidth: 250,
+      importInputRef: transfer.importInputRef,
+      importAccept: ".md,.json,.zip",
+      onImport: (event) => {
+        importing = transfer.importNotes(event);
+      },
+      onDismissContextMenus: () => {},
+      children: null,
+    });
+  }
+
+  try {
+    await act(async () => {
+      root.render(createElement(Workspace));
+    });
+    const input = transfer!.importInputRef.current!;
+    const zipFile = new File([Uint8Array.from(archive).buffer], "Export.zip");
+    transfer!.openImportDialog("target-placement");
+    Object.defineProperty(input, "files", { get: () => [zipFile] });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await importing;
+
+    expect(updateNote).toHaveBeenCalledTimes(2);
+    const rootDoc = JSON.stringify(updateNote.mock.calls[0][1].content);
+    const childDoc = JSON.stringify(updateNote.mock.calls[1][1].content);
+    expect(rootDoc).toContain('"noteId":"new-2"');
+    expect(rootDoc).toContain('"noteId":"external-id"');
+    expect(childDoc).toContain('"noteId":"new-1"');
+  } finally {
+    await act(async () => root.unmount());
   }
 });

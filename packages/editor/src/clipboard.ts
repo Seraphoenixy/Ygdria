@@ -58,7 +58,7 @@ export function normalizePastedHtml(html: string): string {
       "img",
       "span",
     ],
-    ALLOWED_ATTR: ["href", "src", "alt", "colspan", "rowspan"],
+    ALLOWED_ATTR: ["href", "src", "alt", "colspan", "rowspan", "start", "type"],
   });
   const doc = new DOMParser().parseFromString(clean, "text/html");
   doc.querySelectorAll("*").forEach((el) => {

@@ -1,7 +1,9 @@
+import { useState } from "react";
 import {
   FolderPlus, FileCode2, Archive, ArchiveRestore, X, Copy,
   Trash2, FileText, Lock, Unlock, ScanSearch,
 } from "lucide-react";
+import type { StoredSettings } from "../../features/settings/settingsStore";
 import { t, type Locale } from "../../lib/i18n";
 import { effectiveSelectedPlacementIds } from "../../lib/tree-selection";
 import type { TreePlacement } from "../../types/workspace";
@@ -19,7 +21,7 @@ type TreeContextMenuProps = {
   onSetClipboard: (clipboard: { placements: TreePlacement[]; mode: "cut" | "copy" } | null) => void;
   onDelete: (placements: TreePlacement[]) => void;
   onPaste: (target: TreePlacement, mode: "inside" | "after") => void;
-  onExport: (placements: TreePlacement[]) => void;
+  onExport: (placements: TreePlacement[], format?: StoredSettings["transferFormat"]) => void;
   onImport: (targetPlacementId: string) => void;
   onOpenInNewTab?: (placement: TreePlacement) => void;
   onProtectSubtree?: (placement: TreePlacement, protect: boolean) => void;
@@ -39,6 +41,7 @@ export function TreeContextMenu({
   };
   const items = contextSelection(placement);
   const modifier = navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl";
+  const [exportExpanded, setExportExpanded] = useState(false);
 
   return (
     <div
@@ -110,7 +113,35 @@ export function TreeContextMenu({
         {t(locale, "pasteAfter")}
       </button>
       <div className="context-separator" />
-      <button role="menuitem" onClick={() => { onExport(items); onClose(); }}>{t(locale, "exportNotes")}</button>
+      <div
+        className="context-submenu-wrap"
+        onMouseEnter={() => setExportExpanded(true)}
+        onMouseLeave={() => setExportExpanded(false)}
+      >
+        <button
+          className="context-submenu-trigger"
+          role="menuitem"
+          aria-haspopup="menu"
+          aria-expanded={exportExpanded}
+          onClick={() => setExportExpanded((prev) => !prev)}
+        >
+          <span>{t(locale, "exportNotes")}</span>
+          <span className="context-submenu-arrow">&#9656;</span>
+        </button>
+        {exportExpanded && (
+          <div className="action-menu context-submenu" role="menu">
+            <button role="menuitem" onClick={() => { onExport(items, "markdown"); onClose(); }}>
+              {t(locale, "exportAsMarkdown")}
+            </button>
+            <button role="menuitem" onClick={() => { onExport(items, "html"); onClose(); }}>
+              {t(locale, "exportAsHtml")}
+            </button>
+            <button role="menuitem" onClick={() => { onExport(items, "json"); onClose(); }}>
+              {t(locale, "exportAsJson")}
+            </button>
+          </div>
+        )}
+      </div>
       <button role="menuitem" onClick={() => { onImport(placement.placementId); onClose(); }}>{t(locale, "importNotes")}</button>
       <div className="context-separator" />
       <button

@@ -329,4 +329,18 @@ describe("Markdown semantic fidelity", () => {
     expect(exported.markdown).toContain("visible");
     expect(exported.warnings.join(" ")).toContain("unknownMark");
   });
+
+  it("preserves ordered list type and start across body and table cells", () => {
+    const imported = markdownToTiptap(
+      '<ol type="a" start="2"><li><p>second</p></li></ol>\n\n<table><tr><td><ol style="list-style-type: upper-roman" start="4"><li><p>fourth</p></li></ol></td></tr></table>',
+    ).document;
+    const lists = nodes(imported, "orderedList");
+    expect(lists).toHaveLength(2);
+    expect(lists[0].attrs).toEqual({ start: 2, type: "a" });
+    expect(lists[1].attrs).toEqual({ start: 4, type: "I" });
+    const exported = tiptapToMarkdown(imported);
+    expect(exported.markdown).toContain('<ol start="2" type="a">');
+    expect(exported.markdown).toContain('<ol start="4" type="I">');
+    expect(canonical(roundTrip(imported as RichNode))).toEqual(canonical(imported));
+  });
 });

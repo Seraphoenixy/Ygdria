@@ -23,6 +23,26 @@ describe("Markdown conversion", () => {
     expect(markdown).toContain("| --- | --- |");
     expect((markdownToTiptap(markdown).document.content?.[0] as any)?.type).toBe("table");
   });
+  it("keeps note references with pipes inside table cells", () => {
+    const document = markdownToTiptap(
+      "| 相关链接 | 说明 |\n| --- | --- |\n| [[note:abc|8.01 - 非标称测试]] | 文本 |",
+    ).document;
+    const table = document.content?.[0] as any;
+    expect(table?.type).toBe("table");
+    const row = table.content[1];
+    expect(row.content).toHaveLength(2);
+    expect(row.content[0].content[0].content).toEqual([
+      { type: "noteReference", attrs: { noteId: "abc", title: "8.01 - 非标称测试" } },
+    ]);
+    expect(row.content[1].content[0].content).toEqual([{ type: "text", text: "文本" }]);
+  });
+  it("leaves note references outside table lines untouched", () => {
+    const document = markdownToTiptap("| 相关链接 |\n| --- |\n| 1 |\n\n[[note:abc|Title]]").document;
+    const paragraph = document.content?.[1] as any;
+    expect(paragraph.content).toEqual([
+      { type: "noteReference", attrs: { noteId: "abc", title: "Title" } },
+    ]);
+  });
   it("converts standard inline formatting and Trilium image HTML", () => {
     const document = markdownToTiptap("**bold** and *italic* with [link](https://example.com)\n\n<figure><img src=\"/image.png\"></figure>").document;
     const json = JSON.stringify(document);

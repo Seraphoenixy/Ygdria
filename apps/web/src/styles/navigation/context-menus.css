@@ -15,7 +15,8 @@
   background: #fff;
   box-shadow: 0 12px 30px rgba(24, 25, 29, 0.16);
 }
-.action-menu > button {
+.action-menu > button,
+.context-submenu-trigger {
   display: flex;
   width: 100%;
   min-height: 32px;
@@ -27,18 +28,38 @@
   text-align: left;
   background: transparent;
 }
-.action-menu > button:hover:not(:disabled) {
+.action-menu > button:hover:not(:disabled),
+.context-submenu-trigger:hover:not(:disabled),
+.context-submenu-wrap:hover > .context-submenu-trigger {
   background: #f0f0f2;
 }
 .action-menu > button:disabled {
   color: #a8a9ae;
   cursor: default;
 }
-.tree-context-menu,
+.tree-context-menu {
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: visible;
+}
 .tab-context-menu {
   max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px);
   overflow-y: auto;
+}
+.context-submenu-wrap {
+  position: relative;
+}
+.context-submenu-arrow {
+  margin-left: auto;
+  color: #9a9aa1;
+}
+.context-submenu {
+  position: absolute;
+  left: calc(100% - 4px);
+  top: -4px;
+  width: 210px;
+  z-index: 32;
 }
 .tree-toggle,
 .tree-icon,

@@ -4,6 +4,7 @@ import { StaticCodeBlock } from "./code-highlighting.js";
 import { YgdriaEditor } from "./YgdriaEditor.js";
 import katex from "katex";
 import { activateNoteReference } from "./NoteReference.js";
+import { orderedListType } from "./markdown-html.js";
 export function StaticDocument({ document, onNavigateNote }: { document: NoteContent; onNavigateNote?: (noteId: string) => void }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const hideAll = () => rootRef.current?.querySelectorAll("[data-ygdria-redacted].is-revealed").forEach((element) => element.classList.remove("is-revealed"));
@@ -48,7 +49,12 @@ function Node({ node }: { node: any }): React.ReactNode {
     return <Tag style={style}>{c}</Tag>;
   }
   if (node.type === "bulletList") return <ul>{c}</ul>;
-  if (node.type === "orderedList") return <ol>{c}</ol>;
+  if (node.type === "orderedList")
+    return (
+      <ol start={node.attrs?.start} type={orderedListType(node.attrs?.type)}>
+        {c}
+      </ol>
+    );
   if (node.type === "listItem") return <li>{c}</li>;
   if (node.type === "taskItem")
     return (
