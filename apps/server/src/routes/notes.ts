@@ -1,9 +1,12 @@
 import type { FastifyInstance } from "fastify";
-import { decodeStoredContent, type ContentCodec } from "@ygdria/database";
+import { decodeStoredContent, getMaxChangeId, type ContentCodec } from "@ygdria/database";
 import type { NoteService } from "@ygdria/domain";
 import { NotFoundError, ConflictError } from "@ygdria/domain";
 import {
   createNoteSchema,
+  noteSearchQuerySchema,
+  tagStatsQuerySchema,
+  type NoteSearchQuery,
   archiveNoteSchema,
   movePlacementsSchema,
   placementSchema,
@@ -24,11 +27,14 @@ export function registerNoteRoutes(app: FastifyInstance, deps: NoteRouteDeps) {
 
   // AUTOINCREMENT's sequence survives pruning and is cheap to poll independently
   // of remote sync. External adapters write the same domain change log.
-  app.get("/api/v1/tree/version", async () => {
-    return sqlite.prepare("SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name='sync_change_log'),0) version").get() as {version:number};
-  });
-
-  app.get("/api/v1/tree", async () => notes.tree());
+  app.get("/api/v1/tree/version", async () => ({ version: getMaxChangeId(sqlite) }));
+  const versionedTree = sqlite.transaction(() => ({
+    version: getMaxChangeId(sqlite),
+    items: notes.tree(),
+  }));
+  app.get("/api/v1/tree", async (req) =>
+    (req.query as { withVersion?: string }).withVersion === "1" ? versionedTree() : notes.tree(),
+  );
 
   app.get("/api/v1/placements/:id/children", async (req) =>
     notes.children((req.params as { id: string }).id),
@@ -205,16 +211,19 @@ export function registerNoteRoutes(app: FastifyInstance, deps: NoteRouteDeps) {
   );
 
   app.get("/api/v1/search", async (req) => {
-    const query = String((req.query as { q?: string }).q ?? "");
-    const includeArchived = String((req.query as { includeArchived?: string }).includeArchived ?? "") === "true";
-    const tagMatch = query.trim().match(/^tag:(.+)$/);
-    if (tagMatch) {
-      return notes.searchByTag(tagMatch[1].trim());
+    const input: NoteSearchQuery = parse(noteSearchQuerySchema, req.query);
+    const shorthand = input.q?.match(/^tag:(.+)$/);
+    if (shorthand && !input.tag) {
+      input.tag = shorthand[1].trim();
+      input.q = "";
     }
-    return notes.search(query, includeArchived);
+    const page = notes.searchPage(input);
+    return input.limit !== undefined || input.offset !== undefined ? page : page.items;
   });
 
-  app.get("/api/v1/tags", async () => notes.tagStats());
+  app.get("/api/v1/tags", async (req) =>
+    notes.tagStats(parse(tagStatsQuerySchema, req.query).placementId),
+  );
 
   app.get("/api/v1/history", async (req) => {
     const limit = Number((req.query as { limit?: string }).limit ?? 200);

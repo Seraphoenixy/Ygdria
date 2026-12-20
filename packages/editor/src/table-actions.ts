@@ -1,5 +1,7 @@
 import type { Editor } from "@tiptap/core";
-import type { EditorState } from "@tiptap/pm/state";
+import { closeHistory } from "@tiptap/pm/history";
+import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Selection, type EditorState } from "@tiptap/pm/state";
 import { CellSelection, isInTable, selectedRect } from "@tiptap/pm/tables";
 
 export type TableSelectionKind = "row" | "column" | "table";
@@ -12,6 +14,7 @@ export interface TableActions {
   addColumnBefore: () => void;
   addColumnAfter: () => void;
   deleteColumn: () => void;
+  resetWidths: () => void;
   selectRow: () => void;
   selectColumn: () => void;
   selectTable: () => void;
@@ -53,6 +56,34 @@ export const selectTableColumn = (editor: Editor | null | undefined): void => di
 /** Select every cell of the table containing the cursor. */
 export const selectTable = (editor: Editor | null | undefined): void => dispatchTableSelection(editor, "table");
 
+/** Clear every visual column in one undo step, retaining spans and the selection. */
+export function resetTableWidths(editor: Editor | null | undefined): void {
+  if (!editor || editor.isDestroyed || !editor.isEditable || !isInTable(editor.state)) return;
+  const { state } = editor;
+  const { table, tableStart } = selectedRect(state);
+  const rows: ProseMirrorNode[] = [];
+  let changed = false;
+  table.forEach((row) => {
+    const cells: ProseMirrorNode[] = [];
+    let rowChanged = false;
+    row.forEach((cell) => {
+      if (cell.attrs.colwidth == null) {
+        cells.push(cell);
+        return;
+      }
+      cells.push(cell.type.create({ ...cell.attrs, colwidth: null }, cell.content, cell.marks));
+      rowChanged = true;
+    });
+    changed ||= rowChanged;
+    rows.push(rowChanged ? row.copy(Fragment.fromArray(cells)) : row);
+  });
+  if (!changed) return;
+  const tr = closeHistory(state.tr).replaceWith(tableStart, tableStart + table.content.size, rows);
+  tr.setSelection(Selection.fromJSON(tr.doc, state.selection.toJSON()));
+  tr.setStoredMarks(state.storedMarks);
+  editor.view.dispatch(tr);
+}
+
 export function getTableActions(editor: Editor | null | undefined): TableActions {
   const isInTableActive = editor?.isActive("table") ?? false;
 
@@ -64,6 +95,7 @@ export function getTableActions(editor: Editor | null | undefined): TableActions
     addColumnBefore: () => editor?.chain().focus().addColumnBefore().run(),
     addColumnAfter: () => editor?.chain().focus().addColumnAfter().run(),
     deleteColumn: () => editor?.chain().focus().deleteColumn().run(),
+    resetWidths: () => resetTableWidths(editor),
     selectRow: () => selectTableRow(editor),
     selectColumn: () => selectTableColumn(editor),
     selectTable: () => selectTable(editor),
@@ -78,6 +110,12 @@ export const TABLE_ACTION_LABELS = {
     addColumnBefore: "在左侧插入列",
     addColumnAfter: "在右侧插入列",
     deleteColumn: "删除当前列",
+    resetWidths: "恢复自动列宽",
+    freezeHeader: "冻结表头",
+    freezeColumn: "冻结首列",
+    expandTable: "展开表格",
+    closeTable: "收起表格",
+    tablePreview: "表格阅读视图",
     selectRow: "选择当前行",
     selectColumn: "选择当前列",
     selectTable: "选择整个表格",
@@ -90,6 +128,12 @@ export const TABLE_ACTION_LABELS = {
     addColumnBefore: "Insert column left",
     addColumnAfter: "Insert column right",
     deleteColumn: "Delete column",
+    resetWidths: "Reset to automatic column widths",
+    freezeHeader: "Freeze header",
+    freezeColumn: "Freeze first column",
+    expandTable: "Expand table",
+    closeTable: "Collapse table",
+    tablePreview: "Table reading view",
     selectRow: "Select row",
     selectColumn: "Select column",
     selectTable: "Select table",

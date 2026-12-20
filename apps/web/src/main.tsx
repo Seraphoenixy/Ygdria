@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Server } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Capacitor } from "@capacitor/core";
@@ -87,16 +88,20 @@ function MobileEndpointGate() {
     <main className="device-access-shell">
       <section className="device-access-card" aria-labelledby="mobile-server-title">
         <form onSubmit={submit}>
+          <div className="device-access-icon"><Server size={24} /></div>
           <div>
-            <h1 id="mobile-server-title">{t(locale, "deviceAccessLogin")}</h1>
+            <h1 id="mobile-server-title">{t(locale, "mobileConnect")}</h1>
             <p>{t(locale, "mobileServerDesc")}</p>
           </div>
           <label>
             <span>{t(locale, "mobileServerUrlLabel")}</span>
             <input
-              autoFocus
               type="url"
               inputMode="url"
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="go"
+              autoComplete="url"
               value={serverUrl}
               placeholder={t(locale, "serverUrlPlaceholder")}
               onChange={(event) => {

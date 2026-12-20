@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { YgdriaClient } from "@ygdria/api-client";
-import type { TreePlacement } from "../../types/workspace";
+import type { TreeIndex } from "../../lib/tree-index";
 import { ancestorChain } from "../../lib/tree-paths";
 import { clipboardAdapter } from "../../lib/clipboard";
 import type { ProtectedClientSession, ProtectedPayload } from "../../lib/client-crypto";
@@ -10,7 +10,7 @@ import { t, type Locale } from "../../lib/i18n";
 
 type Props = {
   article: RefObject<HTMLElement | null>;
-  childrenByParent: Map<string | null, TreePlacement[]>;
+  index: TreeIndex;
   locale: Locale;
   client: YgdriaClient;
   session?: ProtectedClientSession;
@@ -80,7 +80,7 @@ function useProtectedPreview(session: ProtectedClientSession | undefined, cipher
 
 export function LinkPreview({
   article,
-  childrenByParent,
+  index: { byId, firstLive },
   locale,
   client,
   session,
@@ -91,24 +91,12 @@ export function LinkPreview({
   const [copyState, setCopyState] = useState<"linkCopy" | "linkCopied" | "clipboardAccessDenied">(
     "linkCopy",
   );
-  const { byId, byNote } = useMemo(() => {
-    const byId = new Map<string, TreePlacement>();
-    const byNote = new Map<string, TreePlacement>();
-    for (const siblings of childrenByParent.values()) {
-      for (const item of siblings) {
-        if (item.isTrash || item.isTrashed) continue;
-        byId.set(item.placementId, item);
-        if (!byNote.has(item.noteId)) byNote.set(item.noteId, item);
-      }
-    }
-    return { byId, byNote };
-  }, [childrenByParent]);
 
   useEffect(() => {
     const root = article.current;
     if (!root) return;
     function decorate(link: HTMLElement) {
-      const target = byNote.get(link.dataset.noteId!);
+      const target = firstLive(link.dataset.noteId!);
       const state = target?.isProtected ? "protected" : !target && byId.size ? "missing" : "";
       if (state) link.dataset.linkState = state;
       else delete link.dataset.linkState;
@@ -125,7 +113,7 @@ export function LinkPreview({
     });
     observer.observe(root, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [article, byId, byNote]);
+  }, [article, byId, firstLive]);
 
   useEffect(() => {
     const root = article.current;
@@ -233,7 +221,7 @@ export function LinkPreview({
   }, [article]);
 
   const id = anchor?.dataset.noteId;
-  const placement = id ? byNote.get(id) : undefined;
+  const placement = id ? firstLive(id) : undefined;
   const missing = Boolean(id && byId.size && !placement);
   const decrypted = useProtectedPreview(
     session,

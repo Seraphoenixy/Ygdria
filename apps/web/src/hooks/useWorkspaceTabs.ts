@@ -6,6 +6,8 @@ type UseWorkspaceTabsOptions = {
   onActivate: (tab: WorkspaceTab | undefined, editing?: boolean) => void;
 };
 
+export type SearchPreset = { tag?: string; placementId?: string; includeArchived?: boolean };
+
 export function resolveTabEditing(editable: boolean, saved?: boolean, requested?: boolean) {
   return editable && (requested === true || saved === true);
 }
@@ -33,6 +35,7 @@ function readWindowTab(): WorkspaceTab | undefined {
 export function useWorkspaceTabs({ onActivate }: UseWorkspaceTabsOptions) {
   const [tabs, setTabs] = useState<WorkspaceTab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string>();
+  const [searchPreset, setSearchPreset] = useState<SearchPreset>();
   const [pinnedTabIds, setPinnedTabIds] = useState<Set<string>>(new Set());
   const [closedTabs, setClosedTabs] = useState<WorkspaceTab[]>([]);
   const newTabSequence = useRef(0);
@@ -87,7 +90,9 @@ export function useWorkspaceTabs({ onActivate }: UseWorkspaceTabsOptions) {
     activateTab(tab);
   };
   const openSettings = () => openSingletonTab({ id: "settings", kind: "settings" });
-  const openSearch = (options: { replaceActiveNewTab?: boolean } = {}) => {
+  const openSearch = (options: SearchPreset & { replaceActiveNewTab?: boolean } = {}) => {
+    if (options.tag || options.placementId) setSearchPreset({ ...options });
+    else if (!tabs.some((tab) => tab.id === "search")) setSearchPreset(undefined);
     const searchTab: WorkspaceTab = { id: "search", kind: "search" };
     const activeIndex = tabs.findIndex((item) => item.id === activeTabId);
     const active = tabs[activeIndex];
@@ -173,7 +178,7 @@ export function useWorkspaceTabs({ onActivate }: UseWorkspaceTabsOptions) {
 
   return {
     tabs, activeTab, activeTabId, settingsOpen, pinnedTabIds, closedTabs,
-    activateTab, openNote, openSettings, openSearch, openHistory, openArchive, openAttachments, openGraph, openNewTab,
+    activateTab, openNote, openSettings, openSearch, searchPreset, openHistory, openArchive, openAttachments, openGraph, openNewTab,
     closeTab, closeTabs, togglePin, reopenClosedTab, openTabInNewWindow, clearTabs, moveTab,
   };
 }

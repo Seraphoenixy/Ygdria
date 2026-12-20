@@ -25,10 +25,7 @@ export interface AttachmentRouteDeps {
 export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentRouteDeps) {
   const { attachments, sqlite, attachmentRoot, recordOutbound } = deps;
 
-  app.get("/api/v1/attachments", async () => ({
-    attachments: attachments.listAttachments(),
-    unusedCount: attachments.countUnusedAttachments(),
-  }));
+  app.get("/api/v1/attachments", async () => attachments.attachmentOverview());
 
   app.get("/api/v1/attachments/unused/count", async () => ({
     count: attachments.countUnusedAttachments(),

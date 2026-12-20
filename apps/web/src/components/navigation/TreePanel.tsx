@@ -4,6 +4,7 @@ import { t, type Locale } from "../../lib/i18n";
 import type { TreePlacement, WorkspaceTab } from "../../types/workspace";
 import { NoteTree } from "./NoteTree";
 import { ancestorChain, computeAutoExpansion } from "../../lib/tree-paths";
+import { focusedTree, matchingPaths, treeIndex } from "../../lib/tree-index";
 
 /** Number of deliberate tree operations elsewhere before a stale auto-expanded
  * branch is reclaimed by auto-collapse. */
@@ -33,6 +34,7 @@ function QuickButton({ label, active = false, className = "", disabled = false, 
 }
 
 type TreePanelProps = {
+  phone: boolean;
   locale: Locale;
   tree: TreePlacement[];
   tabs: WorkspaceTab[];
@@ -80,6 +82,7 @@ type TreePanelProps = {
 };
 
 export function TreePanel({
+  phone,
   locale, tree, tabs, selected, selectedPlacementId, selectedPlacementIds,
   activeTabId, settingsOpen,
   collapsed, creatingNote, onCreateNote, onSelectPlacement,
@@ -103,24 +106,7 @@ export function TreePanel({
   const suppressNextMoveAutoExpandRef = useRef(false);
   const previousTreeRef = useRef(tree);
 
-  const childrenByParent = useMemo(() => {
-    const byParent = new Map<string | null, TreePlacement[]>();
-    for (const placement of tree) {
-      const key = placement.parentPlacementId ?? null;
-      byParent.set(key, [...(byParent.get(key) ?? []), placement]);
-    }
-    return byParent;
-  }, [tree]);
-
-  // Build lookup maps for tree-path calculations.
-  const byId = useMemo(() => new Map(tree.map((item: TreePlacement) => [item.placementId, item])), [tree]);
-  const byNoteId = useMemo(() => {
-    const map = new Map<string, TreePlacement[]>();
-    for (const item of tree) {
-      map.set(item.noteId, [...(map.get(item.noteId) ?? []), item]);
-    }
-    return map;
-  }, [tree]);
+  const { byId, byNoteId, childrenByParent, rootIds } = treeIndex(tree);
 
   // ── Focused subtree (hoisting) ─────────────────────────────────────
   // While focused, the tree shows only the focused placement's subtree; the
@@ -129,28 +115,14 @@ export function TreePanel({
   const focusedPlacement = focusedPlacementId ? byId.get(focusedPlacementId) : undefined;
   useEffect(() => {
     // Auto-exit when the focused placement disappears (deleted, trashed…).
-    if (focusedPlacementId && !focusedPlacement) onFocusPlacement(undefined);
+    if (focusedPlacementId && (!focusedPlacement || focusedPlacement.isTrashed || focusedPlacement.isTrash))
+      onFocusPlacement(undefined);
   }, [focusedPlacementId, focusedPlacement, onFocusPlacement]);
 
-  const visibleTree = useMemo(() => {
-    if (!focusedPlacementId) return tree;
-    const inside = new Set<string>([focusedPlacementId]);
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const placement of tree) {
-        if (!inside.has(placement.placementId) && placement.parentPlacementId && inside.has(placement.parentPlacementId)) {
-          inside.add(placement.placementId);
-          changed = true;
-        }
-      }
-    }
-    return tree
-      .filter((placement) => inside.has(placement.placementId))
-      .map((placement) =>
-        placement.placementId === focusedPlacementId ? { ...placement, parentPlacementId: null } : placement,
-      );
-  }, [focusedPlacementId, tree]);
+  const visibleTree = useMemo(
+    () => focusedTree(tree, focusedPlacementId),
+    [focusedPlacementId, tree],
+  );
 
   const focusBreadcrumb = useMemo(
     () => (focusedPlacementId ? ancestorChain(focusedPlacementId, byId) : []),
@@ -176,16 +148,6 @@ export function TreePanel({
     if (!selectedPlacementId) return new Set<string>();
     return new Set(ancestorChain(selectedPlacementId, byId));
   }, [selectedPlacementId, byId]);
-
-  // Root placements that must always stay expanded.
-  const rootIds = useMemo(
-    () => new Set(
-      tree
-        .filter((item) => item.parentPlacementId === null || item.isSystem || item.isCalendar)
-        .map((item) => item.placementId),
-    ),
-    [tree],
-  );
 
   const isSearching = search.trim().length > 0;
 
@@ -219,16 +181,6 @@ export function TreePanel({
     <RefreshCw />
   );
   const syncClassName = `sync-shortcut sync-${hasSyncError ? "error" : syncing ? "syncing" : syncState}`;
-
-  const matchesSearch = (placement: TreePlacement): boolean => {
-    const term = search.trim().toLocaleLowerCase();
-    if (!term) return true;
-    const title = placement.isProtected
-      ? (decryptedTitles.get(placement.noteId) ?? "")
-      : placement.title;
-    if (title.toLocaleLowerCase().includes(term)) return true;
-    return (childrenByParent.get(placement.placementId) ?? []).some(matchesSearch);
-  };
 
   // ── Auto-expansion from open note tabs ──────────────────────────────
   // Opening a note reveals its path immediately. Paths that are no longer
@@ -333,27 +285,18 @@ export function TreePanel({
     }
   };
 
-  // ── Search temporary expansion ──────────────────────────────────────
-  // When searching, temporarily expand ancestors of all matching items so
-  // they are visible in the tree. Uses matchesSearch (which includes
-  // descendant matches) so ancestors of indirectly matching nodes are also
-  // expanded. When search is cleared, the auto-expansion effect above kicks
-  // back in.
   const searchExpanded = useMemo(() => {
-    if (!isSearching) return null;
-    const temp = new Set<string>();
-    for (const placement of tree) {
-      if (matchesSearch(placement)) {
-        temp.add(placement.placementId);
-        let parentId = placement.parentPlacementId;
-        while (parentId) {
-          temp.add(parentId);
-          parentId = byId.get(parentId)?.parentPlacementId ?? null;
-        }
-      }
-    }
-    return temp;
-  }, [isSearching, tree, byId, matchesSearch]);
+    const term = search.trim().toLocaleLowerCase();
+    if (!term) return null;
+    return matchingPaths(byId, (placement) => {
+      const title = placement.isProtected
+        ? (decryptedTitles.get(placement.noteId) ?? "")
+        : placement.title;
+      return title.toLocaleLowerCase().includes(term);
+    });
+  }, [byId, search, decryptedTitles]);
+  const matchesSearch = (placement: TreePlacement) =>
+    searchExpanded === null || searchExpanded.has(placement.placementId);
 
   // Merge auto/auto+user expansion with search expansion.
   const effectiveExpanded = useMemo(() => {
@@ -370,7 +313,7 @@ export function TreePanel({
 
   return (
     <>
-      <nav className="quickbar" aria-label={t(locale, "quickActions")}>
+      {!phone && <nav className="quickbar" aria-label={t(locale, "quickActions")}>
         <div className="quickbar-top">
           <button
             className="quickbar-brand"
@@ -480,85 +423,93 @@ export function TreePanel({
             <ChevronsLeft />
           </QuickButton>
         </div>
-      </nav>
+      </nav>}
       <aside id="note-tree-panel" className="note-tree-panel">
-        <div className="mobile-tree-actions">
-          <button
-            type="button"
-            aria-label={t(locale, "quickHome")}
-            title={t(locale, "quickHome")}
-            onClick={onNavigateHome}
-          >
-            <Home size={20} />
-          </button>
-          <button
-            type="button"
-            disabled={creatingNote}
-            aria-label={t(locale, "quickNewNote")}
-            title={t(locale, "quickNewNote")}
-            onClick={() => onCreateNote()}
-          >
-            <FilePlus2 size={20} />
-          </button>
-          <button
-            type="button"
-            aria-label={t(locale, "quickTodayNote")}
-            title={t(locale, "quickTodayNote")}
-            onClick={onOpenTodayNote}
-          >
-            <Calendar size={20} />
-          </button>
-          <button
-            type="button"
-            aria-label={t(locale, "attachments")}
-            title={t(locale, "attachments")}
-            className={activeTabId === "attachments" ? "active" : ""}
-            onClick={() => { if (activeTabId === "attachments") onCloseAttachments(); else onOpenAttachments(); }}
-          >
-            <Paperclip size={20} />
-          </button>
-          <button
-            type="button"
-            aria-label={protectedSession.unlocked
-              ? t(locale, "lockProtectedSession")
-              : protectedSession.configured
-                ? t(locale, "unlockProtectedSession")
-                : t(locale, "setupProtectedSession")}
-            title={protectedSession.unlocked
-              ? t(locale, "lockProtectedSession")
-              : protectedSession.configured
-                ? t(locale, "unlockProtectedSession")
-                : t(locale, "setupProtectedSession")}
-            className={protectedSession.unlocked ? "active" : ""}
-            onClick={onProtectedSessionToggle}
-          >
-            {protectedSession.unlocked ? <Unlock size={20} /> : <Lock size={20} />}
-          </button>
-          {window.ygdria && (
+        {phone && <>
+          <div className="mobile-drawer-heading">
+            <strong>{t(locale,"knowledgeBase")}</strong>
+            <button type="button" onClick={onToggleCollapse} aria-label={t(locale,"closeNoteTree")}><ChevronsLeft size={20}/></button>
+          </div>
+          <div className="mobile-tree-actions" onClick={(event) => {
+            if ((event.target as Element).closest("button")) onToggleCollapse();
+          }}>
             <button
               type="button"
-              disabled={syncing}
-              aria-label={syncTooltip}
-              title={syncTooltip}
-              className={syncClassName}
-              onClick={onSync}
+              aria-label={t(locale, "quickHome")}
+              title={t(locale, "quickHome")}
+              onClick={onNavigateHome}
             >
-              {React.cloneElement(syncIcon, { size: 20 })}
+              <Home size={20} />
             </button>
-          )}
-          {window.ygdria && syncConflictCount ? syncConflictCount > 0 && (
             <button
               type="button"
-              aria-label={t(locale, "syncConflictsTitle")}
-              title={t(locale, "syncConflictsTitle")}
-              className="sync-shortcut sync-conflict-badge"
-              onClick={onShowSyncConflicts}
+              disabled={creatingNote}
+              aria-label={t(locale, "quickNewNote")}
+              title={t(locale, "quickNewNote")}
+              onClick={() => onCreateNote()}
             >
-              <AlertTriangle size={20} />
-              <span className="sync-conflict-count">{syncConflictCount}</span>
+              <FilePlus2 size={20} />
             </button>
-          ) : null}
-        </div>
+            <button
+              type="button"
+              aria-label={t(locale, "quickTodayNote")}
+              title={t(locale, "quickTodayNote")}
+              onClick={onOpenTodayNote}
+            >
+              <Calendar size={20} />
+            </button>
+            <button
+              type="button"
+              aria-label={t(locale, "attachments")}
+              title={t(locale, "attachments")}
+              className={activeTabId === "attachments" ? "active" : ""}
+              onClick={() => { if (activeTabId === "attachments") onCloseAttachments(); else onOpenAttachments(); }}
+            >
+              <Paperclip size={20} />
+            </button>
+            <button
+              type="button"
+              aria-label={protectedSession.unlocked
+                ? t(locale, "lockProtectedSession")
+                : protectedSession.configured
+                  ? t(locale, "unlockProtectedSession")
+                  : t(locale, "setupProtectedSession")}
+              title={protectedSession.unlocked
+                ? t(locale, "lockProtectedSession")
+                : protectedSession.configured
+                  ? t(locale, "unlockProtectedSession")
+                  : t(locale, "setupProtectedSession")}
+              className={protectedSession.unlocked ? "active" : ""}
+              onClick={onProtectedSessionToggle}
+            >
+              {protectedSession.unlocked ? <Unlock size={20} /> : <Lock size={20} />}
+            </button>
+            {window.ygdria && (
+              <button
+                type="button"
+                disabled={syncing}
+                aria-label={syncTooltip}
+                title={syncTooltip}
+                className={syncClassName}
+                onClick={onSync}
+              >
+                {React.cloneElement(syncIcon, { size: 20 })}
+              </button>
+            )}
+            {window.ygdria && syncConflictCount ? syncConflictCount > 0 && (
+              <button
+                type="button"
+                aria-label={t(locale, "syncConflictsTitle")}
+                title={t(locale, "syncConflictsTitle")}
+                className="sync-shortcut sync-conflict-badge"
+                onClick={onShowSyncConflicts}
+              >
+                <AlertTriangle size={20} />
+                <span className="sync-conflict-count">{syncConflictCount}</span>
+              </button>
+            ) : null}
+          </div>
+        </>}
         {focusedPlacement && (
           <nav className="tree-focus-bar" aria-label={t(locale, "focusNote")}>
             <button
@@ -599,8 +550,9 @@ export function TreePanel({
             aria-label={t(locale, "searchNotes")}
           />
         </div>
-        <nav className="note-tree" aria-label="Note tree">
+        <nav className="note-tree" aria-label={t(locale,"noteTree")}>
           <NoteTree
+            phone={phone}
             placements={visibleTree}
             expanded={effectiveExpanded}
             search={search}
@@ -619,7 +571,7 @@ export function TreePanel({
               // regardless of toggle state.
               const hasChildren = (childrenByParent.get(placement.placementId)?.length ?? 0) > 0;
               const isPlainClick = event.button === 0 && !event.shiftKey && !event.ctrlKey && !event.metaKey;
-              if (isPlainClick && !isSearching && hasChildren && placement.placementId === selectedPlacementId) {
+              if (!phone && isPlainClick && !isSearching && hasChildren && placement.placementId === selectedPlacementId) {
                 setUserExpanded((current) => {
                   const next = new Set(current);
                   next.has(placement.placementId) ? next.delete(placement.placementId) : next.add(placement.placementId);

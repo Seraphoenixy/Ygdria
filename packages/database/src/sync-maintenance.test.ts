@@ -19,16 +19,12 @@ import { applyMigrations } from "./migrations.js";
 import {
   activeSyncBoundary,
   advanceCursor,
-  canCompletePeerRebaseline,
   clearPeerRebaseline,
   countRebaselineRequired,
   expireInactivePeers,
   getCursor,
   getMaxChangeId,
-  isPeerRebaselineRequired,
   listPeerCursors,
-  listRebaselineRequiredPeers,
-  markPeerSnapshotCompleted,
   pruneChangeLog,
   recordChange,
   touchPeerActivity,
@@ -691,6 +687,6 @@ describe("upgrading a v11 database", () => {
     applyMigrations(sqlite);
 
     expect(getCursor(sqlite, "desktop")).toMatchObject({ lastAdvanceId: 3 });
-    expect(sqlite.prepare("SELECT COUNT(*) c FROM schema_migrations").get()).toEqual({ c: 13 });
+    expect(sqlite.prepare("SELECT COUNT(*) c FROM schema_migrations").get()).toEqual({ c: 14 });
   });
 });

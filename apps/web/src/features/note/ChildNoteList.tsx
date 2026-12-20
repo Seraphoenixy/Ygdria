@@ -1,10 +1,28 @@
-import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { YgdriaClient } from "@ygdria/api-client";
 import { StaticDocument } from "@ygdria/editor";
 import { ChevronRight, FileText, MoreVertical } from "lucide-react";
 import { t, type Locale } from "../../lib/i18n";
 import type { TreePlacement } from "../../types/workspace";
+
+function ChildPreview({ noteId, client, locale, onNavigateNote }: {
+  noteId: string;
+  client: YgdriaClient;
+  locale: Locale;
+  onNavigateNote?: (noteId: string) => void;
+}) {
+  const preview = useQuery({
+    queryKey: ["note", noteId, false],
+    queryFn: () => client.getNote(noteId),
+    staleTime: 15_000,
+  });
+  if (preview.isLoading) return <p>{t(locale, "loading")}</p>;
+  const content = preview.data?.content;
+  return content && typeof content === "object"
+    ? <StaticDocument document={content} onNavigateNote={onNavigateNote} />
+    : null;
+}
 
 export function ChildNoteList({
   children,
@@ -24,30 +42,8 @@ export function ChildNoteList({
   onNavigateNote?: (noteId: string) => void;
 }) {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  const allPlacements = useMemo(
-    () => [...childrenByParent.values()].flat(),
-    [childrenByParent],
-  );
-  const expandedPlacements = allPlacements.filter(
-    (item) => expandedIds.has(item.placementId) && !item.isSystem && !item.isTrash && !item.isTrashed,
-  );
-  const previews = useQuery({
-    queryKey: ["child-note-previews", expandedPlacements.map((item) => item.placementId)],
-    queryFn: async () => Promise.all(
-      expandedPlacements.map(async (placement) => ({
-        placementId: placement.placementId,
-        note: await client.getNote(placement.noteId),
-      })),
-    ),
-    enabled: expandedPlacements.length > 0,
-  });
-  const previewByPlacementId = useMemo(
-    () => new Map((previews.data ?? []).map((item) => [item.placementId, item.note])),
-    [previews.data],
-  );
   const nestedChildren = (placementId: string) => (childrenByParent.get(placementId) ?? [])
-    .filter((item) => !item.isSystem && !item.isTrash && !item.isTrashed)
-    .sort((a, b) => a.position - b.position);
+    .filter((item) => !item.isSystem && !item.isTrash && !item.isTrashed);
   const toggle = (placementId: string) => setExpandedIds((current) => {
     const next = new Set(current);
     next.has(placementId) ? next.delete(placementId) : next.add(placementId);
@@ -55,8 +51,7 @@ export function ChildNoteList({
   });
   const renderItem = (placement: TreePlacement): ReactNode => {
     const expanded = expandedIds.has(placement.placementId);
-    const nested = nestedChildren(placement.placementId);
-    const preview = previewByPlacementId.get(placement.placementId);
+    const nested = expanded ? nestedChildren(placement.placementId) : [];
     return (
       <li key={placement.placementId} className={expanded ? "expanded" : ""}>
         <div className="child-note-row">
@@ -73,7 +68,14 @@ export function ChildNoteList({
         </div>
         {expanded && (
           <div className="child-note-preview">
-            {previews.isLoading ? <p>{t(locale, "loading")}</p> : preview && preview.content && typeof preview.content === "object" ? <StaticDocument document={preview.content} onNavigateNote={onNavigateNote} /> : null}
+            {!placement.isProtected && (
+              <ChildPreview
+                noteId={placement.noteId}
+                client={client}
+                locale={locale}
+                onNavigateNote={onNavigateNote}
+              />
+            )}
             {nested.length > 0 && <ul className="child-note-nested">{nested.map(renderItem)}</ul>}
           </div>
         )}

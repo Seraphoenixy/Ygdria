@@ -190,10 +190,11 @@ export function useNoteDrafts(
           entry.base = updated;
           const query = { queryKey: ["note", id] };
           await cache.cancelQueries(query);
+          // The PATCH response contains the committed note. External writes
+          // are observed by useWorkspaceChanges after the draft is released.
           cache.setQueriesData(query, (value: NoteResponse | undefined) =>
             value?.id === id ? updated : value,
           );
-          void cache.invalidateQueries(query);
           void cache.invalidateQueries({ queryKey: ["history"] });
           void cache.invalidateQueries({ queryKey: ["relations"] });
           if (patch.title !== undefined || patch.contentCiphertext !== undefined)

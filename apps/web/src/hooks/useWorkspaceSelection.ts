@@ -4,6 +4,7 @@ import type { Locale } from "../lib/i18n";
 import { t } from "../lib/i18n";
 import { effectiveSelectedPlacementIds, toggleSelectedPlacementId } from "../lib/tree-selection";
 import { resolveActivePlacement } from "../lib/tree-paths";
+import { treeIndex } from "../lib/tree-index";
 import type { TreePlacement, WorkspaceTab } from "../types/workspace";
 
 type UseWorkspaceSelectionOptions = {
@@ -55,23 +56,14 @@ export function useWorkspaceSelection({
   openNote,
   noteData,
 }: UseWorkspaceSelectionOptions) {
-  const childrenByParent = useMemo(() => {
-    const byParent = new Map<string | null, TreePlacement[]>();
-    for (const placement of treeData ?? []) {
-      const key = placement.parentPlacementId ?? null;
-      byParent.set(key, [...(byParent.get(key) ?? []), placement]);
-    }
-    return byParent;
-  }, [treeData]);
+  const { byId, byNoteId, childrenByParent, firstLive } = treeIndex(treeData);
 
   const currentPlacement = useMemo(() => {
-    const placements = treeData ?? [];
-    return (
-      placements.find(
-        (item) => item.placementId === selectedPlacementId && item.noteId === selected,
-      ) ?? placements.find((item) => item.noteId === selected && !item.isTrashed && !item.isTrash)
-    );
-  }, [treeData, selected, selectedPlacementId]);
+    if (!selected) return;
+    const explicit = selectedPlacementId ? byId.get(selectedPlacementId) : undefined;
+    if (explicit?.noteId === selected) return explicit;
+    return firstLive(selected);
+  }, [byId, firstLive, selected, selectedPlacementId]);
 
   // Tabs identify notes, while the tree selection identifies placements.
   // Synchronize the active tab to its placement so the tree shows the active
@@ -82,7 +74,7 @@ export function useWorkspaceSelection({
       activeTab.noteId,
       activeTab.isTrashed,
       activeTab.placementId,
-      treeData ?? [],
+      byNoteId.get(activeTab.noteId) ?? [],
     );
     if (!placement) return;
 
@@ -90,12 +82,11 @@ export function useWorkspaceSelection({
     setSelectedPlacementId(placement.placementId);
     setSelectionParentId(placement.parentPlacementId);
     setSelectionAnchorId(placement.placementId);
-  }, [activeTab, treeData, setSelectedPlacementIds, setSelectedPlacementId, setSelectionParentId, setSelectionAnchorId]);
+  }, [activeTab, byNoteId, setSelectedPlacementIds, setSelectedPlacementId, setSelectionParentId, setSelectionAnchorId]);
 
   const noteBreadCrumb = useMemo(() => {
     if (!treeData) return [];
-    const root = treeData.find((p) => p.parentPlacementId === null);
-    const byId = new Map(treeData.map((p: TreePlacement) => [p.placementId, p]));
+    const root = childrenByParent.get(null)?.[0];
     const base = root
       ? [
           {
@@ -112,6 +103,8 @@ export function useWorkspaceSelection({
       return [...base, { type: "page" as const, title: t(locale, "searchTitle") }];
     if (activeTabId === "archive")
       return [...base, { type: "page" as const, title: t(locale, "archivedNotes") }];
+    if (activeTabId === "graph")
+      return [...base, { type: "page" as const, title: t(locale, "graphView") }];
     if (activeTabId === "attachments")
       return [...base, { type: "page" as const, title: t(locale, "attachments") }];
     if (activeTab?.kind === "new")
@@ -127,22 +120,19 @@ export function useWorkspaceSelection({
       const title = cur.isProtected
         ? (decryptedTitles.get(cur.noteId) ?? `[${t(locale, "protectedNote")}]`)
         : cur.title;
-      chain.unshift({ type: "note", placementId: cur.placementId, noteId: cur.noteId, title });
+      chain.push({ type: "note", placementId: cur.placementId, noteId: cur.noteId, title });
       if (!cur.parentPlacementId) break;
       cur = byId.get(cur.parentPlacementId);
     }
-    if (chain.length > 0 && chain[0].placementId === root?.placementId) {
-      chain.shift();
-    }
-    return [...base, ...chain];
-  }, [currentPlacement, treeData, activeTabId, activeTab, settingsOpen, locale, decryptedTitles]);
+    if (chain.at(-1)?.placementId === root?.placementId) chain.pop();
+    return [...base, ...chain.reverse()];
+  }, [currentPlacement, treeData, byId, childrenByParent, activeTabId, activeTab, settingsOpen, locale, decryptedTitles]);
 
   const childNotes = useMemo(
     () =>
       currentPlacement
-        ? ((childrenByParent.get(currentPlacement.placementId) ?? [])
+        ? (childrenByParent.get(currentPlacement.placementId) ?? [])
             .filter((item) => !item.isSystem && !item.isTrash && !item.isTrashed)
-            .sort((a, b) => a.position - b.position) as TreePlacement[])
         : [],
     [childrenByParent, currentPlacement],
   );
@@ -210,8 +200,8 @@ export function useWorkspaceSelection({
       if (!treeClipboard) return;
       const parentPlacementId = mode === "inside" ? target.placementId : target.parentPlacementId;
       if (!parentPlacementId) return;
-      const siblings = (treeData ?? []).filter(
-        (item) => item.parentPlacementId === parentPlacementId && !item.isSystem && !item.isTrash,
+      const siblings = (childrenByParent.get(parentPlacementId) ?? []).filter(
+        (item) => !item.isSystem && !item.isTrash,
       );
       const targetIndex = siblings.findIndex((item) => item.placementId === target.placementId);
       const position = mode === "inside" ? siblings.length : targetIndex + 1;
@@ -228,7 +218,7 @@ export function useWorkspaceSelection({
       if (treeClipboard.mode === "cut") setTreeClipboard(null);
       refreshTree();
     },
-    [client, refreshTree, treeData, treeClipboard, setTreeClipboard],
+    [client, refreshTree, childrenByParent, treeClipboard, setTreeClipboard],
   );
 
   // Tree clipboard shortcuts
@@ -267,7 +257,7 @@ export function useWorkspaceSelection({
         return;
       }
 
-      const target = (treeData ?? []).find((item) => item.placementId === selectedPlacementId);
+      const target = selectedPlacementId ? byId.get(selectedPlacementId) : undefined;
       if (!treeClipboard || !target || target.isSystem || target.isTrashed || target.isTrash)
         return;
       if (
@@ -284,6 +274,7 @@ export function useWorkspaceSelection({
     return () => window.removeEventListener("keydown", onTreeClipboardShortcut);
   }, [
     pastePlacements,
+    byId,
     selectedPlacementId,
     selectedPlacementIds,
     treeData,
@@ -292,31 +283,24 @@ export function useWorkspaceSelection({
     setTreeClipboard,
   ]);
 
-  const treeTitleForTab = (tab: WorkspaceTab) => {
+  const noteTitleForTab = (tab: WorkspaceTab) => {
     if (tab.kind !== "note") return undefined;
-    const placement = treeData?.find((item) => item.noteId === tab.noteId);
+    if (tab.id === activeTabId && noteData?.id === tab.noteId && !noteData.isProtected)
+      return noteData.title;
+    const placement = byNoteId.get(tab.noteId)?.[0];
     if (!placement) return undefined;
     return placement.isProtected
       ? (decryptedTitles.get(placement.noteId) ?? `[${t(locale, "protectedNote")}]`)
       : placement.title;
   };
 
-  const noteTitleForTab = (tab: WorkspaceTab) => {
-    if (tab.kind !== "note") return undefined;
-    if (tab.id === activeTabId && noteData?.id === tab.noteId && !noteData.isProtected)
-      return noteData.title;
-    return treeTitleForTab(tab);
-  };
-
   return {
-    childrenByParent,
     currentPlacement,
     noteBreadCrumb,
     childNotes,
     openChildNote,
     selectTreePlacement,
     pastePlacements,
-    treeTitleForTab,
     noteTitleForTab,
   };
 }

@@ -1,6 +1,8 @@
 import { ArchiveRestore } from "lucide-react";
 import { t, type Locale } from "../../lib/i18n";
 import type { RecentHistoryItem, TreePlacement } from "../../types/workspace";
+import { treeIndex } from "../../lib/tree-index";
+import { ancestorChain } from "../../lib/tree-paths";
 
 export function RecentHistory({
   items, loading, locale, restoringNoteId, purgingTrash, onOpen, onRestore, onPurgeTrash,
@@ -43,17 +45,15 @@ export function ArchivedNotesPage({ items, placements, loading, locale, onOpen, 
   onOpen: (id: string) => void;
   onUnarchive: (id: string) => void;
 }) {
-  const placementById = new Map(placements.map((placement) => [placement.placementId, placement]));
+  const { byId, byNoteId } = treeIndex(placements);
   const pathFor = (noteId: string) => {
-    const path: string[] = [];
-    const seen = new Set<string>();
-    let current = placements.find((placement) => placement.noteId === noteId);
-    while (current?.parentPlacementId && !seen.has(current.placementId)) {
-      seen.add(current.placementId);
-      current = placementById.get(current.parentPlacementId);
-      if (current && !current.isSystem) path.unshift(current.title);
-    }
-    return path.join(" › ");
+    const placement = byNoteId.get(noteId)?.[0];
+    if (!placement) return "";
+    return ancestorChain(placement.placementId, byId).slice(0, -1)
+      .map((id) => byId.get(id))
+      .filter((parent) => parent && !parent.isSystem)
+      .map((parent) => parent!.title)
+      .join(" › ");
   };
   return <article className="archived-notes-page"><h1>{t(locale, "archivedNotes")}</h1>{loading ? <p>{t(locale, "loading")}</p> : items.length ? <ul>{items.map((item) => <li key={item.id}><button className="archived-note-open" onClick={() => onOpen(item.id)}><strong>{item.title}</strong><span>{pathFor(item.id) || t(locale, "notes")} · {new Date(item.archivedAt).toLocaleString()} · {t(locale, "updated")} {new Date(item.updatedAt).toLocaleString()}</span></button><button className="archived-note-restore" onClick={() => onUnarchive(item.id)}><ArchiveRestore size={16} /> {t(locale, "unarchive")}</button></li>)}</ul> : <p>{t(locale, "recentChangesEmpty")}</p>}</article>;
 }

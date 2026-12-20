@@ -84,6 +84,11 @@ describe("AttachmentService", () => {
     notes.update(firstNoteId, { content: { type: "doc", content: [{ type: "image", attrs: { src: `/api/v1/attachments/${used.id}` } }] }, expectedVersion: 1 });
 
     expect(service.countUnusedAttachments()).toBe(1);
+    const overview = service.attachmentOverview();
+    expect(overview.unusedCount).toBe(1);
+    expect(overview.attachments.find((a) => a.id === used.id)?.referencingNotes).toEqual([
+      { id: firstNoteId, title: "First" },
+    ]);
     const result = service.clearUnusedAttachments();
     expect(result.count).toBe(1);
     expect(result.attachmentStorageKeys).toContain(unused.storageKey);
@@ -102,6 +107,26 @@ describe("AttachmentService", () => {
     await service.runStorageCleanup();
     expect(adapter.files.has(unused.storageKey)).toBe(false);
     expect(adapter.files.has(used.storageKey)).toBe(true);
+  });
+
+  it("retains references in trash without listing deleted owners", async () => {
+    adapter.files.set("tmp/trash", "trash");
+    const image = await service.addAttachment({
+      noteId: firstNoteId,
+      filename: "trash.txt",
+      tempFilePath: "tmp/trash",
+    });
+    notes.update(firstNoteId, {
+      content: { type: "doc", content: [
+        { type: "image", attrs: { src: `/api/v1/attachments/${image.id}` } },
+      ] },
+      expectedVersion: 1,
+    });
+    notes.remove(firstNoteId);
+    expect(service.attachmentOverview()).toMatchObject({
+      unusedCount: 0, attachments: [{ id: image.id, referencingNotes: [] }],
+    });
+    expect(service.clearUnusedAttachments().count).toBe(0);
   });
 
   it("does not treat attachment-like text or code as a reference", async () => {

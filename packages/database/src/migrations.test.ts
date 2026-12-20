@@ -7,6 +7,33 @@ function createDb() {
 }
 
 describe("migration integrity", () => {
+  it("backfills the Han index from v24 without changing content or sync history", () => {
+    const sqlite = createDb();
+    applyMigrations(sqlite);
+    sqlite.exec(`
+      DROP TRIGGER notes_han_insert;
+      DROP TRIGGER notes_han_update;
+      DROP TRIGGER notes_han_delete;
+      DROP TABLE notes_han;
+      DELETE FROM schema_migrations WHERE version=25;
+      INSERT INTO notes(id,title,content_data,content_codec,content_size,content_hash,plain_text,created_at,updated_at)
+        VALUES ('active','软件开发',x'7b7d','identity',2,'hash','安全审计',1,1),
+               ('removed','软件开发',x'7b7d','identity',2,'hash','安全审计',1,1);
+      UPDATE notes SET deleted_at=2 WHERE id='removed';
+    `);
+    const state = () => [
+      sqlite.prepare("SELECT * FROM notes ORDER BY id").all(),
+      sqlite.prepare("SELECT * FROM sync_change_log ORDER BY id").all(),
+    ];
+    const before = state();
+    applyMigrations(sqlite);
+    applyMigrations(sqlite);
+    expect(state()).toEqual(before);
+    expect(sqlite.prepare(`SELECT n.id FROM notes_han JOIN notes n ON n.rowid=notes_han.rowid
+      WHERE notes_han MATCH '软件 AND 审计'`).all()).toEqual([{ id: "active" }]);
+    sqlite.close();
+  });
+
   it("records stable checksums and remains idempotent", () => {
     const sqlite = createDb();
 
@@ -24,7 +51,7 @@ describe("migration integrity", () => {
         .get(),
     ).toEqual({ value: "stable-v1" });
     expect(sqlite.prepare("SELECT COUNT(*) count FROM schema_migrations").get()).toEqual({
-      count: 13,
+      count: 14,
     });
   });
 
@@ -89,7 +116,7 @@ describe("migration integrity", () => {
         .get("00000000-0000-4000-8000-000000000001"),
     ).toEqual({ title: "v11 data survives" });
     expect(sqlite.prepare("SELECT COUNT(*) count FROM schema_migrations").get()).toEqual({
-      count: 13,
+      count: 14,
     });
     expect(sqlite.prepare("PRAGMA table_info(sync_rebaseline_required)").all()).toContainEqual(
       expect.objectContaining({ name: "snapshot_max_change_id" }),

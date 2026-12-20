@@ -306,6 +306,7 @@ describe("snapshot resource lifecycle", () => {
       const cache = new SnapshotCache();
       const id = randomUUID();
       const session = cache.getOrCreate(id, db.sqlite, "");
+      expect(session.serializedBytes).toBe(Buffer.byteLength(JSON.stringify(session.changes)));
       const scan = vi.spyOn(session.changes, "filter");
       cache.getNoteContents(id, [], []);
       cache.getNoteContents(id, [], []);

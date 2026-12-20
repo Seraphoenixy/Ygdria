@@ -11,6 +11,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Columns3,
   Bold,
   ChevronDown,
   ClipboardPaste,
@@ -43,7 +44,7 @@ import {
   Underline,
   Undo,
 } from "lucide-react";
-import { selectTable, selectTableColumn, selectTableRow, TABLE_ACTION_LABELS } from "./table-actions.js";
+import { resetTableWidths, selectTable, selectTableColumn, selectTableRow, TABLE_ACTION_LABELS } from "./table-actions.js";
 import { EDITOR_OPEN_SEARCH_EVENT } from "./search-events.js";
 import { TableInsertPicker } from "./TableInsertPicker.js";
 
@@ -147,6 +148,11 @@ export function EditorToolbar({
     <div
       ref={toolbarRef}
       className={`editor-toolbar overflow-level-${overflowLevel}`}
+      onMouseDown={(event) => {
+        if (document.documentElement.classList.contains("phone") &&
+          event.currentTarget.contains(event.target as Node) &&
+          (event.target as Element).closest("button")) event.preventDefault();
+      }}
       role="toolbar"
       aria-label="editor-toolbar"
       aria-hidden={!editing}
@@ -798,6 +804,7 @@ function TableActionsMenu({
         <ToolbarButton active={false} label={tableLabels.addColumnBefore} icon={<ArrowLeft size={16} />} onClick={() => run(() => editor.chain().focus().addColumnBefore().run())} />
         <ToolbarButton active={false} label={tableLabels.addColumnAfter} icon={<ArrowRight size={16} />} onClick={() => run(() => editor.chain().focus().addColumnAfter().run())} />
         <ToolbarButton active={false} label={tableLabels.deleteColumn} icon={<Trash2 size={16} />} onClick={() => run(() => editor.chain().focus().deleteColumn().run())} />
+        <ToolbarButton active={false} label={tableLabels.resetWidths} icon={<Columns3 size={16} />} onClick={() => run(() => resetTableWidths(editor))} />
       </ToolbarGroup>
       <ToolbarSeparator />
       <ToolbarGroup>
@@ -878,8 +885,15 @@ function ColorButton({
       if (target.closest(".editor-toolbar-color-panel")) return;
       setOpen(false);
     };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
     document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", escape);
+    };
   }, []);
 
   return (

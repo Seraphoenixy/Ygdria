@@ -44,7 +44,6 @@ it.each([
         isTrashed={false}
         locale="en"
         childNotes={[]}
-        childrenByParent={new Map()}
         client={{} as YgdriaClient}
         onSaveContent={vi.fn()}
         onSaveTitle={vi.fn()}
@@ -79,7 +78,6 @@ it.each([false, true])("routes existing note references to workspace navigation 
         isTrashed={false}
         locale="zh-CN"
         childNotes={[]}
-        childrenByParent={new Map()}
         client={{} as YgdriaClient}
         onSaveContent={vi.fn()}
         onSaveTitle={vi.fn()}

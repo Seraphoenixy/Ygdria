@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { Editor } from "@tiptap/core";
 import type { NoteContent } from "@ygdria/shared";
 import { YgdriaEditor } from "./YgdriaEditor.js";
+import { resetTableWidths } from "./table-actions.js";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -66,6 +67,103 @@ describe("auto table column widths", () => {
   function columns(host: HTMLElement): HTMLElement[] {
     return Array.from(host.querySelectorAll<HTMLElement>("table > colgroup > col"));
   }
+
+  it("clears all stored widths in the selected table in one undoable change", async () => {
+    const fixed = {
+      type: "table",
+      content: [
+        {
+          type: "tableRow",
+          content: [
+            {
+              type: "tableHeader",
+              attrs: { colspan: 2, colwidth: [180, 240] },
+              content: [{ type: "paragraph" }],
+            },
+          ],
+        },
+        {
+          type: "tableRow",
+          content: [180, 240].map((width) => ({
+            type: "tableCell",
+            attrs: { colwidth: [width] },
+            content: [{ type: "paragraph" }],
+          })),
+        },
+      ],
+    };
+    const host = await mount({
+      content: { type: "doc", content: [fixed, fixed, { type: "paragraph" }] },
+    });
+    const before = editor!.state.doc;
+    const selection = editor!.state.selection.toJSON();
+    await act(async () => {
+      resetTableWidths(editor);
+      await new Promise((resolve) => setTimeout(resolve, 32));
+    });
+    const after = editor!.state.doc;
+    expect(after.child(1).eq(before.child(1))).toBe(true);
+    expect(after.child(0).firstChild!.firstChild!.attrs.colspan).toBe(2);
+    after.child(0).forEach((row) => row.forEach((cell) => expect(cell.attrs.colwidth).toBeNull()));
+    expect(editor!.state.selection.toJSON()).toEqual(selection);
+    expect(columns(host)[0].style.width).not.toBe("180px");
+    await act(async () => {
+      editor!.commands.undo();
+    });
+    expect(editor!.state.doc.toJSON()).toEqual(before.toJSON());
+  });
+
+  it("pins the label row below a merged title and opens a read-only snapshot", async () => {
+    const table = {
+      type: "table",
+      content: [
+        {
+          type: "tableRow",
+          content: [
+            {
+              type: "tableHeader",
+              attrs: { colspan: 2, colwidth: [140, 220] },
+              content: [{ type: "paragraph" }],
+            },
+          ],
+        },
+        ...["label", "body"].map((text) => ({
+          type: "tableRow",
+          content: [140, 220].map((width) => ({
+            type: "tableCell",
+            attrs: { colwidth: [width] },
+            content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+          })),
+        })),
+      ],
+    };
+    const onSave = vi.fn();
+    const host = await mount({
+      content: { type: "doc", content: [table] },
+      readOnly: true,
+      onSave,
+    });
+    const before = editor!.state.doc;
+    const header = host.querySelector<HTMLButtonElement>('[data-table-action="freezeHeader"]')!;
+    expect(host.querySelector("[data-table-header]")).toBe(host.querySelectorAll("tr")[1]);
+    expect(header.textContent).toBe("Freeze header");
+    header.click();
+    expect(header.getAttribute("aria-pressed")).toBe("false");
+    expect(host.querySelector("[data-table-header]")).toBeNull();
+    resetTableWidths(editor);
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-table-action="expandTable"]')!.click();
+    });
+    const dialog = document.querySelector<HTMLDialogElement>("dialog[open]")!;
+    expect(dialog.querySelector(".ygdria-editor")?.getAttribute("contenteditable")).toBe("false");
+    expect(dialog.textContent).toContain("body");
+    await act(async () => {
+      dialog.querySelector<HTMLButtonElement>("header button")!.click();
+    });
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    expect(editor!.state.doc.toJSON()).toEqual(before.toJSON());
+    expect(onSave).not.toHaveBeenCalled();
+  });
 
   it("sizes columns from their content without storing widths", async () => {
     const host = await mount();

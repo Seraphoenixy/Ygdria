@@ -1,0 +1,27 @@
+@import "@fontsource-variable/noto-sans-sc/index.css";
+@import "../src/style.css";
+
+/* Fixed glyph metrics, viewport and animation state for the reference images. */
+:root,
+:root[data-theme="dark"] {
+  --font-sans: "Noto Sans SC Variable";
+  --font-serif: var(--font-sans);
+  --font-serif-heading: var(--font-sans);
+  --font-mono: var(--font-sans);
+}
+*,
+*::after,
+*::before {
+  transition: none !important;
+  animation: none !important;
+  caret-color: transparent !important;
+  scrollbar-width: none !important;
+}
+body,
+body * {
+  font-family: var(--font-sans) !important;
+}
+.quality-pane {
+  container-type: inline-size;
+  height: 100vh;
+}

@@ -349,6 +349,12 @@ describe("getTableActions", () => {
 
 describe("TABLE_ACTION_LABELS", () => {
   const expectedKeys = [
+    "resetWidths",
+    "freezeHeader",
+    "freezeColumn",
+    "expandTable",
+    "closeTable",
+    "tablePreview",
     "addRowBefore",
     "addRowAfter",
     "deleteRow",

@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "jsx": "react-jsx"
+  },
+  "include": ["./*.mts", "../../apps/web/quality/*.tsx", "../../apps/web/src/vite-env.d.ts"]
+}

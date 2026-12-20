@@ -25,10 +25,12 @@ const client = {
   getServerUrl: () => "local",
   workspaceVersion: async () => ({ version: state.version! }),
 } as any;
-function render(version: number | undefined, editing = false, enabled = true) {
+function render(version: number | undefined, editing = false, enabled = true, loaded?: number) {
   state.index = 0;
   state.version = version;
-  useWorkspaceChanges(client, enabled, editing);
+  useWorkspaceChanges(client, enabled, editing, {
+    current: loaded === undefined ? undefined : { client, version: loaded },
+  });
 }
 function keys() {
   return state.invalidate.mock.calls.map(([input]) => input.queryKey[0]);
@@ -39,6 +41,14 @@ beforeEach(() => {
   state.invalidate.mockClear();
 });
 describe("external workspace change observation", () => {
+  it("only skips the tree refresh for the exact version already loaded", () => {
+    render(5, false, true, 5);
+    expect(keys()).not.toContain("tree");
+    expect(keys()).toContain("note");
+    state.invalidate.mockClear();
+    render(6, false, true, 5);
+    expect(keys()).toContain("tree");
+  });
   it("refreshes warm caches on first observation and later external changes without remote sync", () => {
     render(1);
     expect(keys()).toContain("tree");

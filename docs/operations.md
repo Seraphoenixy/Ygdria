@@ -107,7 +107,7 @@ corepack pnpm check-search-index
 corepack pnpm rebuild-search-index
 ```
 
-重建命令只处理可再生的 `notes_fts`，不修改笔记正文或 revision。
+重建命令同时重建 `notes_fts` 和 `notes_han`，不修改笔记正文或修订。升级到 v25 后首次启动会自动回填汉字二元索引，耗时和额外磁盘占用随可检索文本量变化。
 
 ### 5.1 在线维护任务（API）
 
@@ -116,14 +116,17 @@ corepack pnpm rebuild-search-index
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | `POST` | `/api/v1/maintenance/database?rebuildFts=true` | 启动后台任务：修剪 placement 撤销快照 + `VACUUM` + WAL checkpoint（可选 FTS 重建）。立即返回 `{ id }`。 |
-| `POST` | `/api/v1/maintenance/search-index` | 后台触发 `notes_fts` 全文索引的完整重建任务，立即返回任务 ID；状态通过 `GET /api/v1/maintenance/status` 查询。 |
+| `POST` | `/api/v1/maintenance/search-index` | 后台重建全文索引和汉字二元索引，立即返回任务 ID。通过 `GET /api/v1/maintenance/status` 查询状态。 |
+| `POST` | `/api/v1/maintenance/health-check` | 启动只读数据健康检查，完成后通过维护状态接口读取 `task.result.health`。 |
 | `GET`  | `/api/v1/maintenance/status` | 查询当前或最近一次任务的状态与结果摘要。 |
 | `GET`  | `/api/v1/maintenance/sync-status` | 只读容量报告：同步元数据（变更日志、peer 游标、存储清理任务、placement 删除记录及兼容墓碑表）的当前行数与保留原因，以及数据库页统计；返回 `{ stats, lastRun, peers }`。 |
 
-任务在专用 SQLite 连接上运行，不阻塞主连接。约束：
+在“设置 → 数据管理 → 数据健康检查”点击“开始检查”。桌面端检查本地知识库，浏览器与移动端检查当前连接的服务端。检查使用独立的只读文件连接，分批校验普通正文与修订，跳过受保护正文。数据库快照释放后按文件流检查附件大小与 SHA-256 校验值。检查期间若发生附件替换或删除，可在变更结束后重新检查。检查不会修复数据或重建索引。
+
+设置页重新打开后可继续查看运行中的任务。任务结果保存在服务端内存中，下一次维护任务启动或服务重启后失效。
 
 - **互斥**：同一时刻只允许一个任务排队或运行；第二个请求返回 `409`。
-- **冷却**：上次任务完成后 15 分钟内（`MAINTENANCE_COOLDOWN_MS`）拒绝新请求，返回 `429` + `Retry-After`。这防止维护接口被滥用为 DoS。
+- **冷却**：完整数据库维护完成后 15 分钟内（`MAINTENANCE_COOLDOWN_MS`）再次请求完整维护返回 `429`。数据健康检查和独立索引重建不受该冷却期限制。
 - **任务状态**：`queued` / `running` / `succeeded` / `failed`；失败时 `errorSummary` 记录错误类型与消息，不暴露堆栈。
 
 此外，`sync_change_log` 表支持独立的在线剪枝操作：`pruneChangeLog()` 以所有 peer 的 `MIN(last_advance_id)` 为基准，删除所有 peer 均已确认的旧变更记录。该操作在应用启动时或空闲时间自动执行，不阻塞主连接。
@@ -247,18 +250,16 @@ Android 包会在构建时向系统注册 `SEND` 与 `SEND_MULTIPLE` 的 `image/
 
 Android 拒绝安装**完全未签名**的 APK（报错「该安装包未包含任何证书」）。CI 的 `assembleRelease` 默认不签名，因此 `.github/workflows/build.yml` 的 Android 任务在配置了签名密钥后会用 `apksigner` 对 `app-release-unsigned.apk` 签名，产出可直接安装的 `Ygdria-android.apk`；未配置密钥时退回 unsigned 并在日志给出 `::warning::` 提示（该产物无法安装）。
 
-### 10.1 本地调试安装（无需签名）
+### 10.1 本地调试安装
 
-debug 构建由 Gradle 用默认 debug 密钥库自动签名，可直接安装到手机/模拟器：
+Gradle 使用本机调试密钥签名。调试版显示为 Ygdria Debug，包名为 `com.ygdria.app.debug`，与正式版 `com.ygdria.app` 并存。两者的本地配置和设备凭据分开存储。首次启动调试版需要单独配置 HTTPS 服务地址并登录。若连接同一服务器，两个版本对笔记的修改都会写入该服务器。
 
 ```powershell
-# 仅首次：生成 Capacitor Android 工程（需要本机已装 Android SDK 与 Android Studio 命令行）
-corepack pnpm --filter @ygdria/mobile exec cap add android
-# 连接设备/模拟器后，构建并直接安装 debug 包
-corepack pnpm --filter @ygdria/mobile exec cap run android
-# 或手动出 debug APK（装 app/build/outputs/apk/debug/app-debug.apk）
-corepack pnpm --filter @ygdria/mobile exec cap sync android
-cd apps/mobile/android && ./gradlew assembleDebug
+# 工作区包含 Android 工程。使用 JDK 21 与 Android SDK 35。
+corepack pnpm --filter @ygdria/mobile android
+Set-Location apps/mobile/android
+.\gradlew.bat :app:assembleDebug
+adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ### 10.2 正式发布签名（CI 自动签名）

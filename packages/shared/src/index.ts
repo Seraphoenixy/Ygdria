@@ -1,4 +1,6 @@
 import { z } from "zod";
+export * from "./data-health.js";
+export { plainText } from "./plain-text.js";
 
 /** Stable IDs for the single system root of every knowledge base. */
 export const SYSTEM_ROOT_NOTE_ID = "00000000-0000-4000-8000-000000000001";
@@ -273,10 +275,30 @@ export const searchResultSchema = z.object({
   matchedField: z.enum(["title", "content", "property"]),
   updatedAt: z.string(),
   tags: z.array(z.string()),
-  /** Placements inside an ETAPI subtree that contain this note. */
+  isArchived: z.boolean().optional(),
+  /** Placements inside the selected subtree that contain this note. */
   matchedPlacementIds: z.array(z.string()).optional(),
 });
 export type SearchResult = z.infer<typeof searchResultSchema>;
+
+export const tagStatsQuerySchema = z.object({
+  placementId: z.string().min(1).max(128).optional(),
+});
+export const noteSearchQuerySchema = tagStatsQuerySchema.extend({
+  q: z.string().trim().max(500).optional(),
+  tag: z.string().trim().min(1).max(TAG_MAX_LENGTH).optional(),
+  type: z.enum(noteTypes).optional(),
+  updatedFrom: z.coerce.number().int().min(0).max(8640000000000000).optional(),
+  updatedBefore: z.coerce.number().int().min(0).max(8640000000000000).optional(),
+  includeArchived: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
+  sort: z.enum(["relevance", "updated", "title"]).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  offset: z.coerce.number().int().min(0).max(2147483647).optional(),
+}).refine(({ updatedFrom, updatedBefore }) =>
+  updatedFrom === undefined || updatedBefore === undefined || updatedFrom < updatedBefore,
+);
+export type NoteSearchQuery = z.infer<typeof noteSearchQuerySchema>;
+export type NoteSearchPage = { items: SearchResult[]; total: number; hasMore: boolean };
 
 export type TagStats = {
   tag: string;
@@ -420,4 +442,4 @@ export type SyncMaintenanceStats = {
   warnings: SyncMaintenanceWarning[];
 };
 
-export { orderSyncChanges } from "./sync-order.js";
+export { orderPlacements, orderSyncChanges } from "./sync-order.js";

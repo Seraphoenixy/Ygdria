@@ -3,7 +3,7 @@ import {
   applyMigrations,
   createDatabase,
   getCoalescedChangesSince,
-  recordChange,
+  readAttachmentIds,
 } from "@ygdria/database";
 import { NoteService, RelationService } from "@ygdria/domain";
 import {
@@ -17,7 +17,6 @@ import {
 import {
   fullSnapshotChanges,
   applySyncChanges,
-  attachmentIdsFromStoredContent,
   resolveChangeEntities,
 } from "./helpers.js";
 
@@ -27,10 +26,34 @@ function freshDb() {
   return store;
 }
 
-describe("attachmentIdsFromStoredContent", () => {
+describe("sync attachment references", () => {
   const IMAGE_ID = "11111111-1111-1111-1111-111111111111";
   const TEXT_ID = "22222222-2222-2222-2222-222222222222";
   const CODE_ID = "33333333-3333-3333-3333-333333333333";
+
+  it("returns the same attachment references when sync omits note payloads", () => {
+    const db = freshDb();
+    try {
+      const note = new NoteService(db).create({
+        title: "Image",
+        content: { type: "doc", content: [
+          { type: "image", attrs: { src: "/api/v1/attachments/" + IMAGE_ID } },
+        ] },
+      });
+      const change = { id: 1, entityId: note.id, entityType: "note", changeKind: "updated", createdAt: 1 };
+      const read = (full: boolean) => resolveChangeEntities(db.sqlite, "", [change], full)[0].data!;
+      expect(read(false).attachmentRefs).toEqual([]);
+      db.sqlite.prepare("INSERT INTO attachments VALUES (?,?,?,?,?,?,?)")
+        .run(IMAGE_ID, "a.png", "image/png", 1, "attachments/a", "hash", 0);
+      const { contentData, plainText, ...metadata } = read(true);
+      expect(contentData).toBeTruthy();
+      expect(plainText).toBeDefined();
+      expect(metadata.attachmentRefs).toMatchObject([{ id: IMAGE_ID }]);
+      expect(read(false)).toEqual(metadata);
+    } finally {
+      db.sqlite.close();
+    }
+  });
 
   it("only recognizes attachment URLs from image nodes", () => {
     const document = {
@@ -46,8 +69,8 @@ describe("attachmentIdsFromStoredContent", () => {
     };
 
     expect(
-      attachmentIdsFromStoredContent(Buffer.from(JSON.stringify(document)), "identity"),
-    ).toEqual([IMAGE_ID]);
+      readAttachmentIds(Buffer.from(JSON.stringify(document)), "identity"),
+    ).toEqual(new Set([IMAGE_ID]));
   });
 });
 

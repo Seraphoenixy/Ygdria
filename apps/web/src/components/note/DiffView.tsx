@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Undo2 } from "lucide-react";
-import { tiptapToMarkdown } from "@ygdria/editor";
+import { tiptapToMarkdown } from "@ygdria/editor/markdown";
 import { t, type Locale } from "../../lib/i18n";
 
 export type DiffOp = { type: "equal" | "insert" | "delete"; text: string };

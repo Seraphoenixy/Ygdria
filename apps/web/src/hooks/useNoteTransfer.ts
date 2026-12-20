@@ -6,6 +6,8 @@ import { markdownToTiptap, tiptapToMarkdown } from "@ygdria/editor/markdown";
 import { t, type Locale } from "../lib/i18n";
 import { readSettings, type StoredSettings } from "../features/settings/settingsStore";
 import { parseFrontMatter } from "../lib/frontMatter";
+import { mapWithConcurrency } from "../lib/map-with-concurrency";
+import { treeIndex } from "../lib/tree-index";
 import {
   buildHtmlExportArchive,
   buildSingleHtmlExportDocument,
@@ -204,16 +206,11 @@ async function attemptImport(summary: ImportSummary, label: string, unit: () => 
 }
 
 function collectSubtreePlacements(tree: TreePlacement[], roots: TreePlacement[]): TreePlacement[] {
-  const childrenByParent = new Map<string | null, TreePlacement[]>();
-  for (const placement of tree) {
-    const parentId = placement.parentPlacementId ?? null;
-    childrenByParent.set(parentId, [...(childrenByParent.get(parentId) ?? []), placement]);
-  }
+  const { childrenByParent } = treeIndex(tree);
   const subtree: TreePlacement[] = [];
   const seen = new Set<string>();
   const queue = [...roots];
-  while (queue.length > 0) {
-    const current = queue.shift()!;
+  for (const current of queue) {
     if (seen.has(current.placementId)) continue;
     seen.add(current.placementId);
     if (!current.isSystem && !current.isTrash) {
@@ -224,24 +221,6 @@ function collectSubtreePlacements(tree: TreePlacement[], roots: TreePlacement[])
     }
   }
   return subtree;
-}
-
-async function mapWithConcurrency<T, R>(
-  items: readonly T[],
-  limit: number,
-  worker: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-  const runWorker = async () => {
-    while (nextIndex < items.length) {
-      const current = nextIndex++;
-      results[current] = await worker(items[current], current);
-    }
-  };
-  const poolSize = Math.min(limit, items.length);
-  await Promise.all(Array.from({ length: poolSize }, runWorker));
-  return results;
 }
 
 /** Imports and exports notes without coupling the transfer workflow to workspace UI state. */
@@ -411,7 +390,6 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
         const remappedNoteIds = new Map<string, string>();
         const pendingContent: Array<{ source: any; note: any; basePath: string; body: string }> = [];
         const importNode = async (source: any, parentPlacementId: string | undefined, basePath: string) => {
-          const label = `${basePath}${source.dataFileName || source.title || "node"}`;
           let tags: string[] = [];
           let body = "";
           if (typeof source.dataFileName === "string" && files[`${basePath}${source.dataFileName}`]) {

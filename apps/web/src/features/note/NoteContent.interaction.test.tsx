@@ -35,7 +35,6 @@ async function mount(overrides: Partial<ComponentProps<typeof NoteContent>> = {}
     },
     locale: "en",
     childNotes: [],
-    childrenByParent: new Map(),
     editing: false,
     isTrashed: false,
     onSaveContent,
@@ -215,21 +214,16 @@ it.each([false, true])(
     const { host, render, onSaveContent } = await mount({
       client: { getNote } as unknown as YgdriaClient,
       onNavigateNote: navigate,
-      childrenByParent: new Map([
-        [
-          null,
-          [
-            {
-              noteId: "private",
-              placementId: "p",
-              parentPlacementId: null,
-              title: "Hidden",
-              position: 0,
-              isProtected: true,
-            },
-          ],
-        ],
-      ]),
+      tree: [
+        {
+          noteId: "private",
+          placementId: "p",
+          parentPlacementId: null,
+          title: "Hidden",
+          position: 0,
+          isProtected: true,
+        },
+      ],
       note: {
         id: "test",
         title: "Source",
@@ -264,32 +258,22 @@ it("previews the path and summary on hover and excludes redacted text", async ()
   });
   const { host } = await mount({
     client: { getNote } as unknown as YgdriaClient,
-    childrenByParent: new Map([
-      [
-        null,
-        [
-          {
-            placementId: "p",
-            noteId: "parent",
-            parentPlacementId: null,
-            title: "Folder",
-            position: 0,
-          },
-        ],
-      ],
-      [
-        "p",
-        [
-          {
-            placementId: "c",
-            noteId: "other",
-            parentPlacementId: "p",
-            title: "Destination",
-            position: 0,
-          },
-        ],
-      ],
-    ]),
+    tree: [
+      {
+        placementId: "p",
+        noteId: "parent",
+        parentPlacementId: null,
+        title: "Folder",
+        position: 0,
+      },
+      {
+        placementId: "c",
+        noteId: "other",
+        parentPlacementId: "p",
+        title: "Destination",
+        position: 0,
+      },
+    ],
   });
   const link = host.querySelector<HTMLElement>(".note-reference")!;
   await act(async () => {
@@ -337,22 +321,17 @@ it("removes a decrypted link preview when the protected session locks", async ()
   };
   const { host, render } = await mount({
     session: session as unknown as ComponentProps<typeof NoteContent>["session"],
-    childrenByParent: new Map([
-      [
-        null,
-        [
-          {
-            placementId: "p",
-            noteId: "other",
-            parentPlacementId: null,
-            title: "",
-            position: 0,
-            isProtected: true,
-            contentJson: "ciphertext",
-          },
-        ],
-      ],
-    ]),
+    tree: [
+      {
+        placementId: "p",
+        noteId: "other",
+        parentPlacementId: null,
+        title: "",
+        position: 0,
+        isProtected: true,
+        contentJson: "ciphertext",
+      },
+    ],
   });
   const link = host.querySelector<HTMLElement>(".note-reference")!;
   await act(async () => {

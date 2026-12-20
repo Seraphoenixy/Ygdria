@@ -83,12 +83,16 @@ export function computeMatches(doc: any, term: string, options: SearchOptionsSta
   });
   for (const run of runs) {
     regex.lastIndex = 0;
+    // Global matches are ordered and disjoint. Span boundaries advance monotonically.
+    let spanIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = regex.exec(run.text)) !== null) {
       const matchStart = match.index;
       const matchEnd = matchStart + match[0].length;
-      const startSpan = run.spans.find((s) => matchStart >= s.start && matchStart < s.end);
-      const endSpan = run.spans.find((s) => matchEnd > s.start && matchEnd <= s.end) ?? startSpan;
+      while (run.spans[spanIndex]?.end <= matchStart) spanIndex++;
+      const startSpan = run.spans[spanIndex];
+      while (run.spans[spanIndex]?.end < matchEnd) spanIndex++;
+      const endSpan = run.spans[spanIndex];
       if (startSpan && endSpan) {
         const from = startSpan.atomSize ? startSpan.pos : startSpan.pos + (matchStart - startSpan.start);
         const to = endSpan.atomSize ? endSpan.pos + endSpan.atomSize : endSpan.pos + (matchEnd - endSpan.start);

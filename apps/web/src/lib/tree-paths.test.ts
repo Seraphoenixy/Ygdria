@@ -6,6 +6,49 @@ import {
   resolvePlacementId,
 } from "./tree-paths";
 import type { TreePlacement } from "../types/workspace";
+import { groupPlacements, matchingPaths, subtreeIds, treeIndex } from "./tree-index";
+
+describe("tree indexes", () => {
+  it("resolves the first live clone and sorts siblings without reordering the source tree", () => {
+    const rows = [
+      p("gone", "root", {noteId:"n",position:2,isTrashed:true}),
+      p("live","root",{noteId:"n",position:1}),
+    ];
+    const index = treeIndex(rows);
+    expect(index.firstLive("n")).toBe(rows[1]);
+    expect(index.childrenByParent.get("root")).toEqual([rows[1],rows[0]]);
+    expect(rows[0].placementId).toBe("gone");
+  });
+  it("shares lookups within a snapshot and rebuilds them on replacement", () => {
+    const snapshot = [p("a", null), p("b", "a"), p("clone", "a", { noteId: "note:b" })];
+    const index = treeIndex(snapshot);
+    expect(treeIndex(snapshot)).toBe(index);
+    expect(index.byNoteId.get("note:b")).toEqual(snapshot.slice(1));
+    expect(index.childrenByParent.get("a")).toEqual(snapshot.slice(1));
+    expect(treeIndex(snapshot.slice(0, 1)).byId.has("b")).toBe(false);
+  });
+  it("preserves sibling order and keeps the paths of each matching clone", () => {
+    const tree = [p("b", "right", { noteId: "same" }), p("left", "root"), p("root", null),
+      p("right", "root"), p("a", "left", { noteId: "same" }), p("extra", "left")];
+    const children = groupPlacements(tree, "parentPlacementId");
+    expect(children.get("left")?.map((node) => node.placementId)).toEqual(["a", "extra"]);
+    expect(groupPlacements(tree, "noteId").get("same")).toEqual([tree[0], tree[4]]);
+    expect(subtreeIds("left", children)).toEqual(new Set(["left", "a", "extra"]));
+    let visits = 0;
+    const hits = matchingPaths(byId(tree), (node) => {
+      visits++;
+      return node.noteId === "same";
+    });
+    expect(visits).toBe(tree.length);
+    expect(hits).toEqual(new Set(["left", "root", "right", "a", "b"]));
+  });
+
+  it("terminates when a parent chain repeats", () => {
+    const tree = [p("a","b"),p("b","a"),p("c",null)];
+    expect(matchingPaths(byId(tree), node => node.placementId==="a")).toEqual(new Set(["a","b"]));
+    expect(subtreeIds("a",groupPlacements(tree,"parentPlacementId"))).toEqual(new Set(["a","b"]));
+  });
+});
 
 // ─── Helpers ────────────────────────────────────────────────────────────
 

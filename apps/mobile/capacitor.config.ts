@@ -4,6 +4,7 @@ const config: CapacitorConfig = {
   appName: "Ygdria",
   webDir: "../web/dist",
   server: { androidScheme: "https" },
+  android: { adjustMarginsForEdgeToEdge: "auto" },
   plugins: {
     SplashScreen: {
       launchShowDuration: 800,

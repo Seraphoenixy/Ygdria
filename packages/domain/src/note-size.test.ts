@@ -5,6 +5,25 @@ import { NoteService } from "./index.js";
 const bytes = (value: string) => Buffer.byteLength(value, "utf8");
 
 describe("NoteService.sizeForPlacement", () => {
+  it("limits history to the selected rows and includes ancestors outside the limit", () => {
+    const db = createDatabase(":memory:");
+    applyMigrations(db.sqlite);
+    try {
+      const service = new NoteService(db);
+      const parent = service.create({title:"Branch"});
+      const placement = service.tree().find(row=>row.noteId===parent.id)!;
+      const child = service.create({title:"Entry",parentPlacementId:placement.placementId});
+      const entry = service.tree().find(row=>row.noteId===child.id)!;
+      service.addPlacement(child.id, placement.parentPlacementId!);
+      db.sqlite.prepare("UPDATE placements SET created_at=0 WHERE id=?").run(entry.placementId);
+      db.sqlite.prepare("UPDATE notes SET updated_at=updated_at+60000 WHERE id=?").run(child.id);
+      expect(service.recentHistory(1)).toMatchObject([{id:child.id,path:["Root","Branch"]}]);
+      expect(service.sizeForPlacement(placement.parentPlacementId!).subtree.noteCount)
+        .toBe(new Set(service.tree().map(row=>row.noteId)).size);
+    } finally {
+      db.sqlite.close();
+    }
+  });
   it("measures the note and its subtree without double-counting shared attachments", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);

@@ -103,7 +103,9 @@ export function DeviceAccessGate({
           {!waitingForClientMigration && <label>
             <span>{connecting ? migrationToEmptyServer ? t(locale, "deviceAccessPasswordDesktop") : t(locale, "deviceAccessPasswordConnect") : initializing ? t(locale, "deviceAccessPasswordNew") : t(locale, "deviceAccessPassword")}</span>
             <input
-              autoFocus
+              autoFocus={!Capacitor.isNativePlatform()}
+              autoComplete={initializing && !connecting ? "new-password" : "current-password"}
+              enterKeyHint={initializing && !connecting ? "next" : "go"}
               type="password"
               minLength={8}
               maxLength={64}

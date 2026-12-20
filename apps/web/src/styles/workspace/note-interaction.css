@@ -175,58 +175,14 @@ body.reading-mode .note-toolbar :is(button, .toolbar-actions, .crumb) {
   }
 }
 
-.phone .content .note-toolbar {
-  backdrop-filter: none;
-  padding-inline: 8px;
-  gap: 4px;
-}
-.phone .content .note-toolbar .toolbar-actions {
-  gap: 2px;
-}
-.phone .content .note-toolbar .toolbar-actions > button.note-mode-action {
-  min-width: 46px;
-  min-height: 36px;
-  padding-inline: 10px;
-}
-.phone .content:not(.is-editing) .note-toolbar .toolbar-actions > button.note-mode-action {
-  position: fixed;
-  right: calc(16px + var(--sar, 0px));
-  bottom: calc(16px + var(--mt-tabbar-h) + var(--sab, 0px));
-  min-height: 46px;
-  border-radius: var(--radius-pill);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  box-shadow: var(--elevation-2);
-}
-.phone
-  body.reading-mode
-  .content:not(.is-editing)
-  .note-toolbar
-  .toolbar-actions
-  > button.note-mode-action {
-  bottom: calc(16px + var(--sab, 0px));
-}
-.phone .content > .editor-toolbar {
-  order: 5;
-  border-top: 1px solid var(--color-border);
-  border-bottom: 0;
-}
-.phone .note-save-state {
-  font-size: 11px;
-  margin: 0;
-}
 .phone .content:has(.note-save-state:is(.is-failed, .is-conflict)) .crumb {
   display: none;
-}
-.phone .document-scroll > article.note-content {
-  padding-bottom: 80px;
 }
 .phone .ygdria-editor {
   scroll-margin-bottom: 64px;
 }
 @media (max-width: 380px) {
-  .phone .content .note-mode-action span,
-  .phone .content.is-editing .crumb-root {
+  .phone .content .note-mode-action span {
     display: none;
   }
 }

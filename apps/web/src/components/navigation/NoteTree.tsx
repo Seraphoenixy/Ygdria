@@ -1,15 +1,18 @@
-import { ChevronRight, Code2, Copy, FileText, Folder, Lock, Plus } from "lucide-react";
+import { ChevronRight, Code2, Copy, Ellipsis, FileText, Folder, Lock, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent } from "react";
+import { treeIndex } from "../../lib/tree-index";
 import type React from "react";
 import { t, type Locale } from "../../lib/i18n";
 import { effectiveSelectedPlacementIds } from "../../lib/tree-selection";
 import type { TreePlacement } from "../../types/workspace";
 
 export function NoteTree({
+  phone = false,
   placements, expanded, search, selectedNoteId, selectedPlacementId, selectedPlacementIds, locale, matchesSearch,
   decryptedTitles,
   onSelect, onToggle, onCreateChild, onContextMenu, onMove, creatingNote,
 }: {
+  phone?: boolean;
   placements: TreePlacement[];
   expanded: Set<string>;
   search: string;
@@ -45,22 +48,14 @@ export function NoteTree({
     element.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selectedPlacementId, expanded, placements]);
   const selectionIds = effectiveSelectedPlacementIds(selectedPlacementIds, selectedPlacementId);
-  const childrenByParent = new Map<string | null, TreePlacement[]>();
-  for (const placement of placements) {
-    const key = placement.parentPlacementId;
-    childrenByParent.set(key, [...(childrenByParent.get(key) ?? []), placement]);
-  }
-  const placementCountByNoteId = new Map<string, number>();
-  for (const placement of placements) {
-    placementCountByNoteId.set(placement.noteId, (placementCountByNoteId.get(placement.noteId) ?? 0) + 1);
-  }
+  const { byId, byNoteId, childrenByParent } = treeIndex(placements);
   const canMoveTo = (sourceId: string, parentPlacementId: string | null) => {
     let currentId = parentPlacementId;
     const seen = new Set<string>();
     while (currentId && !seen.has(currentId)) {
       if (currentId === sourceId) return false;
       seen.add(currentId);
-      currentId = placements.find((placement) => placement.placementId === currentId)?.parentPlacementId ?? null;
+      currentId = byId.get(currentId)?.parentPlacementId ?? null;
     }
     return true;
   };
@@ -91,9 +86,9 @@ export function NoteTree({
         : placement.isProtected
           ? (decryptedTitles.get(placement.noteId) ?? `[${t(locale, "protectedNote")}]`)
           : placement.title;
-      const isDraggable = !placement.isSystem && !placement.isTrashed && !placement.isTrash;
+      const isDraggable = !phone && !placement.isSystem && !placement.isTrashed && !placement.isTrash;
       const isDropTarget = dropTarget?.placementId === placement.placementId;
-      const isCloned = (placementCountByNoteId.get(placement.noteId) ?? 0) > 1;
+      const isCloned = (byNoteId.get(placement.noteId)?.length ?? 0) > 1;
       const isRelatedClone = Boolean(selectedPlacementId) && placement.noteId === selectedNoteId && placement.placementId !== selectedPlacementId;
       return <div
         className={`tree-branch ${hasChildren ? "has-children" : ""}`}
@@ -104,7 +99,7 @@ export function NoteTree({
         <div
           ref={placement.placementId === selectedPlacementId ? activeItemRef : undefined}
           className={`tree-item ${placement.placementId === selectedPlacementId ? "active" : ""} ${selectedPlacementIds.has(placement.placementId) ? "multi-selected" : ""} ${placement.isTrashed ? "trashed" : ""} ${placement.isArchived ? "archived" : ""} ${draggingIds?.includes(placement.placementId) ? "dragging" : ""} ${isDropTarget ? `drop-${dropTarget.mode}` : ""}`}
-          style={{ marginLeft: -13 + depth * 10 - (hasChildren ? 0 : 20) }}
+          style={{ marginLeft: -13 + depth * 10 - (hasChildren ? 0 : 20), "--phone-indent": `${depth*12}px` } as React.CSSProperties}
           draggable={isDraggable}
           onDragStart={(event) => {
             const sourceIds = selectionIds.has(placement.placementId)
@@ -151,7 +146,11 @@ export function NoteTree({
           {Boolean(placement.isProtected) && <Lock className="tree-lock-icon" size={14} aria-label={t(locale, "protectedNote")} />}
           <span className={`tree-label ${isRelatedClone ? "clone-related" : ""}`}>{title}</span>
           {isCloned && <Copy className="tree-clone-mark" size={14} aria-label={t(locale, "cloneMarker")} />}
-          {!placement.isTrashed && <button className="tree-add" disabled={creatingNote} aria-label={t(locale, "createChild", { title: placement.title })} onClick={(event) => { event.stopPropagation(); onCreateChild(placement.placementId); }}><Plus size={16} /></button>}
+          {phone && !placement.isTrashed && <button type="button" className="mobile-tree-more" aria-label={t(locale, "moreActions")}
+            onClick={(event) => {event.stopPropagation(); onContextMenu(placement, event);}}>
+            <Ellipsis size={20}/>
+          </button>}
+          {!phone && !placement.isTrashed && <button className="tree-add" disabled={creatingNote} aria-label={t(locale, "createChild", { title: placement.title })} onClick={(event) => { event.stopPropagation(); onCreateChild(placement.placementId); }}><Plus size={16} /></button>}
         </div>
         {hasChildren && (isExpanded || Boolean(search.trim())) && renderTree(placement.placementId, depth + 1)}
       </div>;

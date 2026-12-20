@@ -11,7 +11,6 @@
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
-  --mt-drawer-w: min(82vw, 320px);
   --mt-inspector-w: min(86vw, 360px);
   --mt-anim: 0.28s;
   --mt-ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -107,9 +106,6 @@
    panels as fixed overlays, so we force it with !important regardless of the
    collapse state or stylesheet load order.
    ─────────────────────────────────────────────────────────────────────── */
-.phone main:not(.device-access-shell) > .quickbar {
-  display: none !important;
-}
 /* Single full-width column: the document owns the whole viewport. */
 .phone main:not(.device-access-shell) {
   grid-template-columns: minmax(0, 1fr) !important;
@@ -271,70 +267,6 @@
   transition: opacity var(--mt-anim) ease, visibility 0s;
 }
 
-/* ── Bottom tab bar (replaces the 48px rail) ──
-   height includes the bottom safe area (home indicator); with box-sizing
-   border-box the 56px content box sits ABOVE the indicator, and the extra
-   --sab height is blank space within the bar. */
-.phone .mobile-tab-bar {
-  display: flex;
-  position: fixed;
-  inset: auto 0 0 0;
-  z-index: 45;
-  height: calc(var(--mt-tabbar-h) + var(--sab));
-  /* Reserve the bottom home-indicator zone and the left/right rounded-corner
-     safe areas so the edge tabs (Notes / Settings) never sit under the
-     hardware corner or get clipped in landscape. The safe-area padding scales
-     with orientation while the content box keeps its 56px height. */
-  padding-left: var(--sal);
-  padding-right: var(--sar);
-  padding-bottom: var(--sab);
-  background: #f7f8f9;
-  border-top: 1px solid #e2e4e8;
-}
-.phone .mobile-tab {
-  flex: 1 1 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: #5b5e66;
-  font: inherit;
-  font-size: 10px;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.phone .mobile-tab svg {
-  width: 22px;
-  height: 22px;
-  stroke-width: 2;
-}
-.phone .mobile-tab.active {
-  color: var(--color-accent);
-  font-weight: 600;
-}
-.phone .mobile-tab:active {
-  background: #eceef0;
-}
-
-/* ── Hamburger that opens the note-tree drawer on phones ── */
-.phone .mobile-tree-toggle {
-  display: inline-flex;
-}
-
-/* ── Slimmer top toolbar: shorter, no wide side padding ── */
-.phone .content header {
-  padding: 0 12px;
-}
-.phone .content .note-toolbar {
-  height: 48px;
-  min-height: 48px;
-  gap: 8px;
-}
 /* Collapse the breadcrumb to just the current title on phones. */
 .phone .note-toolbar .crumb .crumb-link:not(.crumb-root),
 .phone .note-toolbar .crumb .crumb-separator {
@@ -344,18 +276,6 @@
   font-size: 14px;
 }
 
-/* Keep formatting controls scrollable above the keyboard. */
-.phone .editor-toolbar {
-  flex-wrap: nowrap;
-  padding: 6px 10px 8px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-.phone .editor-toolbar::-webkit-scrollbar {
-  display: none;
-}
 /* The base rule sets `min-width: 0` on .editor-toolbar-group so it can shrink
    on narrow viewports. On a scrolling toolbar that would collapse each group
    to 0 width and stack its `flex: 0 0 auto` children at the same X position,
@@ -368,25 +288,6 @@
   flex: 0 0 auto;
   min-width: max-content;
 }
-.phone .editor-toolbar-group {
-  min-width: max-content;
-  flex: 0 0 auto;
-}
-/* ── Top tab strip: horizontal scroll instead of crushing the content ── */
-.phone .note-tabs {
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.phone .note-tabs::-webkit-scrollbar {
-  display: none;
-}
-.phone .note-tabs-list {
-  flex: 0 0 auto;
-  width: max-content;
-  max-width: none;
-  min-width: 100%;
-}
-
 /* ── Immersive reading comfort ── */
 .phone article {
   margin: 0;
@@ -405,54 +306,15 @@
 .phone .ygdria-document h2 { font-size: 1.25rem; }
 .phone .ygdria-document h3 { font-size: 1.12rem; }
 .phone .ygdria-editor { min-height: 220px; }
-.phone .ygdria-document pre,
+.phone .ygdria-document pre {
+  margin-inline: -8px;
+}
 .phone .ygdria-document .tableWrapper {
+  width: calc(100% + 16px);
   margin-inline: -8px;
 }
 
-/* ── Dark theme ── */
-:root[data-theme="dark"] .phone .note-tree-panel {
-  background: #1c2128;
-}
-:root[data-theme="dark"] .phone main:not(.device-access-shell) > .note-inspector {
-  background: #1c2128;
-}
-:root[data-theme="dark"] .phone .mobile-tab-bar {
-  background: #1c2128;
-  border-top-color: #2a2f37;
-}
-:root[data-theme="dark"] .phone .mobile-tab {
-  color: #9aa0a8;
-}
-:root[data-theme="dark"] .phone .mobile-tab.active {
-  color: #4ea1ff;
-}
-:root[data-theme="dark"] .phone .mobile-tab:active {
-  background: #262c34;
-}
-:root[data-theme="dark"] .phone .mobile-tree-actions button {
-  background: #2a2f37;
-  color: #c9ced6;
-}
-:root[data-theme="dark"] .phone .mobile-tree-actions button.active {
-  color: #4ea1ff;
-  background: #1b2b3d;
-}
-:root[data-theme="dark"] .phone .mobile-tree-actions button.sync-shortcut.sync-synced {
-  color: #4cc38a;
-  background: #14301f;
-}
-:root[data-theme="dark"] .phone .mobile-tree-actions button.sync-shortcut.sync-pending {
-  color: #e3a85b;
-  background: #332512;
-}
-:root[data-theme="dark"] .phone .mobile-tree-actions button.sync-shortcut.sync-syncing {
-  color: #4ea1ff;
-  background: #1b2b3d;
-}
-
-/* Dark theme for the desktop inline tree / inspector (kept global so the
-   phone-scoped rules above don't regress desktop dark mode). */
+/* Dark theme for the inline tree and inspector. */
 :root[data-theme="dark"] .note-tree-panel {
   background: #1c2128;
 }

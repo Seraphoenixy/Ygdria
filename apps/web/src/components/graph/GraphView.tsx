@@ -1,16 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  forceCollide,
-  forceLink,
-  forceManyBody,
-  forceSimulation,
-  forceX,
-  forceY,
-  type Simulation,
-  type SimulationLinkDatum,
-  type SimulationNodeDatum,
-} from "d3-force";
+  Eye,
+  EyeOff,
+  FileText,
+  GitFork,
+  Info,
+  List,
+  Lock,
+  Minus,
+  Network,
+  Plus,
+  Scan,
+  Shuffle,
+  Waypoints,
+} from "lucide-react";
+import { startLayout, type GraphLayout } from "./graphLayout";
 import type { YgdriaClient } from "@ygdria/api-client";
 import { t, type Locale } from "../../lib/i18n";
 import { NoteTreeGraph } from "./NoteTreeGraph";
@@ -18,56 +23,35 @@ import {
   buildAdjacency,
   decorateNodes,
   fitTransform,
-  nodeRadius,
   screenToWorld,
-  worldToScreen,
   type GraphNodeView,
   type ViewTransform,
 } from "./graphModel";
+import {
+  drawGraph,
+  graphPalette,
+  createHitTest,
+  hoverBackdrop,
+  type GraphPoint,
+  type GraphLine,
+} from "./graphCanvas";
 
-type SimNode = GraphNodeView & SimulationNodeDatum;
-type SimLink = SimulationLinkDatum<SimNode>;
-
-type GraphColors = {
-  node: string;
-  nodeStroke: string;
-  nodeProtected: string;
-  edgeLink: string;
-  edgeDim: string;
-  label: string;
-  labelHalo: string;
-  highlightRing: string;
-};
-
-function readGraphColors(canvas: HTMLCanvasElement): GraphColors {
-  const style = getComputedStyle(canvas);
-  const pick = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
-  return {
-    node: pick("--graph-node", "#2f81f7"),
-    nodeStroke: pick("--graph-node-stroke", "#ffffff"),
-    nodeProtected: pick("--graph-node-protected", "#8b949e"),
-    edgeLink: pick("--graph-edge-link", "rgba(139, 148, 158, 0.4)"),
-    edgeDim: pick("--graph-edge-dim", "rgba(139, 148, 158, 0.12)"),
-    label: pick("--graph-label", "#34353a"),
-    labelHalo: pick("--graph-label-halo", "rgba(255, 255, 255, 0.85)"),
-    highlightRing: pick("--graph-highlight-ring", "#0f6cbd"),
-  };
-}
-
-type LinkGraphProps = {
+type GraphProps = {
   client: YgdriaClient;
   locale: Locale;
   onOpenNote: (noteId: string, placementId?: string) => void;
 };
 
-export function GraphView(props: LinkGraphProps) {
+export function GraphView(props: GraphProps) {
   const [tree, setTree] = useState(false);
   const switcher = (
     <div className="graph-modes" role="group" aria-label={t(props.locale, "graphView")}>
       <button className="graph-btn" aria-pressed={!tree} onClick={() => setTree(false)}>
+        <GitFork size={16} aria-hidden />
         {t(props.locale, "graphLinks")}
       </button>
       <button className="graph-btn" aria-pressed={tree} onClick={() => setTree(true)}>
+        <Network size={16} aria-hidden />
         {t(props.locale, "graphTree")}
       </button>
     </div>
@@ -79,351 +63,429 @@ export function GraphView(props: LinkGraphProps) {
   );
 }
 
-/** Force-directed knowledge graph on a self-drawn canvas. */
-function LinkGraph({ client, locale, onOpenNote, switcher }: LinkGraphProps & {
-  switcher: React.ReactNode;
-}) {
+type Drag = {
+  pointerId: number;
+  node?: GraphPoint;
+  startX: number;
+  startY: number;
+  origin: ViewTransform;
+  moved: boolean;
+};
+
+function UnlinkedNotes({
+  nodes,
+  locale,
+  onOpenNote,
+}: Pick<GraphProps, "locale" | "onOpenNote"> & { nodes: GraphNodeView[] }) {
+  const [limit, setLimit] = useState(60);
+  return (
+    <div className="graph-unlinked">
+      <div className="graph-unlinked-intro">
+        <GitFork size={24} aria-hidden />
+        <span>{t(locale, "graphEmpty")}</span>
+      </div>
+      <div className="graph-note-list">
+        {nodes.slice(0, limit).map((node) => {
+          const Icon = node.isProtected ? Lock : FileText;
+          return (
+            <button key={node.id} onClick={() => onOpenNote(node.id)} title={node.label}>
+              <Icon size={16} aria-hidden />
+              <span>{node.label}</span>
+            </button>
+          );
+        })}
+      </div>
+      {nodes.length > limit && (
+        <button className="graph-btn" onClick={() => setLimit((current) => current + 60)}>
+          {t(locale, "searchMore")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function LinkGraph({ client, locale, onOpenNote, switcher }: GraphProps & { switcher: ReactNode }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const simRef = useRef<Simulation<SimNode, SimLink> | null>(null);
-  const nodesRef = useRef<SimNode[]>([]);
-  const linksRef = useRef<SimLink[]>([]);
-  const transformRef = useRef<ViewTransform>({ x: 0, y: 0, k: 1 });
-  const hoverRef = useRef<string | undefined>(undefined);
-  const colorsRef = useRef<GraphColors | null>(null);
-  const dragRef = useRef<
-    | { kind: "node"; id: string; moved: boolean }
-    | { kind: "pan"; startX: number; startY: number; origin: ViewTransform; moved: boolean }
-    | null
-  >(null);
-
-  const [size, setSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
-
-  const graphQuery = useQuery({
+  const simulation = useRef<GraphLayout | null>(null);
+  const pick = useRef<ReturnType<typeof createHitTest> | null>(null);
+  const pending = useRef<number | null>(null);
+  const needsFit = useRef(true);
+  const backdrop = useRef<HTMLCanvasElement | null>(null);
+  const settled = useRef(false);
+  const nodes = useRef<GraphPoint[]>([]);
+  const links = useRef<GraphLine[]>([]);
+  const transform = useRef<ViewTransform>({ x: 0, y: 0, k: 1 });
+  const autoFit = useRef(true);
+  const hover = useRef<string | undefined>(undefined);
+  const colors = useRef<ReturnType<typeof graphPalette> | null>(null);
+  const drag = useRef<Drag | null>(null);
+  const [isolated, setIsolated] = useState<boolean>();
+  const [showPoints, setShowPoints] = useState(false);
+  const [zoom, setZoom] = useState(100);
+  const [layout, setLayout] = useState(0);
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: ["graph"],
     queryFn: () => client.graph(),
     staleTime: 60_000,
   });
-
-  const protectedLabel = t(locale, "graphProtectedNode");
-  const viewNodes = useMemo(
-    () => (graphQuery.data ? decorateNodes(graphQuery.data, protectedLabel) : []),
-    [graphQuery.data, protectedLabel],
+  const adjacency = useMemo(() => buildAdjacency(data?.edges ?? []), [data]);
+  const allNodes = useMemo(
+    () =>
+      data
+        ? decorateNodes(
+            data,
+            t(locale, "graphProtectedNode"),
+            t(locale, "untitledNote"),
+            adjacency,
+          ).sort((a, b) => b.degree - a.degree)
+        : [],
+    [data, locale, adjacency],
   );
-  const adjacency = useMemo(
-    () => buildAdjacency(graphQuery.data?.edges ?? []),
-    [graphQuery.data],
+  const isolatedCount = allNodes.length - adjacency.size;
+  const hasLinks = Boolean(data?.edges.length);
+  // Keep connected notes visible when isolated notes dominate the initial fit.
+  const showIsolated = !hasLinks || (isolated ?? isolatedCount <= adjacency.size);
+  const visible = useMemo(
+    () => (showIsolated ? allNodes : allNodes.filter((node) => node.degree)),
+    [allNodes, showIsolated],
   );
-  const adjacencyRef = useRef(adjacency);
-  adjacencyRef.current = adjacency;
-  const links = graphQuery.data?.edges ?? [];
+  const ready = visible.length > 0 && !isError;
+  const showCanvas = ready && (hasLinks || showPoints);
 
-  const draw = useRef(() => {});
-  draw.current = () => {
+  const paint = useRef(() => {});
+  const draw = useRef((geometry = true) => {
+    if (geometry) {
+      pick.current = null;
+      backdrop.current = null;
+      needsFit.current = true;
+    }
+    if (pending.current !== null) return;
+    pending.current = requestAnimationFrame(() => {
+      pending.current = null;
+      paint.current();
+    });
+  });
+  paint.current = () => {
     const canvas = canvasRef.current;
-    const context = canvas?.getContext("2d");
-    if (!canvas || !context) return;
-    const dpr = window.devicePixelRatio || 1;
-    // Clear the whole backing store: the CSS box can briefly lag the backing
-    // size during layout, and a clientWidth-based clear would leave ghosts.
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const colors = colorsRef.current;
-    if (!colors) return;
-    const transform = transformRef.current;
-    const hover = hoverRef.current;
-    const neighbors = hover ? adjacencyRef.current.get(hover) : undefined;
-
-    for (const link of linksRef.current) {
-      const source = link.source as SimNode;
-      const target = link.target as SimNode;
-      if (source.x === undefined || source.y === undefined || target.x === undefined || target.y === undefined)
-        continue;
-      const dimmed = Boolean(hover) && source.id !== hover && target.id !== hover;
-      context.strokeStyle = dimmed ? colors.edgeDim : colors.edgeLink;
-      context.lineWidth = dimmed ? 1 : 1.4;
-      const a = worldToScreen({ x: source.x, y: source.y }, transform);
-      const b = worldToScreen({ x: target.x, y: target.y }, transform);
-      context.beginPath();
-      context.moveTo(a.x, a.y);
-      context.lineTo(b.x, b.y);
-      context.stroke();
+    if (!canvas || !colors.current) return;
+    if (needsFit.current && autoFit.current && nodes.current.length) {
+      pick.current = null;
+      const width = canvas.clientWidth;
+      const height = Math.max(1, canvas.clientHeight - 52);
+      transform.current = fitTransform(
+        nodes.current,
+        { width, height },
+        Math.min(55, width * 0.12, height * 0.15),
+      );
+      transform.current.y += hasLinks ? 10 : 32;
     }
-
-    context.textAlign = "center";
-    for (const node of nodesRef.current) {
-      if (node.x === undefined || node.y === undefined) continue;
-      const screen = worldToScreen({ x: node.x, y: node.y }, transform);
-      const radius = nodeRadius(node.degree);
-      const dimmed = Boolean(hover) && node.id !== hover && !neighbors?.has(node.id);
-      context.globalAlpha = dimmed ? 0.25 : 1;
-      context.beginPath();
-      context.arc(screen.x, screen.y, radius, 0, Math.PI * 2);
-      context.fillStyle = node.isProtected ? colors.nodeProtected : colors.node;
-      context.fill();
-      context.lineWidth = 1.5;
-      context.strokeStyle = colors.nodeStroke;
-      context.stroke();
-      if (node.id === hover) {
-        context.beginPath();
-        context.arc(screen.x, screen.y, radius + 3, 0, Math.PI * 2);
-        context.strokeStyle = colors.highlightRing;
-        context.stroke();
-      }
-      const showLabel = transform.k >= 0.85 || node.id === hover;
-      if (showLabel) {
-        const label = node.label.length > 24 ? `${node.label.slice(0, 23)}…` : node.label;
-        context.font = "11px system-ui, sans-serif";
-        context.fillStyle = colors.labelHalo;
-        context.fillText(label, screen.x, screen.y + radius + 12);
-        context.fillStyle = colors.label;
-        context.fillText(label, screen.x, screen.y + radius + 11);
-      }
-      context.globalAlpha = 1;
+    needsFit.current = false;
+    const percent = Math.round(transform.current.k * 100);
+    if (zoom !== percent) setZoom(percent);
+    const scene = {
+      canvas,
+      palette: colors.current,
+      nodes: nodes.current,
+      links: links.current,
+      transform: transform.current,
+    };
+    if (hover.current && settled.current && !drag.current) {
+      backdrop.current ??= hoverBackdrop(scene);
     }
+    drawGraph(scene, {
+      hover: hover.current,
+      neighbors: hover.current ? adjacency.get(hover.current) : undefined,
+      backdrop: hover.current ? backdrop.current : null,
+    });
   };
 
-  // Canvas backing resolution + theme-aware colors.
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || !showCanvas) return;
     const resize = () => {
       const dpr = window.devicePixelRatio || 1;
-      const width = canvas.clientWidth;
-      const height = canvas.clientHeight;
-      canvas.width = Math.max(1, Math.round(width * dpr));
-      canvas.height = Math.max(1, Math.round(height * dpr));
-      setSize({ width, height });
+      const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+      const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+      if (canvas.width === width && canvas.height === height) return;
+      canvas.width = width;
+      canvas.height = height;
       draw.current();
     };
+    colors.current = graphPalette(canvas);
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
     const themeObserver = new MutationObserver(() => {
-      colorsRef.current = readGraphColors(canvas);
-      draw.current();
+      colors.current = graphPalette(canvas);
+      backdrop.current = null;
+      draw.current(false);
     });
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    colorsRef.current = readGraphColors(canvas);
-    draw.current();
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
     return () => {
+      if (pending.current !== null) cancelAnimationFrame(pending.current);
+      pending.current = null;
+      pick.current = null;
+      backdrop.current = null;
       observer.disconnect();
       themeObserver.disconnect();
     };
-  }, []);
+  }, [showCanvas]);
 
-  // Rebuild the simulation whenever graph data or viewport size arrives.
   useEffect(() => {
-    if (!graphQuery.data || size.width === 0) return;
-    const nodes: SimNode[] = viewNodes.map((node, index) => ({
-      ...node,
-      x: size.width / 2 + Math.cos(index * 2.4) * (60 + index * 4),
-      y: size.height / 2 + Math.sin(index * 2.4) * (60 + index * 4),
-    }));
-    const links: SimLink[] = graphQuery.data.edges.map((edge) => ({
-      source: edge.source,
-      target: edge.target,
-    }));
-    nodesRef.current = nodes;
-    linksRef.current = links;
-    const simulation = forceSimulation<SimNode, SimLink>(nodes)
-      .force(
-        "link",
-        forceLink<SimNode, SimLink>(links)
-          .id((node) => node.id)
-          .distance(90)
-          .strength(0.5),
-      )
-      .force("charge", forceManyBody<SimNode>().strength(-160))
-      .force("collide", forceCollide<SimNode>((node) => nodeRadius(node.degree) + 6))
-      .force("x", forceX<SimNode>(size.width / 2).strength(0.04))
-      .force("y", forceY<SimNode>(size.height / 2).strength(0.06))
-      .alpha(1)
-      .alphaDecay(0.028);
-    simulation.on("tick", () => draw.current());
-    simRef.current = simulation;
-    transformRef.current = { x: 0, y: 0, k: 1 };
-    return () => {
-      simulation.stop();
-      simRef.current = null;
-    };
-  }, [graphQuery.data, viewNodes, size.width, size.height]);
-
-  const fitView = () => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const points = nodesRef.current
-      .filter((node) => node.x !== undefined && node.y !== undefined)
-      .map((node) => ({ x: node.x!, y: node.y! }));
-    transformRef.current = fitTransform(points, {
-      width: canvas.clientWidth,
-      height: canvas.clientHeight,
-    });
-    draw.current();
-  };
-
-  const relayout = () => {
-    const simulation = simRef.current;
-    if (!simulation) return;
-    for (const [index, node] of nodesRef.current.entries()) {
-      node.fx = undefined;
-      node.fy = undefined;
-      node.x = size.width / 2 + Math.cos(index * 2.4) * (60 + index * 4);
-      node.y = size.height / 2 + Math.sin(index * 2.4) * (60 + index * 4);
-    }
-    simulation.alpha(1).restart();
-  };
-
-  const hitTest = (clientX: number, clientY: number): SimNode | undefined => {
-    const canvas = canvasRef.current;
-    if (!canvas) return undefined;
-    const bounds = canvas.getBoundingClientRect();
-    const pointer = screenToWorld({ x: clientX - bounds.left, y: clientY - bounds.top }, transformRef.current);
-    let closest: SimNode | undefined;
-    let closestDistance = Infinity;
-    for (const node of nodesRef.current) {
-      if (node.x === undefined || node.y === undefined) continue;
-      const distance = Math.hypot(node.x - pointer.x, node.y - pointer.y);
-      const reach = nodeRadius(node.degree) + 4 / transformRef.current.k;
-      if (distance <= reach && distance < closestDistance) {
-        closest = node;
-        closestDistance = distance;
-      }
-    }
-    return closest;
-  };
-
-  const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const node = hitTest(event.clientX, event.clientY);
-    event.currentTarget.setPointerCapture(event.pointerId);
-    if (node) dragRef.current = { kind: "node", id: node.id, moved: false };
-    else
-      dragRef.current = {
-        kind: "pan",
-        startX: event.clientX,
-        startY: event.clientY,
-        origin: { ...transformRef.current },
-        moved: false,
+    if (!showCanvas || !data || !canvas) return;
+    const aspect = Math.min(
+      2,
+      Math.max(0.55, canvas.clientWidth / Math.max(1, canvas.clientHeight)),
+    );
+    const columns = Math.max(1, Math.round(Math.sqrt(visible.length * aspect * 0.7)));
+    const scale = Math.sqrt(visible.length) * 42;
+    const points = visible.map((node, index) => {
+      const angle = 2.4 * (node.group < 0 ? index : node.group) + layout * 1.2;
+      const distance = node.group < 0 ? scale : Math.sqrt(node.group) * 115;
+      const phase = index * 2.4 + layout;
+      return {
+        ...node,
+        index,
+        x: hasLinks
+          ? (distance * Math.cos(angle) + 48 * Math.cos(phase)) * aspect
+          : (index % columns) * 140,
+        y: hasLinks
+          ? distance * Math.sin(angle) + 48 * Math.sin(phase)
+          : Math.floor(index / columns) * 84,
       };
-  };
-
-  const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const drag = dragRef.current;
-    if (!drag) {
-      const hovered = hitTest(event.clientX, event.clientY);
-      const changed = hovered?.id !== hoverRef.current;
-      hoverRef.current = hovered?.id;
-      event.currentTarget.style.cursor = hovered ? "pointer" : "grab";
-      if (changed) draw.current();
-      return;
-    }
-    if (drag.kind === "node") {
-      const node = nodesRef.current.find((item) => item.id === drag.id);
-      if (!node) return;
-      const canvas = canvasRef.current!;
-      const bounds = canvas.getBoundingClientRect();
-      const pointer = screenToWorld(
-        { x: event.clientX - bounds.left, y: event.clientY - bounds.top },
-        transformRef.current,
-      );
-      node.fx = pointer.x;
-      node.fy = pointer.y;
-      drag.moved = true;
-      simRef.current?.alphaTarget(0.25).restart();
+    });
+    const index = new Map(points.map((node) => [node.id, node]));
+    const lines = data.edges.map((edge) => ({
+      source: index.get(edge.source)!,
+      target: index.get(edge.target)!,
+    }));
+    nodes.current = points;
+    links.current = lines;
+    hover.current = undefined;
+    drag.current = null;
+    autoFit.current = true;
+    settled.current = !hasLinks;
+    if (!hasLinks) {
+      canvas.setAttribute("aria-busy", "false");
       draw.current();
       return;
     }
-    transformRef.current = {
-      ...drag.origin,
-      x: drag.origin.x + (event.clientX - drag.startX),
-      y: drag.origin.y + (event.clientY - drag.startY),
+    canvas.setAttribute("aria-busy", "true");
+    const sim = startLayout({ points, lines, aspect }, (done) => {
+      settled.current = done;
+      if (done) canvas.setAttribute("aria-busy", "false");
+      draw.current();
+    });
+    simulation.current = sim;
+    draw.current();
+    return () => {
+      sim.stop();
+      simulation.current = null;
     };
-    if (Math.abs(event.clientX - drag.startX) + Math.abs(event.clientY - drag.startY) > 4)
-      drag.moved = true;
+  }, [data, visible, hasLinks, layout, showCanvas]);
+
+  const fitView = () => {
+    autoFit.current = true;
+    hover.current = undefined;
     draw.current();
   };
 
-  const onPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const drag = dragRef.current;
-    dragRef.current = null;
-    simRef.current?.alphaTarget(0);
-    if (drag?.kind === "node") {
-      const node = nodesRef.current.find((item) => item.id === drag.id);
-      if (node) {
-        node.fx = undefined;
-        node.fy = undefined;
+  const zoomAt = (factor: number, pointer?: { x: number; y: number }) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const center = pointer ?? { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 };
+    const world = screenToWorld(center, transform.current);
+    const k = Math.min(Math.max(transform.current.k * factor, 0.05), 4);
+    if (k === transform.current.k) return;
+    hover.current = undefined;
+    autoFit.current = false;
+    transform.current = { k, x: center.x - world.x * k, y: center.y - world.y * k };
+    draw.current();
+  };
+
+  const hitTest = (event: PointerEvent<HTMLCanvasElement>) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    pick.current ??= createHitTest(nodes.current, transform.current);
+    return pick.current(
+      event.clientX - bounds.left,
+      event.clientY - bounds.top,
+      event.pointerType === "touch",
+    );
+  };
+
+  const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
+    const action = drag.current;
+    if (!action) {
+      const node = hitTest(event);
+      event.currentTarget.style.cursor = node ? "pointer" : "grab";
+      if (node?.id !== hover.current) {
+        hover.current = node?.id;
+        draw.current(false);
       }
-      if (!drag.moved) onOpenNote(drag.id);
+      return;
     }
-    event.currentTarget.style.cursor = "grab";
-  };
-
-  const onWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
-    event.preventDefault();
-    const canvas = canvasRef.current!;
-    const bounds = canvas.getBoundingClientRect();
-    const pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
-    const factor = Math.exp(-event.deltaY * 0.0015);
-    const k = Math.min(Math.max(transformRef.current.k * factor, 0.05), 4);
-    const world = screenToWorld(pointer, transformRef.current);
-    transformRef.current = { k, x: pointer.x - world.x * k, y: pointer.y - world.y * k };
+    if (action.pointerId !== event.pointerId) return;
+    const dx = event.clientX - action.startX,
+      dy = event.clientY - action.startY;
+    if (!action.moved && Math.hypot(dx, dy) < 5) return;
+    action.moved = true;
+    autoFit.current = false;
+    event.currentTarget.style.cursor = "grabbing";
+    const { node, origin } = action;
+    if (node) {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      const pointer = screenToWorld(
+        { x: event.clientX - bounds.left, y: event.clientY - bounds.top },
+        origin,
+      );
+      node.x = node.fx = pointer.x;
+      node.y = node.fy = pointer.y;
+      simulation.current?.drag(node, true);
+    } else {
+      transform.current = { ...origin, x: origin.x + dx, y: origin.y + dy };
+    }
     draw.current();
   };
 
-  const hasData = Boolean(graphQuery.data);
-  const hasEdges = links.length > 0;
+  const finishDrag = (event: PointerEvent<HTMLCanvasElement>) => {
+    const action = drag.current;
+    if (!action || action.pointerId !== event.pointerId) return;
+    drag.current = null;
+    event.currentTarget.style.cursor = "grab";
+    hover.current = undefined;
+    if (action.node) {
+      action.node.fx = action.node.fy = undefined;
+      if (action.moved) simulation.current?.drag(action.node, false);
+      if (!action.moved && event.type === "pointerup") onOpenNote(action.node.id);
+    }
+    draw.current(false);
+  };
 
+  const Visibility = showIsolated ? Eye : EyeOff;
   return (
     <div className="graph-view">
       <div className="graph-header">
         {switcher}
         <span className="graph-stats">
-          {graphQuery.isLoading
+          {isLoading
             ? t(locale, "loading")
             : t(locale, "graphStats", {
-                nodes: String(viewNodes.length),
-                edges: String(links.length),
+                nodes: String(visible.length),
+                edges: String(data?.edges.length ?? 0),
               })}
         </span>
-        <span className="graph-actions">
-          <button className="graph-btn" onClick={fitView} disabled={!hasData}>
-            {t(locale, "graphFit")}
+        {hasLinks && isolatedCount > 0 && (
+          <button
+            className="graph-btn graph-isolated"
+            aria-pressed={showIsolated}
+            onClick={() => setIsolated(!showIsolated)}
+          >
+            <Visibility size={16} aria-hidden />
+            {t(locale, "graphIsolated", { count: String(isolatedCount) })}
           </button>
-          <button className="graph-btn" onClick={relayout} disabled={!hasData}>
-            {t(locale, "graphRelayout")}
+        )}
+        {!hasLinks && ready && (
+          <button className="graph-btn graph-isolated" onClick={() => setShowPoints(!showPoints)}>
+            {showPoints ? <List size={16} aria-hidden /> : <Waypoints size={16} aria-hidden />}
+            {t(locale, showPoints ? "graphList" : "graphPoints")}
           </button>
-        </span>
+        )}
       </div>
-      {graphQuery.isError ? (
+      {!ready ? (
         <div className="graph-empty">
-          <h2>{t(locale, "graphLoadFailed")}</h2>
-          <p>{String((graphQuery.error as Error | null)?.message ?? "")}</p>
+          <GitFork size={34} aria-hidden />
+          <h2>
+            {t(locale, isError ? "graphLoadFailed" : isLoading ? "loading" : "graphTreeEmpty")}
+          </h2>
+          {!isLoading && <p>{isError ? error?.message : t(locale, "graphEmpty")}</p>}
         </div>
-      ) : hasData && viewNodes.length === 0 ? (
-        <div className="graph-empty">
-          <h2>{t(locale, "graphView")}</h2>
-          <p>{t(locale, "graphEmpty")}</p>
-        </div>
+      ) : !showCanvas ? (
+        <UnlinkedNotes nodes={visible} locale={locale} onOpenNote={onOpenNote} />
       ) : (
-        <div className="graph-canvas-wrap" ref={wrapRef}>
+        <div className="graph-canvas-wrap">
           <canvas
             ref={canvasRef}
             className="graph-canvas"
-            style={{ cursor: "grab" }}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerLeave={() => {
-              hoverRef.current = undefined;
-              draw.current();
+            aria-label={t(locale, "graphLinks")}
+            onPointerDown={(event) => {
+              if (drag.current || event.button !== 0) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              const node = hitTest(event);
+              hover.current = node?.id;
+              drag.current = {
+                node,
+                pointerId: event.pointerId,
+                startX: event.clientX,
+                startY: event.clientY,
+                origin: transform.current,
+                moved: false,
+              };
+              draw.current(false);
             }}
-            onWheel={onWheel}
+            onPointerMove={onPointerMove}
+            onPointerUp={finishDrag}
+            onPointerCancel={finishDrag}
+            onLostPointerCapture={finishDrag}
+            onPointerLeave={() => {
+              if (!drag.current && hover.current) {
+                hover.current = undefined;
+                draw.current(false);
+              }
+            }}
+            onWheel={(event) => {
+              const bounds = event.currentTarget.getBoundingClientRect();
+              zoomAt(Math.exp(-event.deltaY * 0.0015), {
+                x: event.clientX - bounds.left,
+                y: event.clientY - bounds.top,
+              });
+            }}
             onDoubleClick={fitView}
           />
-          {hasData && !hasEdges && (
-            <div className="graph-hint">{t(locale, "graphEmpty")}</div>
+          {!hasLinks && (
+            <div className="graph-hint">
+              <Info size={16} aria-hidden />
+              {t(locale, "graphEmpty")}
+            </div>
           )}
+          <div className="graph-zoom" role="group" aria-label={t(locale, "graphView")}>
+            <button
+              aria-label={t(locale, "graphZoomOut")}
+              title={t(locale, "graphZoomOut")}
+              disabled={zoom <= 5}
+              onClick={() => zoomAt(1 / 1.25)}
+            >
+              <Minus size={17} />
+            </button>
+            <span>{zoom}%</span>
+            <button
+              aria-label={t(locale, "graphZoomIn")}
+              title={t(locale, "graphZoomIn")}
+              disabled={zoom >= 400}
+              onClick={() => zoomAt(1.25)}
+            >
+              <Plus size={17} />
+            </button>
+            <button
+              aria-label={t(locale, "graphFit")}
+              title={t(locale, "graphFit")}
+              onClick={fitView}
+            >
+              <Scan size={17} />
+            </button>
+            {hasLinks && (
+              <button
+                aria-label={t(locale, "graphRelayout")}
+                title={t(locale, "graphRelayout")}
+                onClick={() => setLayout((value) => value + 1)}
+              >
+                <Shuffle size={17} />
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

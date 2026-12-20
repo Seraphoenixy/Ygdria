@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./reading": "./src/reading.ts",
     "./markdown": "./src/markdown.ts"
   },
   "scripts": {

@@ -235,14 +235,52 @@
   top: calc(100% + 4px);
   right: 0;
   min-width: 260px;
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  background: var(--color-surface);
+  border-color: var(--color-border);
+}
+.note-width-options {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  align-items: center;
+  gap: 4px;
+  margin: 0 12px 6px;
+  padding: 4px 0 8px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 13px;
+  color: var(--color-fg);
+}
+.note-width-options > span {
+  margin-inline: 10px 8px;
+}
+.note-width-options > button {
+  min-height: 32px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  color: inherit;
+  background: var(--color-surface-2);
+}
+.note-width-options > button:hover {
+  background: var(--color-accent-soft);
+}
+.note-width-options > button[aria-checked="true"] {
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  font-weight: 500;
 }
 .content header .toolbar-more-menu > button {
   white-space: nowrap;
+  color: var(--color-fg);
   /* Reset toolbar button styles that leak into the dropdown menu */
   background: transparent;
   padding: 4px 22px;
   border-radius: 0;
   margin-left: 0;
+}
+.content header .toolbar-more-menu > button:hover:not(:disabled) {
+  background: var(--color-surface-2);
 }
 .content header .toolbar-actions button:not(.crumb-link):not(.crumb-root) {
   margin-left: 0;

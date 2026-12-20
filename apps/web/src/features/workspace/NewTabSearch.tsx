@@ -1,14 +1,15 @@
 import { ChevronRight, Code2, FileText, Folder, Plus, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
-import type { TagStats } from "@ygdria/shared";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useTagStats } from "../../hooks/useTagStats";
 import { YgdriaClient } from "@ygdria/api-client";
 import { t, type Locale } from "../../lib/i18n";
 import { isPhoneLayout } from "../../lib/mobileLayout";
 import type { TreePlacement } from "../../types/workspace";
+import { focusedTree, treeIndex, matchingPaths } from "../../lib/tree-index";
 
 type NewTabSearchProps = {
   treeData: TreePlacement[] | undefined;
+  focusedPlacementId?: string;
   /** True while the initial note-tree request is still loading. */
   loading?: boolean;
   locale: Locale;
@@ -21,7 +22,7 @@ type NewTabSearchProps = {
   onOpenTagSearch?: (tag: string) => void;
 };
 
-type Row = { placement: TreePlacement; depth: number; path: string[] };
+type Row = { placement: TreePlacement; depth: number; path: string };
 
 /**
  * A note-tree-like quick finder shown on a fresh "New tab".
@@ -31,47 +32,22 @@ type Row = { placement: TreePlacement; depth: number; path: string[] };
  * the ancestor branches visible so a match is always shown in its tree context,
  * exactly like the in-tree search box — but on a dedicated full-page surface.
  */
-export function NewTabSearch({ treeData, loading = false, locale, decryptedTitles, openNote, createNewNote, creatingNote, client, onOpenTagSearch }: NewTabSearchProps) {
+export function NewTabSearch({ treeData, focusedPlacementId, loading = false, locale, decryptedTitles, openNote, createNewNote, creatingNote, client, onOpenTagSearch }: NewTabSearchProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const didInit = useRef(false);
+  const initializedRoot = useRef<string | null>(null);
 
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [userExpanded, setUserExpanded] = useState<Set<string>>(() => new Set());
 
-  const placements = useMemo(() => treeData ?? [], [treeData]);
-
-  const tagStats = useQuery({
-    queryKey: ["tag-stats"],
-    queryFn: () => client!.tagStats() as Promise<TagStats[]>,
-    enabled: Boolean(client) && Boolean(onOpenTagSearch),
-    staleTime: 30_000,
-  });
-
-  const byId = useMemo(() => new Map(placements.map((item) => [item.placementId, item])), [placements]);
-
-  const childrenByParent = useMemo(() => {
-    const map = new Map<string | null, TreePlacement[]>();
-    for (const item of placements) {
-      const key = item.parentPlacementId ?? null;
-      map.set(key, [...(map.get(key) ?? []), item]);
-    }
-    for (const [key, list] of map) {
-      map.set(key, [...list].sort((a, b) => a.position - b.position));
-    }
-    return map;
-  }, [placements]);
-
-  const rootIds = useMemo(
-    () =>
-      new Set(
-        placements
-          .filter((item) => item.parentPlacementId === null || item.isSystem || item.isCalendar)
-          .map((item) => item.placementId),
-      ),
-    [placements],
+  const placements = useMemo(
+    () => focusedTree(treeData ?? [], focusedPlacementId),
+    [treeData, focusedPlacementId],
   );
+
+  const tagStats = useTagStats(client, focusedPlacementId, !!onOpenTagSearch);
+  const { byId, childrenByParent, rootIds } = treeIndex(placements);
 
   const resolveTitle = (placement: TreePlacement): string => {
     if (placement.isSystem && placement.parentPlacementId === null) return t(locale, "rootNode");
@@ -84,64 +60,34 @@ export function NewTabSearch({ treeData, loading = false, locale, decryptedTitle
     const normalized = query.trim().toLocaleLowerCase();
     const searching = normalized.length > 0;
 
-    const matchesSearch = (placement: TreePlacement): boolean => {
-      if (!searching) return true;
-      if (resolveTitle(placement).toLocaleLowerCase().includes(normalized)) return true;
-      return (childrenByParent.get(placement.placementId) ?? []).some(matchesSearch);
-    };
-
-    const searchExpanded = new Set<string>();
-    if (searching) {
-      for (const placement of placements) {
-        if (!matchesSearch(placement)) continue;
-        searchExpanded.add(placement.placementId);
-        let parentId = placement.parentPlacementId;
-        while (parentId) {
-          searchExpanded.add(parentId);
-          parentId = byId.get(parentId)?.parentPlacementId ?? null;
-        }
+    const matches = searching
+      ? matchingPaths(byId, (placement) => resolveTitle(placement).toLocaleLowerCase().includes(normalized))
+      : null;
+    const effectiveExpanded = matches ?? userExpanded;
+    const visible: Row[] = [];
+    const stack = (childrenByParent.get(null) ?? []).map((placement) => ({ placement, depth: 0, path: "" })).reverse();
+    while (stack.length) {
+      const row = stack.pop()!;
+      const { placement, depth, path } = row;
+      if (placement.isTrash || (matches && !matches.has(placement.placementId))) continue;
+      visible.push(row);
+      if (!effectiveExpanded.has(placement.placementId)) continue;
+      const children = childrenByParent.get(placement.placementId) ?? [];
+      const childPath = path ? `${path} / ${resolveTitle(placement)}` : resolveTitle(placement);
+      for (let i = children.length - 1; i >= 0; i--) {
+        stack.push({ placement: children[i], depth: depth + 1, path: childPath });
       }
     }
-
-    const effectiveExpanded = searching ? searchExpanded : userExpanded;
-
-    const buildPath = (placement: TreePlacement): string[] => {
-      const path: string[] = [];
-      const seen = new Set<string>();
-      let currentId = placement.parentPlacementId;
-      while (currentId && !seen.has(currentId)) {
-        seen.add(currentId);
-        const parent = byId.get(currentId);
-        if (!parent) break;
-        path.unshift(resolveTitle(parent));
-        currentId = parent.parentPlacementId;
-      }
-      return path;
-    };
-
-    const visible: Row[] = [];
-    const walk = (parentPlacementId: string | null, depth: number) => {
-      for (const placement of childrenByParent.get(parentPlacementId) ?? []) {
-        if (placement.isTrash) continue;
-        if (!matchesSearch(placement)) continue;
-        visible.push({ placement, depth, path: buildPath(placement) });
-        const hasChildren = (childrenByParent.get(placement.placementId) ?? []).length > 0;
-        if (hasChildren && effectiveExpanded.has(placement.placementId)) {
-          walk(placement.placementId, depth + 1);
-        }
-      }
-    };
-    walk(null, 0);
 
     return { rows: visible, expanded: effectiveExpanded, isSearching: searching, term: normalized };
   }, [query, placements, byId, childrenByParent, decryptedTitles, locale, userExpanded]);
 
   // Expand roots once the tree is first available.
   useEffect(() => {
-    if (didInit.current || rootIds.size === 0) return;
+    if (initializedRoot.current === (focusedPlacementId ?? "") || rootIds.size === 0) return;
     setUserExpanded(new Set(rootIds));
-    didInit.current = true;
-  }, [rootIds]);
+    initializedRoot.current = focusedPlacementId ?? "";
+  }, [rootIds, focusedPlacementId]);
 
   // Focus the input as soon as the page opens. On phones, however, this
   // immediately raises the IME and turns the note home into a search screen
@@ -231,7 +177,7 @@ export function NewTabSearch({ treeData, loading = false, locale, decryptedTitle
             aria-label={t(locale, "searchNotes")}
           />
           {query && (
-            <button className="nts-clear" type="button" aria-label="Clear" onClick={() => {
+            <button className="nts-clear" type="button" aria-label={t(locale,"searchClear")} onClick={() => {
               setQuery("");
               inputRef.current?.focus();
             }}>
@@ -274,10 +220,10 @@ export function NewTabSearch({ treeData, loading = false, locale, decryptedTitle
                   rowRefs.current[index] = element;
                 }}
                 className={`nts-row ${index === selectedIndex ? "selected" : ""} ${placement.isTrashed ? "trashed" : ""} ${placement.isArchived ? "archived" : ""}`}
-                style={{ paddingLeft: 12 + row.depth * 18 }}
+                style={{ paddingLeft: 12 + row.depth * 18, "--phone-indent": `${row.depth * 12}px` } as CSSProperties}
                 role="option"
                 aria-selected={index === selectedIndex}
-                title={row.path.join(" / ")}
+                title={row.path}
                 onMouseEnter={() => setSelectedIndex(index)}
                 onClick={(event) => openRow(row, event)}
               >
@@ -304,7 +250,7 @@ export function NewTabSearch({ treeData, loading = false, locale, decryptedTitle
                   <FileText className="nts-icon" size={16} />
                 )}
                 <span className="nts-title">{highlight(title)}</span>
-                {isSearching && row.path.length > 0 && <span className="nts-path">{row.path.join(" / ")}</span>}
+                {isSearching && row.path && <span className="nts-path">{row.path}</span>}
               </div>
             );
           })}

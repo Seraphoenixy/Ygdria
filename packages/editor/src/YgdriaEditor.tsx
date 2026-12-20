@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { X } from "lucide-react";
 import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Table } from "@tiptap/extension-table";
@@ -23,10 +25,13 @@ import { SearchReplace, SearchReplaceBar } from "./SearchReplaceBar.js";
 import { useEditorSearch } from "./useEditorSearch.js";
 import { Redacted } from "./Redacted.js";
 import { NoteReference, activateNoteReference } from "./NoteReference.js";
-import { selectTable, selectTableColumn, selectTableRow, TABLE_ACTION_LABELS } from "./table-actions.js";
+import { resetTableWidths, selectTable, selectTableColumn, selectTableRow, TABLE_ACTION_LABELS } from "./table-actions.js";
+import { EXPAND_TABLE, localizeTableTools } from "./table-reading.js";
 import { LargeTableResize, TABLE_CELL_MIN_WIDTH } from "./large-table-resize.js";
 import { AutoWidthTableView } from "./table-auto-width.js";
 import { deferBlocks, whenNearby } from "./nearby-blocks.js";
+import { createDocumentSnapshot } from "./document-snapshot.js";
+import { observeEditorImages } from "./image-resolver.js";
 import katex from "katex";
 // @ts-ignore
 import "katex/dist/katex.min.css";
@@ -226,6 +231,12 @@ const FootnoteDef = Node.create({
 });
 
 function normalizeMathContent(content: NoteContent): NoteContent {
+  // Preserve the original tree when neither legacy formulas nor inline math are present.
+  const hasMath = (node: any): boolean =>
+    node?.type === "mathInline" ||
+    (typeof node?.text === "string" && node.text.includes("$")) ||
+    (Array.isArray(node?.content) && node.content.some(hasMath));
+  if (!hasMath(content)) return content;
   const splitInlineMath = (node: any) => {
     if (node?.type !== "text" || typeof node.text !== "string") return [normalizeNode(node)];
     const formulaPattern = /(?<!\\)\$([^$\n]+?)\$/g;
@@ -311,6 +322,7 @@ export function YgdriaEditor({
   writeClipboardText?: (text: string) => Promise<void>;
 }) {
   const [contextMenu, setContextMenu] = useState<EditorContextMenu>(null);
+  const [expandedTable, setExpandedTable] = useState<NoteContent | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const lastPointerTypeRef = useRef<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -324,12 +336,15 @@ export function YgdriaEditor({
   const onUploadErrorRef = useRef(onUploadError);
   const documentIdRef = useRef(documentId);
   const initializedEditor = useRef<Editor | null>(null);
+  const snapshot = useMemo(createDocumentSnapshot, [documentId]);
   onSaveRef.current = onSave;
   if (onSave) lastEditableOnSaveRef.current = onSave;
   onUploadErrorRef.current = onUploadError;
   const normalizedContent = useMemo(() => normalizeMathContent(content), [content]);
   const blockCount = normalizedContent.content?.length ?? 0;
   const editor = useEditor({
+    // A suspended render can outlive Tiptap's unmounted-instance timeout.
+    immediatelyRender: false,
     extensions: [
       // Link and Underline are configured explicitly below; disable the
       // StarterKit variants to avoid registering the same Tiptap extension twice.
@@ -376,10 +391,10 @@ export function YgdriaEditor({
       // View-mode transactions (including plugin and selection updates) must
       // never persist content. Otherwise a stale editor can overwrite the
       // note selected after it.
-      if (editor.isEditable) onSaveRef.current?.(editor.getJSON() as NoteContent);
+      if (editor.isEditable) onSaveRef.current?.(snapshot(editor.state.doc));
     },
     editorProps: {
-      attributes: { class: "ygdria-document ygdria-editor", spellcheck: "false" },
+      attributes: { class: "ygdria-document ygdria-editor", lang: locale, spellcheck: "false" },
       transformPastedHTML: normalizePastedHtml,
       handlePaste: (view, event, slice) => {
         const text = event.clipboardData?.getData("text/plain") ?? "";
@@ -528,6 +543,18 @@ export function YgdriaEditor({
     editor?.setEditable(!readOnly, false);
     if (readOnly) setContextMenu(null);
   }, [editor, readOnly]);
+  useLayoutEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const dom = editor.view.dom;
+    localizeTableTools(dom, locale);
+    const expand = (event: Event) => {
+      if (dom.closest(".table-reading-dialog")) return;
+      setExpandedTable({ type: "doc", content: [(event as CustomEvent).detail] });
+    };
+    dom.addEventListener(EXPAND_TABLE, expand);
+    return () => dom.removeEventListener(EXPAND_TABLE, expand);
+  }, [editor, locale]);
+  useEffect(() => setExpandedTable(null), [documentId, markdownView]);
   useEffect(() => {
     const storage = editor?.storage as unknown as Record<string, unknown> | undefined;
     if (storage?.codeBlock) {
@@ -556,45 +583,20 @@ export function YgdriaEditor({
     // by an external update (for example, a completed sync), without emitting
     // a save. Comparing the documents avoids resetting the cursor after the
     // normal save response republishes content that is already on screen.
-    if (!documentChanged && JSON.stringify(editor.getJSON()) === JSON.stringify(normalizedContent)) return;
+    if (!documentChanged && JSON.stringify(snapshot(editor.state.doc)) === JSON.stringify(normalizedContent)) return;
     const { from, to } = editor.state.selection;
     editor.commands.setContent(normalizedContent as any, { emitUpdate: false });
     if (!documentChanged) editor.commands.setTextSelection({ from, to });
     documentIdRef.current = documentId;
-  }, [normalizedContent, documentId, editor]);
+  }, [normalizedContent, documentId, editor, snapshot]);
   const { searchOpen, closeSearch } = useEditorSearch(editor, searchSnippet, normalizedContent, markdownView);
   useEffect(() => () => editor?.destroy(), [editor]);
   useEffect(() => {
-    if (!editor || !resolveImageSrc) return;
-    const objectUrls = new Set<string>();
-    let disposed = false;
-    const resolveImages = () => {
-      editor.view.dom.querySelectorAll("img").forEach((image) => {
-        const element = image as HTMLImageElement;
-        const source = element.dataset.ygdriaSource ?? element.getAttribute("src");
-        if (!source || element.dataset.ygdriaResolving === "true") return;
-        element.dataset.ygdriaSource = source;
-        element.dataset.ygdriaResolving = "true";
-        void resolveImageSrc(source).then((resolved) => {
-          if (disposed) return;
-          if (resolved.startsWith("blob:")) objectUrls.add(resolved);
-          element.src = resolved;
-        }).catch(() => {
-          // Keep the stored URL in place if its authenticated fetch fails.
-        }).finally(() => { delete element.dataset.ygdriaResolving; });
-      });
-    };
-    resolveImages();
-    const observer = new MutationObserver(resolveImages);
-    observer.observe(editor.view.dom, { childList: true, subtree: true });
-    return () => {
-      disposed = true;
-      observer.disconnect();
-      objectUrls.forEach((url) => URL.revokeObjectURL(url));
-    };
-  }, [editor, resolveImageSrc]);
+    if (!editor || editor.isDestroyed || !resolveImageSrc || markdownView) return;
+    return observeEditorImages(editor.view.dom, resolveImageSrc);
+  }, [editor, resolveImageSrc, documentId, markdownView]);
   useEffect(() => {
-    if (editor) onEditorReady?.(editor);
+    if (editor && !editor.isDestroyed) onEditorReady?.(editor);
   }, [editor]);
 
   useEffect(() => {
@@ -661,7 +663,7 @@ export function YgdriaEditor({
   // Convert source on a save boundary or when leaving Markdown view.
   useEffect(() => {
     if (markdownView && !markdownInitializedRef.current && editor) {
-      const json = editor.getJSON() as NoteContent;
+      const json = snapshot(editor.state.doc);
       const { markdown, warnings } = tiptapToMarkdown(json);
       setExportHasUnsupported(warnings.some((warning) => !warning.startsWith("Complex table serialized as HTML")));
       setImportHasUnsupported(false);
@@ -865,10 +867,38 @@ export function YgdriaEditor({
         <EditorContent
           editor={editor}
           className={[
+            "ygdria-rich-content",
             readOnly && blockCount >= 300 && "ygdria-deferred-layout",
             readOnly && deferBlocks(blockCount) && "ygdria-deferred-tables",
           ].filter(Boolean).join(" ")}
         />
+      )}
+      {expandedTable && createPortal(
+        <dialog
+          className="table-reading-dialog"
+          aria-label={labels.tablePreview}
+          ref={(element) => { if (element && !element.open) element.showModal(); }}
+          onClose={() => setExpandedTable(null)}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          <header>
+            <strong>{labels.tablePreview}</strong>
+            <button type="button" onClick={(event) => event.currentTarget.closest("dialog")?.close()}>
+              <X size={16} /> {labels.closeTable}
+            </button>
+          </header>
+          <div className="table-reading-body">
+            <YgdriaEditor
+              content={expandedTable}
+              readOnly
+              locale={locale}
+              resolveImageSrc={resolveImageSrc}
+              writeClipboardText={writeClipboardText}
+              onNavigateNote={onNavigateNote && ((id) => { setExpandedTable(null); onNavigateNote(id); })}
+            />
+          </div>
+        </dialog>,
+        document.body,
       )}
       {searchOpen && (
         <SearchReplaceBar
@@ -973,6 +1003,12 @@ export function YgdriaEditor({
                 label={labels.deleteColumn}
                 disabled={readOnly}
                 onClick={() => { editor?.chain().focus().deleteColumn().run(); closeMenu(); }}
+              />
+              <EditorMenuButton
+                icon="↔"
+                label={labels.resetWidths}
+                disabled={readOnly}
+                onClick={() => { resetTableWidths(editor); closeMenu(); }}
               />
               <div className="editor-context-separator" />
               <EditorMenuButton

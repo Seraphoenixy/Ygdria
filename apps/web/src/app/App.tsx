@@ -11,11 +11,12 @@ import { YgdriaClient } from "@ygdria/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import { Capacitor } from "@capacitor/core";
 import { useNotePosition, type FocusTarget } from "../hooks/useNotePosition";
+import { useNoteWidth } from "../hooks/useNoteWidth";
 import { Keyboard } from "@capacitor/keyboard";
 import { SYSTEM_ROOT_NOTE_ID } from "@ygdria/shared";
 import { create } from "zustand";
 import { t, type Locale } from "../lib/i18n";
-import { readSettings, SettingsOutline } from "../features/settings/SettingsPage";
+import { readSettings } from "../features/settings/settingsStore";
 import { NoteInspector, type InspectorTab } from "../features/note/NoteInspector";
 import { TreePanel } from "../components/navigation/TreePanel";
 import { TreeContextMenu } from "../components/navigation/TreeContextMenu";
@@ -42,15 +43,13 @@ import {
   srpRegister,
   srpVerifyServer,
 } from "../lib/client-crypto";
-// `markdownToTiptap` lives in the editor package and is only used by the
-// clipboard Markdown-import action, so import it lazily to keep the editor out
-// of the first-paint bundle.
 import { ChildNoteMenu } from "../components/note/ChildNoteMenu";
-// The heavy Tiptap/ProseMirror editor is only needed once the workspace is
-// interactive (after the auth gate). Load it lazily so the monolithic editor
-// bundle stays out of the initial parse/execute path on cold mobile starts.
+// Load the workspace after authentication and the editor when opening a note.
 const WorkspaceContent = lazy(() =>
   import("../components/workspace/WorkspaceContent").then((m) => ({ default: m.WorkspaceContent })),
+);
+const SettingsOutline = lazy(() =>
+  import("../features/settings/SettingsPage").then((m) => ({ default: m.SettingsOutline })),
 );
 import { RevisionHistoryDialog } from "../components/note/RevisionHistoryDialog";
 import { ConflictDialog } from "../components/note/ConflictDialog";
@@ -70,7 +69,8 @@ import { useMaintenance } from "../hooks/useMaintenance";
 import { useMobileGestures } from "../hooks/useMobileGestures";
 import { applyTheme } from "../lib/theme";
 import { saveRemoteCredential, clearRemoteCredential } from "../lib/credentialStorage";
-import { isPhoneLayout, isNativePhone } from "../lib/mobileLayout";
+import { isPhoneLayout } from "../lib/mobileLayout";
+import { usePhoneLayout } from "../hooks/usePhoneLayout";
 import { handleNoteBack, registerAndroidBackHandler } from "../lib/androidBack";
 import { readClipboardText } from "../lib/clipboard";
 import { configureShareReceiver } from "../lib/shareReceiver";
@@ -183,24 +183,14 @@ export function App({
   const { selected, selectedTrashed, editing: editRequested, locale, set } = useUi();
   const [applyingSnapshot, setApplyingSnapshot] = useState(false);
   const editing = editRequested && !applyingSnapshot;
-  // On phones the note tree is an off-canvas drawer, so it starts collapsed to
-  // keep the document visible on launch (otherwise the fixed drawer + scrim
-  // cover the editor). On desktop it is an inline column and stays expanded.
-  // `Capacitor.isNativePlatform()` covers the native shell; a narrow viewport
-  // covers browser/PWA device-emulation so the same default applies there.
-  const [treeCollapsed, setTreeCollapsed] = useState(
-    () => typeof window !== "undefined" && (isNativePhone() || window.innerWidth <= 680),
-  );
+  const phone = usePhoneLayout();
+  const [treeCollapsed, setTreeCollapsed] = useState(phone);
   const [treePanelWidth, setTreePanelWidth] = useState(() => defaultTreePanelWidth(window.innerWidth));
   const cancelPanelResizeRef = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => cancelPanelResizeRef.current?.(), []);
   const treePanelManuallyResizedRef = useRef(false);
-  // On the phone / compact layout the inspector is an off-canvas drawer, so it
-  // starts collapsed too — otherwise, the moment `note.data` resolves,
-  // `showInspector` flips true and the right drawer would cover the document
-  // on first open. On desktop it is an inline column and stays expanded.
   const [inspectorCollapsed, setInspectorCollapsed] = useState(
-    () => typeof window !== "undefined" && (isNativePhone() || window.innerWidth <= 900),
+    () => phone || window.matchMedia("(max-width: 900px)").matches,
   );
   const [inspectorPanelWidth, setInspectorPanelWidth] = useState(200);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("outline");
@@ -240,26 +230,13 @@ export function App({
     configureShareReceiver(client, locale);
   }, [client, locale]);
 
-  // Keep the `.phone` class (the phone-layout trigger in breakpoints.css) in
-  // sync with the viewport for browser/PWA device-emulation and native
-  // handset↔tablet transitions (rotation, window resize). The decision is
-  // routed through `isPhoneLayout()` so a native *tablet* (short side > 680px
-  // or a fine pointer) always gets the larger inline layout, never the single
-  // column + bottom tab bar.
-  useEffect(() => {
-    const apply = () => {
-      const phone = isPhoneLayout();
-      if (phone && !document.documentElement.classList.contains("phone")) {
-        setTreeCollapsed(true);
-        setInspectorCollapsed(true);
-      }
-      document.documentElement.classList.toggle("phone", phone);
-    };
-    apply();
-    const onResize = () => apply();
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle("phone", phone);
+    if (phone) {
+      setTreeCollapsed(true);
+      setInspectorCollapsed(true);
+    }
+  }, [phone]);
 
   // Keep the desktop tree at a viewport-relative default while the window is
   // being resized. Once the user drags the separator, their explicit choice
@@ -282,15 +259,7 @@ export function App({
     };
   }, []);
 
-  // Keep the inspector's collapsed state in sync with the layout mode. In the
-  // compact range (≤ 900px, covering both the phone and the tablet-intermediate
-  // inspector-as-drawer breakpoint) it is a drawer and must start collapsed so
-  // it never auto-covers the document. On a wide viewport it is an inline
-  // column and must be expanded. We drive it from the media query so a
-  // desktop→compact→desktop resize round-trip restores the inline column.
-  // Crucially, this may only *close* the inspector (collapse) or restore the
-  // inline column — it must never *open* a drawer, so it can't race the
-  // drawer mutual-exclusion invariant that `toggleTree`/`toggleInspector` hold.
+  // Entering the compact layout closes the inspector before it overlays the document.
   useEffect(() => {
     const compact = window.matchMedia("(max-width: 900px)");
     const apply = () => setInspectorCollapsed((current) => (compact.matches ? true : current));
@@ -299,31 +268,19 @@ export function App({
     return () => compact.removeEventListener("change", apply);
   }, []);
 
-  // Drawers are mutually exclusive: opening one dismisses the other.
-  const toggleTree = () => {
-    if (treeCollapsed) {
-      setInspectorCollapsed(true);
-      setTreeCollapsed(false);
-    } else {
-      setTreeCollapsed(true);
-    }
-  };
-  const toggleInspector = () => {
-    if (inspectorCollapsed) {
-      setTreeCollapsed(true);
-      setInspectorCollapsed(false);
-    } else {
-      setInspectorCollapsed(true);
-    }
-  };
-  // Single source of truth for "open the tree drawer": always closes the
-  // inspector first so the two drawers can never be open at once. Both the
-  // bottom-tab-bar button (toggleTree) and the left-edge swipe gesture must
-  // go through this to keep the mutual-exclusion invariant.
+  // Only phones use two drawers. On tablets the tree remains an inline column.
   const openTree = useCallback(() => {
-    setInspectorCollapsed(true);
+    if (isPhoneLayout()) setInspectorCollapsed(true);
     setTreeCollapsed(false);
   }, []);
+  const toggleTree = () => {
+    if (treeCollapsed) openTree();
+    else setTreeCollapsed(true);
+  };
+  const toggleInspector = () => {
+    if (inspectorCollapsed && isPhoneLayout()) setTreeCollapsed(true);
+    setInspectorCollapsed(!inspectorCollapsed);
+  };
 
   // Escape + focus management for drawers live further down, after
   // `showInspector` is declared (see the effect near the inspector gate).
@@ -338,8 +295,9 @@ export function App({
   const [selectionParentId, setSelectionParentId] = useState<string | null | undefined>();
   const [selectionAnchorId, setSelectionAnchorId] = useState<string | undefined>();
   const [searchSnippet, setSearchSnippet] = useState<string>();
+  const noteWidth = useNoteWidth(selected);
   const { activeEditor, handleEditorReady, documentScrollRef, capture, focusRequest, backlinkRequest } =
-    useNotePosition(selected, editing, searchSnippet);
+    useNotePosition(selected, editing, searchSnippet, noteWidth.value);
   const [markdownView, setMarkdownView] = useState(false);
   const [toastMessage, setToastMessage] = useState<string>();
   const toastTimerRef = useRef<number | undefined>(undefined);
@@ -383,7 +341,7 @@ export function App({
         showToast(t(locale, "clipboardEmpty"));
         return;
       }
-      const { markdownToTiptap } = await import("@ygdria/editor");
+      const { markdownToTiptap } = await import("@ygdria/editor/markdown");
       const { document, warnings } = markdownToTiptap(text);
       if (activeEditor && !activeEditor.isDestroyed) {
         const nodes = document.content ?? [];
@@ -520,6 +478,7 @@ export function App({
     openNote,
     openSettings,
     openSearch,
+    searchPreset,
     openHistory,
     openArchive,
     openAttachments,
@@ -533,13 +492,13 @@ export function App({
     moveTab,
   } = workspaceTabs;
 
-  const openSearchResult = (noteId: string, snippet?: string) => {
+  const openSearchResult = (noteId: string, snippet?: string, placementId?: string) => {
     // A result can open before the browser dispatches the final scroll event.
     const page = document.querySelector<HTMLElement>(
       '.document-scroll[data-tab-id="search"]:not([hidden])',
     );
     if (page) pagePositions.set("search", { top: page.scrollTop, left: page.scrollLeft });
-    openNote(noteId, false, false, true);
+    openNote(noteId, false, false, true, placementId);
     setSearchSnippet(snippet);
   };
 
@@ -678,6 +637,7 @@ export function App({
     locale,
     dataAccessReady: deviceAccess === "ready",
     onNoteCreated: (noteId, parentPlacementId) => {
+      if (isPhoneLayout()) setTreeCollapsed(true);
       openNote(noteId, false, true);
       // Optimistically anchor the selection to the known parent so the new
       // note is visibly selected immediately (important on mobile, where the
@@ -686,7 +646,7 @@ export function App({
       // of firing a second network request — and correct the selection.
       if (parentPlacementId) setSelectionParentId(parentPlacementId);
       void tree
-        .refetch()
+        .refetch({ cancelRefetch: false })
         .then((result) => {
           const placements = (result.data as TreePlacement[] | undefined) ?? tree.data;
           const placement = (placements ?? []).find(
@@ -932,7 +892,6 @@ export function App({
   });
 
   const {
-    childrenByParent,
     currentPlacement,
     noteBreadCrumb,
     childNotes,
@@ -965,9 +924,7 @@ export function App({
     noteData: note.data,
   });
 
-  // On phones the tree is an off-canvas drawer. Selecting a leaf note must
-  // reveal the document the user just picked; folders keep the drawer open so
-  // they can still be expanded and browsed. Desktop keeps its inline tree.
+  // The disclosure arrow expands a branch. Tapping its title opens the note.
   const handleSelectTreePlacement = (
     placement: TreePlacement,
     event: React.MouseEvent<HTMLElement>,
@@ -975,9 +932,7 @@ export function App({
     selectTreePlacement(placement, event);
     if (!isPhoneLayout()) return;
     if (event.button === 1 || event.ctrlKey || event.metaKey) return;
-    const isContainer =
-      placement.isCalendar || (childrenByParent.get(placement.placementId)?.length ?? 0) > 0;
-    if (!isContainer) setTreeCollapsed(true);
+    setTreeCollapsed(true);
   };
 
   const {
@@ -1233,6 +1188,20 @@ export function App({
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     return registerAndroidBackHandler(() => {
+      const overlay = document.querySelector<HTMLDialogElement>(
+        "dialog.note-image-preview[open], dialog.mobile-sheet[open]",
+      );
+      if (overlay) {
+        overlay.close();
+        return true;
+      }
+      const table = document.querySelector<HTMLDialogElement>("dialog.table-reading-dialog[open]");
+      const find = (table ?? document).querySelector<HTMLButtonElement>(".ygdria-search-close");
+      if (table) {
+        if (find) find.click();
+        else table.close();
+        return true;
+      }
       if (revisionHistoryOpen) {
         setRevisionHistoryOpen(false);
         return true;
@@ -1277,9 +1246,12 @@ export function App({
         setInspectorCollapsed(true);
         return true;
       }
-      const preview = document.querySelector<HTMLDialogElement>("dialog.note-image-preview[open]");
-      if (preview) {
-        preview.close();
+      if (document.querySelector(".editor-toolbar-dropdown-panel, .editor-toolbar-overflow-panel, .editor-toolbar-color-panel, .editor-toolbar-link-popover, .editor-table-picker-panel")) {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+        return true;
+      }
+      if (find) {
+        find.click();
         return true;
       }
       if (handleNoteBack(
@@ -1291,6 +1263,7 @@ export function App({
         editing ? toggleEditing : undefined,
         readingMode ? () => setReadingMode(false) : undefined,
       )) return true;
+      if (tabs.length === 1 && tabs[0].kind === "new") return false;
       if (activeTabId && !pinnedTabIds.has(activeTabId)) {
         // Close the current view. When it was the only tab, open the notes
         // home so back always lands somewhere usable instead of a blank shell.
@@ -1325,7 +1298,7 @@ export function App({
 
   // Escape closes whichever drawer is open (phone layout only).
   useEffect(() => {
-    if (!document.documentElement.classList.contains("phone")) return;
+    if (!phone) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (!treeCollapsed) setTreeCollapsed(true);
@@ -1333,7 +1306,7 @@ export function App({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [treeCollapsed, showInspector, inspectorCollapsed]);
+  }, [phone, treeCollapsed, showInspector, inspectorCollapsed]);
 
   // Move focus into a drawer when it opens and restore it to the trigger on
   // close, so keyboard / screen-reader users aren't stranded. Dialog semantics
@@ -1343,20 +1316,13 @@ export function App({
   // panel to match the aria-modal contract. Phone layout only.
   const lastFocusedRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (!document.documentElement.classList.contains("phone")) {
-      for (const sel of [".note-tree-panel", ".note-inspector"]) {
-        const panel = document.querySelector<HTMLElement>(sel);
-        panel?.removeAttribute("role");
-        panel?.removeAttribute("aria-modal");
-        panel?.removeAttribute("tabindex");
-      }
-      return;
-    }
-    const open = !treeCollapsed
-      ? ".note-tree-panel"
-      : showInspector && !inspectorCollapsed
-        ? ".note-inspector"
-        : null;
+    const open = !phone
+      ? null
+      : !treeCollapsed
+        ? ".note-tree-panel"
+        : showInspector && !inspectorCollapsed
+          ? ".note-inspector"
+          : null;
     if (open) {
       lastFocusedRef.current = (document.activeElement as HTMLElement) ?? null;
       const el = document.querySelector<HTMLElement>(open);
@@ -1364,8 +1330,8 @@ export function App({
         el.setAttribute("role", "dialog");
         el.setAttribute("aria-modal", "true");
         el.setAttribute("tabindex", "-1");
-        requestAnimationFrame(() => el.focus());
       }
+      const frame = requestAnimationFrame(() => el?.focus());
       // Trap Tab / Shift+Tab inside the open drawer so keyboard users can't
       // escape into the (now inert) document behind the modal.
       const onKeyDown = (event: KeyboardEvent) => {
@@ -1396,7 +1362,13 @@ export function App({
         }
       };
       document.addEventListener("keydown", onKeyDown);
-      return () => document.removeEventListener("keydown", onKeyDown);
+      return () => {
+        cancelAnimationFrame(frame);
+        document.removeEventListener("keydown", onKeyDown);
+        el?.removeAttribute("role");
+        el?.removeAttribute("aria-modal");
+        el?.removeAttribute("tabindex");
+      };
     }
     // Drawer closed: restore focus to the trigger if focus was still inside the
     // drawer we just closed (the common Escape / scrim-tap case), so it isn't
@@ -1408,14 +1380,7 @@ export function App({
       if (stillInside) lastFocusedRef.current.focus?.();
       lastFocusedRef.current = null;
     }
-    // Restore non-dialog semantics on both panels.
-    for (const sel of [".note-tree-panel", ".note-inspector"]) {
-      const panel = document.querySelector<HTMLElement>(sel);
-      panel?.removeAttribute("role");
-      panel?.removeAttribute("aria-modal");
-      panel?.removeAttribute("tabindex");
-    }
-  }, [treeCollapsed, inspectorCollapsed, showInspector]);
+  }, [phone, treeCollapsed, inspectorCollapsed, showInspector]);
 
   if (deviceAccess === "checking" || desktopOnboarding === "checking") {
     return (
@@ -1676,6 +1641,7 @@ export function App({
         }}
       >
         <TreePanel
+          phone={phone}
           locale={locale}
           tree={tree.data ?? []}
           tabs={tabs}
@@ -1696,7 +1662,7 @@ export function App({
             void client.movePlacements(placementIds, parentPlacementId, position).then(refreshTree);
           }}
           onResizePanel={resizeTreePanel}
-          onToggleCollapse={() => setTreeCollapsed((collapsed) => !collapsed)}
+          onToggleCollapse={toggleTree}
           onOpenHistory={openHistory}
           onCloseHistory={() => closeTab("history")}
           onOpenSettings={openSettings}
@@ -1735,6 +1701,7 @@ export function App({
         )}
         <Suspense fallback={<div className="empty">{t(locale, "loading")}</div>}>
           <WorkspaceContent
+            phone={phone}
             tabs={tabs}
             activeTabId={activeTabId}
             activeTab={activeTab}
@@ -1745,6 +1712,9 @@ export function App({
             closeTab={closeTab}
             openNewTab={openNewTab}
             openSearch={openSearch}
+            searchPreset={searchPreset}
+            focusedPlacementId={focusedPlacementId}
+            onExitFocus={() => setFocusedPlacementId(undefined)}
             onReorder={moveTab}
             onTogglePin={togglePin}
             onTabContextMenu={(tabId, x, y) => {
@@ -1754,6 +1724,14 @@ export function App({
             noteBreadCrumb={noteBreadCrumb}
             selectedTrashed={Boolean(selectedTrashed)}
             noteData={note.data}
+            noteWidth={{
+              value: noteWidth.value,
+              onChange: (next) => {
+                if (next === noteWidth.value) return;
+                capture();
+                noteWidth.setWidth(next);
+              },
+            }}
             restoreNote={restoreNote}
             showInspector={showInspector}
             inspectorCollapsed={inspectorCollapsed}
@@ -1816,7 +1794,6 @@ export function App({
             onMaintainDatabase={maintainDatabase}
             noteIsLoading={note.isLoading}
             childNotes={childNotes}
-            childrenByParent={childrenByParent}
             session={session}
             autoSave={autoSave}
             saveTitle={saveTitle}
@@ -1840,24 +1817,28 @@ export function App({
             decryptedTitles={decryptedTitles}
           />
         </Suspense>
-        <MobileTabBar
-          locale={locale}
-          treeOpen={!treeCollapsed}
-          onToggleTree={toggleTree}
-          searchActive={activeTabId === "search"}
-          onToggleSearch={() => (activeTabId === "search" ? closeTab("search") : openSearch())}
-          historyActive={activeTabId === "history"}
-          onToggleHistory={() => (activeTabId === "history" ? closeTab("history") : openHistory())}
-          archiveActive={activeTabId === "archive"}
-          onToggleArchive={() => (activeTabId === "archive" ? closeTab("archive") : openArchive())}
-          graphActive={activeTabId === "graph"}
-          onToggleGraph={() => (activeTabId === "graph" ? closeTab("graph") : openGraph())}
-          settingsActive={settingsOpen}
-          onToggleSettings={() => (settingsOpen ? closeTab("settings") : openSettings())}
-        />
+        {phone && (
+          <MobileTabBar
+            locale={locale}
+            treeOpen={!treeCollapsed}
+            activeTabId={activeTabId}
+            onToggleTree={toggleTree}
+            onSearch={() => openSearch()}
+            onHistory={openHistory}
+            onArchive={openArchive}
+            onGraph={openGraph}
+            onSettings={openSettings}
+            onAttachments={openAttachments}
+            onCreate={(type) => void createNewNote(undefined, type)}
+            onToday={openTodayNote}
+            creating={createNote.isPending}
+          />
+        )}
         {showInspector &&
           (settingsOpen ? (
-            <SettingsOutline locale={locale} />
+            <Suspense fallback={null}>
+              <SettingsOutline locale={locale} />
+            </Suspense>
           ) : (
             note.data && (
               <NoteInspector
@@ -1924,20 +1905,25 @@ export function App({
               onPaste={pastePlacements}
               onExport={exportPlacements}
               onImport={openImportDialog}
-              onOpenInNewTab={(placement) =>
+              onOpenInNewTab={(placement) => {
+                if (isPhoneLayout()) setTreeCollapsed(true);
                 openNote(
                   placement.noteId,
                   Boolean(placement.isTrashed),
                   false,
                   true,
                   placement.placementId,
-                )
-              }
+                );
+              }}
               onProtectSubtree={async (placement, protect) => {
                 if (await flushAll()) await protectSubtree(placement.noteId, protect);
                 else showToast(t(locale, "unresolvedDraft"));
               }}
               onFocus={(placement) => setFocusedPlacementId(placement.placementId)}
+              onSearchSubtree={(placement) => {
+                openSearch({ placementId: placement.placementId, includeArchived: !!placement.isArchived });
+                if (isPhoneLayout()) setTreeCollapsed(true);
+              }}
             />
           </div>
         )}
@@ -2048,6 +2034,11 @@ export function App({
           <ConnectionBanner locale={locale} retry={connection.retry} />
         )}
         <CommandPalette
+          focusedPlacement={
+            commandPaletteOpen && focusedPlacementId
+              ? tree.data?.find((p) => p.placementId === focusedPlacementId)
+              : undefined
+          }
           open={commandPaletteOpen}
           onClose={() => setCommandPaletteOpen(false)}
           locale={locale}

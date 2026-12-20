@@ -7,6 +7,7 @@ import { YgdriaClient } from "@ygdria/api-client";
 import { CodeNoteEditor, YgdriaEditor } from "@ygdria/editor";
 import { t, type Locale } from "../../lib/i18n";
 import type { TreePlacement } from "../../types/workspace";
+import { treeIndex } from "../../lib/tree-index";
 import { ProtectedClientSession, normalizeProtectedPayload, type ProtectedPayload } from "../../lib/client-crypto";
 import { clipboardAdapter } from "../../lib/clipboard";
 import { ChildNoteList } from "./ChildNoteList";
@@ -25,14 +26,14 @@ export type NoteContentData = {
   tags?: string[];
 };
 
-export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, childNotes, childrenByParent, client, onSaveContent, onSaveTitle, onOpenChild, onChildMore, onUnarchive, onEditorReady, onNavigateNote, session, markdownView, onUnlock, onUploadError, onEnterEdit, prepareInput }: {
+export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, childNotes, tree, client, onSaveContent, onSaveTitle, onOpenChild, onChildMore, onUnarchive, onEditorReady, onNavigateNote, session, markdownView, onUnlock, onUploadError, onEnterEdit, prepareInput }: {
   note: NoteContentData;
   searchSnippet?: string;
   editing: boolean;
   isTrashed: boolean;
   locale: Locale;
   childNotes: TreePlacement[];
-  childrenByParent: Map<string | null, TreePlacement[]>;
+  tree?: TreePlacement[];
   client: YgdriaClient;
   onSaveContent: (content: any) => void;
   onSaveTitle: (title: string) => void;
@@ -48,6 +49,8 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
   onUnlock?: () => void;
   onUploadError?: (message: string) => void;
 }) {
+  const index = treeIndex(tree);
+  const { childrenByParent } = index;
   const editorRef = useRef<Parameters<NonNullable<React.ComponentProps<typeof YgdriaEditor>["onEditorReady"]>>[0] | null>(null);
   const ready = (editor: NonNullable<typeof editorRef.current>) => {
     editorRef.current = editor;
@@ -264,7 +267,7 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
       <LinkPreview
         key={note.id}
         article={article}
-        childrenByParent={childrenByParent}
+        index={index}
         locale={locale}
         client={client}
         session={session}

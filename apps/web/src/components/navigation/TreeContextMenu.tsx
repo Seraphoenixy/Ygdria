@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   FolderPlus, FileCode2, Archive, ArchiveRestore, X, Copy,
-  Trash2, FileText, Lock, Unlock, ScanSearch,
+  Trash2, FileText, Lock, Unlock, ScanSearch, Search,
 } from "lucide-react";
 import type { StoredSettings } from "../../features/settings/settingsStore";
 import { t, type Locale } from "../../lib/i18n";
@@ -26,12 +26,13 @@ type TreeContextMenuProps = {
   onOpenInNewTab?: (placement: TreePlacement) => void;
   onProtectSubtree?: (placement: TreePlacement, protect: boolean) => void;
   onFocus?: (placement: TreePlacement) => void;
+  onSearchSubtree?: (placement: TreePlacement) => void;
 };
 
 export function TreeContextMenu({
   menu, tree, selectedPlacementId, selectedPlacementIds,
   treeClipboard, locale, onClose, onCreateChild, onArchive,
-  onSetClipboard, onDelete, onPaste,   onExport, onImport, onOpenInNewTab, onProtectSubtree, onFocus,
+  onSetClipboard, onDelete, onPaste, onExport, onImport, onOpenInNewTab, onProtectSubtree, onFocus, onSearchSubtree,
 }: TreeContextMenuProps) {
   const { placement } = menu;
   const selectionIds = effectiveSelectedPlacementIds(selectedPlacementIds, selectedPlacementId);
@@ -69,6 +70,11 @@ export function TreeContextMenu({
           onClick={() => { onOpenInNewTab(placement); onClose(); }}
         >
           <FileText size={16} /> {t(locale, "openInNewTab")}
+        </button>
+      )}
+      {onSearchSubtree && placement.parentPlacementId && !placement.isTrash && !placement.isTrashed && (
+        <button role="menuitem" onClick={() => { onSearchSubtree(placement); onClose(); }}>
+          <Search size={16} /> {t(locale, "searchSubtree")}
         </button>
       )}
       {onFocus && (

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { mapWithConcurrency } from "../lib/map-with-concurrency";
 import { Capacitor } from "@capacitor/core";
 import type { YgdriaClient, RejectedSyncChange } from "@ygdria/api-client";
 import { YgdriaClient as YgdriaClientClass } from "@ygdria/api-client";
@@ -73,35 +74,6 @@ const DESKTOP_ONBOARDING_COMPLETE_KEY = "ygdria.desktop-onboarding-complete";
 
 /** Notes provisioned by every database; they are never mergeable content. */
 const SYSTEM_NOTE_IDS = new Set([SYSTEM_ROOT_NOTE_ID, SYSTEM_TRASH_NOTE_ID, CALENDAR_NOTE_ID]);
-
-/** Map in input order while keeping remote sync hydration within a small,
- * bounded connection pool. A snapshot may contain 500 note metadata records;
- * fetching all bodies at once can reset sockets in Electron or a reverse proxy. */
-export async function mapWithConcurrency<T, R>(
-  items: readonly T[],
-  limit: number,
-  mapper: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-  const workerCount = Math.min(Math.max(1, limit), items.length);
-  let failure: { error: unknown } | undefined;
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (!failure && nextIndex < items.length) {
-        const index = nextIndex;
-        nextIndex += 1;
-        try {
-          results[index] = await mapper(items[index], index);
-        } catch (error) {
-          failure ??= { error };
-        }
-      }
-    }),
-  );
-  if (failure) throw failure.error;
-  return results;
-}
 
 export function isInvalidDeviceToken(error: unknown) {
   // Desktop requests are wrapped by RemoteProxyClient with the request method

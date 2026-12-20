@@ -1,6 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
-import { layoutBlocksForPixelRestore, type YgdriaEditor } from "@ygdria/editor";
+import type { YgdriaEditor } from "@ygdria/editor";
+import { layoutBlocksForPixelRestore } from "@ygdria/editor/reading";
+import type { NoteWidth } from "./useNoteWidth";
 
 type Editor = Parameters<NonNullable<ComponentProps<typeof YgdriaEditor>["onEditorReady"]>>[0];
 export type FocusTarget = "body" | "title" | number;
@@ -73,7 +75,12 @@ function readPosition(id: string): Position | undefined {
 }
 
 /** Scroll anchors persist across launches. Selections stay in this window. */
-export function useNotePosition(id: string | undefined, editing: boolean, snippet?: string) {
+export function useNotePosition(
+  id: string | undefined,
+  editing: boolean,
+  snippet?: string,
+  width: NoteWidth = "auto",
+) {
   const documentScrollRef = useRef<HTMLDivElement>(null);
   const [activeEditor, setEditor] = useState<Editor | null>(null);
   const positions = useRef(new Map<string, Position>()).current;
@@ -290,7 +297,7 @@ export function useNotePosition(id: string | undefined, editing: boolean, snippe
       }
       restore(false);
     });
-  }, [editing, activeEditor, id, positions]);
+  }, [editing, activeEditor, id, positions, width]);
 
   return { documentScrollRef, activeEditor, focusRequest, backlinkRequest, capture, handleEditorReady };
 }

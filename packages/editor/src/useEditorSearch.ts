@@ -39,11 +39,13 @@ export function useEditorSearch(
 
   useEffect(() => {
     const open = () => {
+      const dialog = document.querySelector(".table-reading-dialog[open]");
+      if (dialog && (!editor || editor.isDestroyed || !dialog.contains(editor.view.dom))) return;
       if (!searchOpen) {
         setSearchOpen(true);
         return;
       }
-      const input = document.querySelector<HTMLInputElement>(".ygdria-search-input");
+      const input = (dialog ?? document).querySelector<HTMLInputElement>(".ygdria-search-input");
       input?.focus();
       input?.select();
     };
@@ -59,7 +61,7 @@ export function useEditorSearch(
       window.removeEventListener(EDITOR_OPEN_SEARCH_EVENT, open);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [searchOpen]);
+  }, [editor, searchOpen]);
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false);

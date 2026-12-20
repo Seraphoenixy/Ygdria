@@ -1,20 +1,16 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Code2, FileText, Lock, Network } from "lucide-react";
+import { ChevronRight, Code2, FileText, Lock, Network, ListCollapse, ListTree } from "lucide-react";
 import type { YgdriaClient } from "@ygdria/api-client";
-import type { TreePlacement } from "@ygdria/shared";
+import type { TreePlacement } from "../../types/workspace";
+import { groupPlacements } from "../../lib/tree-index";
 import { t, type Locale } from "../../lib/i18n";
 
 function groupBranches(placements: TreePlacement[]) {
-  const branches = new Map<string | null, TreePlacement[]>();
-  for (const placement of placements) {
-    if (placement.isTrash || placement.isTrashed) continue;
-    const parent = placement.parentPlacementId;
-    const siblings = branches.get(parent);
-    if (siblings) siblings.push(placement);
-    else branches.set(parent, [placement]);
-  }
-  return branches;
+  return groupPlacements(
+    placements.filter((placement) => !placement.isTrash && !placement.isTrashed),
+    "parentPlacementId",
+  );
 }
 
 type NoteTreeGraphProps = {
@@ -47,9 +43,12 @@ export function NoteTreeGraph({ client, locale, onOpenNote, switcher }: NoteTree
     const Icon = root ? Network : isProtected ? Lock : placement.type === "code" ? Code2 : FileText;
     return (
       <li key={placementId}>
-        <div className="graph-tree-node">
+        <div
+          className="graph-tree-node"
+          data-level={root ? "root" : children.length ? "branch" : "leaf"}
+        >
           <button title={title} onClick={() => onOpenNote(noteId, placementId)}>
-            <Icon size={15} aria-hidden />
+            <Icon size={16} aria-hidden />
             <span>{title}</span>
           </button>
           {children.length > 0 && (
@@ -84,9 +83,11 @@ export function NoteTreeGraph({ client, locale, onOpenNote, switcher }: NoteTree
         {switcher}
         <span className="graph-actions">
           <button className="graph-btn" onClick={() => toggleAll(true)} disabled={!roots.length}>
+            <ListTree size={16} aria-hidden />
             {t(locale, "graphExpandAll")}
           </button>
           <button className="graph-btn" onClick={() => toggleAll(false)} disabled={!roots.length}>
+            <ListCollapse size={16} aria-hidden />
             {t(locale, "graphCollapseAll")}
           </button>
         </span>
@@ -97,7 +98,10 @@ export function NoteTreeGraph({ client, locale, onOpenNote, switcher }: NoteTree
         </div>
       ) : (
         <div className="graph-empty">
-          {t(locale, tree.isError ? "graphLoadFailed" : tree.isLoading ? "loading" : "graphTreeEmpty")}
+          {t(
+            locale,
+            tree.isError ? "graphLoadFailed" : tree.isLoading ? "loading" : "graphTreeEmpty",
+          )}
         </div>
       )}
     </div>

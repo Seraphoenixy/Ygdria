@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useWorkspaceChanges } from "./useWorkspaceChanges";
 import { useNoteDrafts } from "./useNoteDrafts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,9 +44,14 @@ export function useNotes({
   onNoteRestored,
 }: UseNotesOptions) {
   const qc = useQueryClient();
+  const treeVersion = useRef<{ client: YgdriaClient; version: number } | undefined>(undefined);
   const tree = useQuery({
     queryKey: ["tree"],
-    queryFn: () => client.tree(),
+    queryFn: ({ signal }) =>
+      client.tree((version) => {
+        if (!signal.aborted)
+          treeVersion.current = version === undefined ? undefined : { client, version };
+      }),
     retry: 1,
     enabled: dataAccessReady,
     // UI mutations and external change monitoring invalidate ["tree"]; staleTime
@@ -60,7 +66,7 @@ export function useNotes({
   });
 
   const drafts = useNoteDrafts(client, selectedTrashed ? undefined : note.data, editing);
-  useWorkspaceChanges(client, dataAccessReady, !!selected && drafts.isBlocked(selected));
+  useWorkspaceChanges(client, dataAccessReady, !!selected && drafts.isBlocked(selected), treeVersion);
   const history = useQuery({
     queryKey: ["history"],
     queryFn: () => client.history(),

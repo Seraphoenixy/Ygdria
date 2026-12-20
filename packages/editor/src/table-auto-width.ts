@@ -1,15 +1,17 @@
 import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Selection } from "@tiptap/pm/state";
-import type { EditorView } from "@tiptap/pm/view";
+import type { EditorView, ViewMutationRecord } from "@tiptap/pm/view";
 import { columnResizingPluginKey, TableMap } from "@tiptap/pm/tables";
 import { TableView, updateColumns } from "@tiptap/extension-table";
 import { deferBlocks, whenNearby } from "./nearby-blocks.js";
+import { TableReading } from "./table-reading.js";
+import { hasRowSpans } from "./table-spans.js";
 
 /**
  * Columns without a stored `colwidth` are laid out from their content instead
  * of the browser's auto table algorithm: measure each cell's unwrapped text,
  * give every column its preferred width while it fits, and share the space by
- * deficit when the table would overflow. Widths are applied to the DOM only,
+ * sampled content when the table would overflow. Widths are applied to the DOM only,
  * so a table imported without explicit widths keeps its GFM representation on
  * export.
  */
@@ -53,10 +55,8 @@ export interface CellMeasure {
  *    in proportion to their preferred widths.
  * 3. When the preferred widths fit, they are used unchanged: a short table
  *    stays narrow, and no column is capped below what its content needs.
- * 4. When they exceed the container, a single column is held to the cap so
- *    one long URL cannot take the table; every column then starts at the
- *    minimum and the rest is handed out by each column's remaining deficit,
- *    so columns with long content get the space they need.
+ * 4. On overflow, cap each column and distribute space above the minimum
+ *    according to the sampled cells that would wrap at the minimum.
  * 5. When even the minimum widths do not fit, they are returned as-is and the
  *    table scrolls inside its wrapper.
  * 6. Widths are rounded up to whole pixels whenever the container has slack,
@@ -75,6 +75,11 @@ export function computeColumnWidths(
   };
   const available = Number.isFinite(availableWidth) ? Math.max(0, availableWidth) : 0;
   const preferred = new Array<number>(count).fill(minColumnWidth);
+  const demand = new Array<number>(count).fill(0);
+  const cap =
+    count > 1
+      ? Math.max(minColumnWidth, Math.min(maxColumnWidth, available * maxColumnRatio))
+      : Math.max(minColumnWidth, available);
   const paddingOf = (cell: CellMeasure) =>
     cell.padding !== undefined && Number.isFinite(cell.padding)
       ? Math.max(0, cell.padding)
@@ -82,7 +87,11 @@ export function computeColumnWidths(
 
   for (const cell of cells) {
     if (cell.colspan !== 1 || cell.column < 0 || cell.column >= count) continue;
-    preferred[cell.column] = Math.max(preferred[cell.column], cell.width + paddingOf(cell));
+    const needed = cell.width + paddingOf(cell);
+    preferred[cell.column] = Math.max(preferred[cell.column], needed);
+    // A long label contributes once. Each additional cell that needs more
+    // than the minimum contributes up to the same per-column limit.
+    if (cell.width > 0) demand[cell.column] += Math.max(0, Math.min(needed, cap) - minColumnWidth);
   }
   for (const cell of cells) {
     if (cell.colspan <= 1) continue;
@@ -111,16 +120,10 @@ export function computeColumnWidths(
   const preferredTotal = preferred.reduce((sum, width) => sum + width, 0);
   if (preferredTotal <= available) return roundWidths(preferred, available);
 
-  // A single column may take the whole table; with several columns one column
-  // is held to a share of the container so the others stay readable. The cap
-  // only applies once the table would overflow, so content that fits is never
-  // squeezed below its measured width.
-  const cap =
-    count > 1
-      ? Math.max(minColumnWidth, Math.min(maxColumnWidth, available * maxColumnRatio))
-      : Math.max(minColumnWidth, available);
   for (let column = 0; column < count; column++) {
-    preferred[column] = Math.min(cap, Math.max(minColumnWidth, preferred[column]));
+    // Fully satisfied columns need a whole pixel for the last glyph. Allocate
+    // fractional remainders among columns that still need to wrap.
+    preferred[column] = Math.min(cap, Math.ceil(preferred[column]));
   }
   const cappedTotal = preferred.reduce((sum, width) => sum + width, 0);
 
@@ -128,40 +131,37 @@ export function computeColumnWidths(
   if (minColumnWidth * count >= available) {
     return new Array<number>(count).fill(minColumnWidth);
   }
-  return roundWidths(waterFill(preferred, available, minColumnWidth), available);
+  return roundWidths(waterFill(preferred, demand, available, minColumnWidth), available);
 }
 
 /**
- * Give every column the minimum, then hand the rest to the narrowest columns
- * first, so as many cells as possible render on one line and only the widest
- * columns wrap. Columns that still cannot reach their preferred width share
- * what is left in proportion to their remaining deficit.
+ * Square-root weights moderate the effect of repeated long cells. A column
+ * widened by merged content gets at least the weight of one cell of that size.
+ * Process columns in the order they reach their preferred widths, leaving
+ * any unused share for the remaining columns.
  */
-function waterFill(preferred: number[], available: number, minimum: number): number[] {
+function waterFill(
+  preferred: number[],
+  demand: number[],
+  available: number,
+  minimum: number,
+): number[] {
   const widths = preferred.map(() => minimum);
   let remaining = available - minimum * widths.length;
-  if (remaining <= 0.01) return widths;
   const order = preferred
-    .map((width, column) => ({ column, width: Math.max(width, minimum) }))
-    .sort((left, right) => left.width - right.width || left.column - right.column);
-  const short: number[] = [];
-  for (const { column, width } of order) {
-    const gap = width - minimum;
-    if (gap <= 0.01) continue;
-    if (gap <= remaining + 0.001) {
-      widths[column] = width;
-      remaining -= gap;
-    } else {
-      short.push(column);
-    }
+    .map((width, column) => {
+      const gap = width - minimum;
+      return { column, gap, weight: Math.sqrt(Math.max(gap, demand[column])) };
+    })
+    .filter(({ gap }) => gap > 0)
+    .sort((a, b) => a.gap / a.weight - b.gap / b.weight);
+  let totalWeight = order.reduce((sum, entry) => sum + entry.weight, 0);
+  for (const { column, gap, weight } of order) {
+    const extra = Math.min(gap, (remaining * weight) / totalWeight);
+    widths[column] += extra;
+    remaining -= extra;
+    totalWeight -= weight;
   }
-  if (short.length === 0 || remaining <= 0.01) return widths;
-  const gaps = short.map((column) => preferred[column] - widths[column]);
-  const totalGap = gaps.reduce((sum, gap) => sum + gap, 0);
-  if (totalGap <= 0.01) return widths;
-  short.forEach((column, index) => {
-    widths[column] += (remaining * gaps[index]) / totalGap;
-  });
   return widths;
 }
 
@@ -412,15 +412,17 @@ function blockInset(element: Element, tag: string): number {
   return 0;
 }
 
+const sampledStarts = new WeakMap<ProseMirrorNode, Map<number, number[]>>();
+
 /**
- * Visual start column of each cell for the requested rows. A rowspan cell from
+ * Visual start column of each cell for the sampled rows. A rowspan cell from
  * an earlier row occupies its columns, so the cells of later rows start after
  * those columns even though the rows themselves omit the spanned cell.
  */
-function visualColumnStarts(
-  table: ProseMirrorNode,
-  rowIndices: number[],
-): Map<number, number[]> {
+function visualColumnStarts(table: ProseMirrorNode, rowIndices: number[]) {
+  if (!hasRowSpans(table)) return undefined;
+  const cached = sampledStarts.get(table);
+  if (cached) return cached;
   const result = new Map<number, number[]>();
   if (rowIndices.length === 0) return result;
   const wanted = new Set(rowIndices);
@@ -429,11 +431,11 @@ function visualColumnStarts(
   const occupiedUntil = new Map<number, number>();
   for (let rowIndex = 0; rowIndex <= lastRow; rowIndex++) {
     const row = table.child(rowIndex);
-    const starts: number[] = [];
+    const starts: number[] | undefined = wanted.has(rowIndex) ? [] : undefined;
     let column = 0;
     row.forEach((cell) => {
       while ((occupiedUntil.get(column) ?? 0) > rowIndex) column++;
-      starts.push(column);
+      starts?.push(column);
       const colspan = Math.max(1, Number(cell.attrs.colspan) || 1);
       const rowspan = Math.max(1, Number(cell.attrs.rowspan) || 1);
       if (rowspan > 1) {
@@ -444,8 +446,9 @@ function visualColumnStarts(
       }
       column += colspan;
     });
-    if (wanted.has(rowIndex)) result.set(rowIndex, starts);
+    if (starts) result.set(rowIndex, starts);
   }
+  sampledStarts.set(table, result);
   return result;
 }
 
@@ -468,7 +471,7 @@ export function measureTableCells(
     const rowElement = rows[rowIndex];
     if (!rowElement) continue;
     const elements = Array.from(rowElement.children);
-    const starts = startsByRow.get(rowIndex) ?? [];
+    const starts = startsByRow?.get(rowIndex);
     let fallbackColumn = 0;
     row.forEach((cell, _offset, cellIndex) => {
       const colspan = Math.max(1, Number(cell.attrs.colspan) || 1);
@@ -483,7 +486,7 @@ export function measureTableCells(
         }
       }
       const measured = element ? horizontalBox(element) : 0;
-      const column = starts[cellIndex] ?? fallbackColumn;
+      const column = starts?.[cellIndex] ?? fallbackColumn;
       cells.push({ column, colspan, width, ...(measured > 0 ? { padding: measured } : {}) });
       fallbackColumn = column + colspan;
     });
@@ -564,6 +567,7 @@ export class AutoWidthTableView extends TableView {
   /** Widths from the last content-based layout, or null after a stored layout. */
   private computedWidths: number[] | null = null;
   private view: EditorView | null;
+  private reading?: TableReading;
 
   constructor(
     node: ProseMirrorNode,
@@ -602,11 +606,28 @@ export class AutoWidthTableView extends TableView {
   }
 
   destroy(): void {
+    this.reading?.destroy();
     this.cancelActivation?.();
     this.dom.removeEventListener("mousedown", this.freezeBeforeResize, true);
     this.cancel();
     this.observer?.disconnect();
     this.observer = null;
+  }
+
+  override ignoreMutation(mutation: ViewMutationRecord) {
+    if (mutation.type === "attributes" && mutation.attributeName === "data-table-header")
+      return true;
+    return super.ignoreMutation(mutation);
+  }
+
+  stopEvent(event: Event) {
+    return event.target instanceof Element && !!event.target.closest(".table-reading-tools");
+  }
+
+  private updateReading() {
+    if (!this.view) return;
+    this.reading ??= new TableReading(this.dom, this.table, this.view.dom, () => this.node);
+    this.reading.update();
   }
 
   /** Recompute and apply column widths for a container width of `available`. */
@@ -632,13 +653,22 @@ export class AutoWidthTableView extends TableView {
       }
       this.computedWidths = null;
       this.writeStoredWidths();
+      this.updateReading();
       return;
     }
     this.measure ??= createTextMeasure(this.dom.ownerDocument.defaultView);
     const cells = measureTableCells(this.contentDOM, this.node, this.measure, this.measurements);
-    const widths = computeColumnWidths(known.length, cells, available);
+    // On narrow panes, allow horizontal scrolling before long text columns
+    // shrink to a few glyphs. Short columns keep their natural widths.
+    const expanded = this.dom.closest(".table-reading-dialog");
+    const budget =
+      available > 0 && known.length > 1 && cells.some((cell) => cell.width > 0)
+        ? Math.max(available, known.length * (expanded ? 160 : 112))
+        : available;
+    const widths = computeColumnWidths(known.length, cells, budget);
     this.computedWidths = widths;
     this.writeWidths(widths);
+    this.updateReading();
   }
 
   private observe(): void {
@@ -716,7 +746,7 @@ export class AutoWidthTableView extends TableView {
    * identically, so the plugin's active handle stays valid.
    */
   private freezeBeforeResize = (event: MouseEvent): void => {
-    if (!this.view || event.button !== 0 || !this.computedWidths) return;
+    if (!this.view?.editable || event.button !== 0 || !this.computedWidths) return;
     const view = this.view;
     const resize = columnResizingPluginKey.getState(view.state);
     if (!resize || resize.activeHandle < 0 || resize.dragging) return;

@@ -9,6 +9,7 @@ import { httpError } from "../http/errors.js";
 export interface MaintenanceRouteDeps {
   maintenance: MaintenanceRunner;
   sqlite: SqliteDatabase;
+  attachmentRoot: string;
 }
 
 export function registerMaintenanceRoutes(app: FastifyInstance, deps: MaintenanceRouteDeps) {
@@ -46,7 +47,12 @@ export function registerMaintenanceRoutes(app: FastifyInstance, deps: Maintenanc
     return result;
   });
 
-  app.get("/api/v1/maintenance/status", async () => {
+  app.post("/api/v1/maintenance/health-check", async () =>
+    maintenance.startHealthCheck(deps.attachmentRoot),
+  );
+
+  app.get("/api/v1/maintenance/status", async (_req, reply) => {
+    reply.header("Cache-Control", "no-store");
     const status = maintenance.getStatus();
     if (!status) return { task: null };
     return { task: status };

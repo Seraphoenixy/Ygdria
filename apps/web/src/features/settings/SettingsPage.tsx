@@ -5,8 +5,7 @@ import { t, type Locale } from "../../lib/i18n";
 import { APP_VERSION } from "../../lib/appVersion";
 import { readSettings, writeSettings, type StoredSettings, type ThemePreference, type TimeUnit } from "./settingsStore";
 import { applyTheme } from "../../lib/theme";
-
-export { readSettings, type StoredSettings, type TimeUnit } from "./settingsStore";
+import { DataHealthCheck, useDataHealth } from "./DataHealthCheck";
 
 export function SettingsPage({
   locale,
@@ -78,6 +77,7 @@ export function SettingsPage({
   // the settings page could show a stale address even after the client had
   // connected to another server. The active client's endpoint is authoritative.
   const activeServerUrl = displayServerUrl(client.getServerUrl());
+  const health = useDataHealth(client);
   // On the desktop the main process owns the remote URL; never fold the local
   // loopback endpoint into the stored settings as if it were the sync server.
   const desktopManaged = syncServerDisplayUrl !== undefined;
@@ -145,13 +145,13 @@ export function SettingsPage({
 
   return <article className="settings-page">
       <h1>{t(locale, "settingsTitle")}</h1>
-      {retentionError && <p role="alert">{retentionError}</p>}
+      {retentionError && <p className="settings-alert" role="alert">{retentionError}</p>}
       <h2 id="settings-general" className="settings-category">{t(locale, "settingsGeneral")}</h2>
       <section id="settings-language" className="settings-section">
         <h3>{t(locale, "settingsLanguage")}</h3>
         <div className="settings-card"><div className="settings-row">
-          <div><strong>{t(locale, "settingsLanguage")}</strong><p>{t(locale, "settingsLanguageHint")}</p></div>
-          <select className="settings-select" value={settings.locale} onChange={(event) => {
+          <div><p>{t(locale, "settingsLanguageHint")}</p></div>
+          <select className="settings-select" aria-label={t(locale, "settingsLanguage")} value={settings.locale} onChange={(event) => {
             const nextLocale = event.target.value as Locale;
             updateSettings({ locale: nextLocale });
             onLocaleChange(nextLocale);
@@ -168,11 +168,12 @@ export function SettingsPage({
         </div></div>
       </section>
       <section id="settings-appearance" className="settings-section">
-        <h3>{t(locale, "theme")}</h3>
+        <h3>{t(locale, "settingsAppearance")}</h3>
         <div className="settings-card"><div className="settings-row">
           <div><strong>{t(locale, "theme")}</strong><p>{t(locale, "themeHint")}</p></div>
           <select
             className="settings-select"
+            aria-label={t(locale, "theme")}
             value={settings.theme}
             onChange={(event) => {
               const next = event.target.value as ThemePreference;
@@ -185,16 +186,18 @@ export function SettingsPage({
             <option value="system">{t(locale, "themeSystem")}</option>
           </select>
         </div></div>
-        <label className="settings-card settings-row">
-          <span><strong>{t(locale, "doubleClickEdit")}</strong><p>{t(locale, "doubleClickEditHint")}</p></span>
-          <input type="checkbox" checked={settings.doubleClickEdit}
-            onChange={(event) => updateSettings({ doubleClickEdit: event.target.checked })} />
-        </label>
+        <div className="settings-card">
+          <label className="settings-row settings-row-toggle">
+            <span><strong>{t(locale, "doubleClickEdit")}</strong><p>{t(locale, "doubleClickEditHint")}</p></span>
+            <input type="checkbox" checked={settings.doubleClickEdit}
+              onChange={(event) => updateSettings({ doubleClickEdit: event.target.checked })} />
+          </label>
+        </div>
       </section>
       <h2 id="settings-connection" className="settings-category">{t(locale, "settingsConnection")}</h2>
       <SettingsSection id="settings-sync" title={t(locale, "syncServer")} hint={t(locale, "syncServerHint")} rows={[
         <SettingsTextRow key="sync-server-url" title={t(locale, "syncServerUrl")} description={canEditSyncServerUrl ? t(locale, "syncServerUrlHint") : t(locale, "syncServerUrlReadonly")} value={displayedSyncServerUrl} placeholder="https://notes.example.com" readOnly={!canEditSyncServerUrl} onChange={canEditSyncServerUrl ? (value) => updateSettings({ syncServerUrl: value }) : undefined} onBlur={canEditSyncServerUrl ? reconnectMobileEndpoint : undefined} onFocusChange={(focused) => { syncUrlEditingRef.current = focused; }} />,
-        <SettingsNumberRow key="sync-timeout" title={t(locale, "syncConnectionTimeout")} description={t(locale, "syncServerHint")} value={settings.syncConnectionTimeoutSeconds} min={1} unit={t(locale, "seconds")} onChange={(event) => updateSettings({ syncConnectionTimeoutSeconds: Math.max(1, Math.floor(Number(event.target.value)) || 1) })} />,
+        <SettingsNumberRow key="sync-timeout" title={t(locale, "syncConnectionTimeout")} value={settings.syncConnectionTimeoutSeconds} min={1} unit={t(locale, "seconds")} onChange={(event) => updateSettings({ syncConnectionTimeoutSeconds: Math.max(1, Math.floor(Number(event.target.value)) || 1) })} />,
         <SettingsActionRow key="sync-test" title={t(locale, "testConnection")} description={t(locale, "testConnectionHint")} action={t(locale, "testConnection")} disabled={!displayedSyncServerUrl.trim() || testingSyncConnection} onClick={() => onTestSyncConnection?.(displayedSyncServerUrl, settings.syncConnectionTimeoutSeconds)} status={syncConnectionMessage} />,
         ...(canMigrateToEmptyServer ? [<SettingsActionRow key="sync-migrate-empty" title={t(locale, "migrateLocalVault")} description={t(locale, "migrateLocalVaultDesc")} action={t(locale, "migrateToEmptyServer")} onClick={onMigrateToEmptyServer} />] : []),
         ...(canOpenFrontendConsole ? [<SettingsActionRow key="open-frontend-console" title={t(locale, "openFrontendConsole")} description={t(locale, "openFrontendConsoleDesc")} action={t(locale, "openConsole")} onClick={onOpenFrontendConsole} />] : []),
@@ -205,32 +208,33 @@ export function SettingsPage({
         <h3>{t(locale, "importExport")}</h3>
         <div className="settings-card"><div className="settings-row">
           <div><strong>{t(locale, "transferFormat")}</strong><p>{t(locale, "transferFormatHint")}</p></div>
-          <select className="settings-select" value={settings.transferFormat} onChange={(event) => updateSettings({ transferFormat: event.target.value as StoredSettings["transferFormat"] })}>
+          <select className="settings-select" aria-label={t(locale, "transferFormat")} value={settings.transferFormat} onChange={(event) => updateSettings({ transferFormat: event.target.value as StoredSettings["transferFormat"] })}>
             <option value="markdown">Markdown</option><option value="html">HTML</option><option value="json">JSON</option>
           </select>
         </div></div>
       </section>
       <SettingsSection id="settings-trash" title={t(locale, "deletedNotes")} hint={t(locale, "deletedNotesHint")} rows={[
-        <SettingsNumberRow key="trash-retention" title={t(locale, "clearAfter")} description={t(locale, "deletedNotesHint")} value={settings.trashRetentionDays} unit={settings.trashRetentionUnit} onChange={numberInput("trashRetentionDays")} onUnitChange={(unit) => updateSettings({ trashRetentionUnit: unit })} locale={locale} />,
-        <SettingsActionRow key="trash-clean" title={t(locale, "clearDeletedNotes")} description={t(locale, "clearNow")} action={t(locale, "clearNow")} disabled={purgingTrash} onClick={onPurgeTrash} />,
+        <SettingsNumberRow key="trash-retention" title={t(locale, "clearAfter")} value={settings.trashRetentionDays} unit={settings.trashRetentionUnit} onChange={numberInput("trashRetentionDays")} onUnitChange={(unit) => updateSettings({ trashRetentionUnit: unit })} locale={locale} />,
+        <SettingsActionRow key="trash-clean" title={t(locale, "clearDeletedNotes")} action={t(locale, "clearNow")} disabled={purgingTrash} onClick={onPurgeTrash} />,
       ]} />
       <SettingsSection id="settings-attachments" title={t(locale, "unusedAttachments")} hint={t(locale, "unusedAttachmentsHint")} rows={[
-        <SettingsNumberRow key="attachment-retention" title={t(locale, "clearAfter")} description={t(locale, "unusedAttachmentsHint")} value={settings.attachmentRetentionDays} unit={settings.attachmentRetentionUnit} onChange={numberInput("attachmentRetentionDays")} onUnitChange={(unit) => updateSettings({ attachmentRetentionUnit: unit })} locale={locale} />,
-        <SettingsActionRow key="attachment-clean" title={t(locale, "clearUnusedAttachments")} description={t(locale, "unusedAttachmentsHint")} action={t(locale, "clearNow")} disabled={clearingUnusedAttachments} onClick={onClearUnusedAttachments} />,
+        <SettingsNumberRow key="attachment-retention" title={t(locale, "clearAfter")} value={settings.attachmentRetentionDays} unit={settings.attachmentRetentionUnit} onChange={numberInput("attachmentRetentionDays")} onUnitChange={(unit) => updateSettings({ attachmentRetentionUnit: unit })} locale={locale} />,
+        <SettingsActionRow key="attachment-clean" title={t(locale, "clearUnusedAttachments")} action={t(locale, "clearNow")} disabled={clearingUnusedAttachments} onClick={onClearUnusedAttachments} />,
       ]} />
       <SettingsSection id="settings-revisions" title={t(locale, "noteRevisions")} rows={[
         <SettingsNumberRow key="revision-interval" title={t(locale, "snapshotInterval")} description={t(locale, "snapshotIntervalHint")} value={settings.revisionIntervalMinutes} unit={settings.revisionIntervalUnit} onChange={numberInput("revisionIntervalMinutes")} onUnitChange={(unit) => updateSettings({ revisionIntervalUnit: unit })} locale={locale} />,
         <SettingsNumberRow key="revision-limit" title={t(locale, "revisionLimit")} description={t(locale, "revisionLimitHint")} value={settings.revisionLimit} unit={t(locale, "notes")} onChange={numberInput("revisionLimit")} />,
-        <SettingsActionRow key="revision-clean" title={t(locale, "clearExcessRevisions")} description={t(locale, "revisionLimitHint")} action={t(locale, "clearNow")} disabled={clearingExcessRevisions || !Number.isInteger(settings.revisionLimit) || settings.revisionLimit < 0} onClick={() => onClearExcessRevisions?.(settings.revisionLimit)} status={revisionCleanupMessage} />,
+        <SettingsActionRow key="revision-clean" title={t(locale, "clearExcessRevisions")} action={t(locale, "clearNow")} disabled={clearingExcessRevisions || !Number.isInteger(settings.revisionLimit) || settings.revisionLimit < 0} onClick={() => onClearExcessRevisions?.(settings.revisionLimit)} status={revisionCleanupMessage} />,
       ]} />
+      <DataHealthCheck locale={locale} health={health} maintaining={maintainingDatabase} />
       <SettingsSection id="settings-database" title={t(locale, "databaseMaintenance")} hint={t(locale, "databaseMaintenanceHint")} rows={[
-        <SettingsActionRow key="database-maintenance" title={t(locale, "compactDatabase")} description={t(locale, "databaseMaintenanceHint")} action={t(locale, "compactDatabase")} disabled={maintainingDatabase} onClick={() => onMaintainDatabase?.(false)} status={databaseMaintenanceMessageTarget === "compact" ? databaseMaintenanceMessage : undefined} />,
-        <SettingsActionRow key="search-index-rebuild" title={t(locale, "rebuildSearchIndex")} description={t(locale, "rebuildSearchIndexHint")} action={t(locale, "rebuildSearchIndex")} disabled={maintainingDatabase} onClick={() => onMaintainDatabase?.(true)} status={databaseMaintenanceMessageTarget === "fts" ? databaseMaintenanceMessage : undefined} />,
+        <SettingsActionRow key="database-maintenance" title={t(locale, "compactDatabase")} action={t(locale, "compactDatabase")} disabled={maintainingDatabase || health.busy} onClick={() => onMaintainDatabase?.(false)} status={databaseMaintenanceMessageTarget === "compact" ? databaseMaintenanceMessage : undefined} />,
+        <SettingsActionRow key="search-index-rebuild" title={t(locale, "rebuildSearchIndex")} description={t(locale, "rebuildSearchIndexHint")} action={t(locale, "rebuildSearchIndex")} disabled={maintainingDatabase || health.busy} onClick={() => onMaintainDatabase?.(true)} status={databaseMaintenanceMessageTarget === "fts" ? databaseMaintenanceMessage : undefined} />,
       ]} />
       <h2 id="settings-security" className="settings-category">{t(locale, "settingsSecurityAndAi")}</h2>
       <SettingsSection id="settings-protected" title={t(locale, "protectedSession")} hint={t(locale, "protectedSessionHint")} rows={[
         <SettingsActionRow key="protected-password" title={t(locale, "changeProtectedPassword")} description={t(locale, "changeProtectedPasswordHint")} action={t(locale, "changeProtectedPassword")} disabled={!canChangeProtectedPassword} onClick={onChangeProtectedPassword} />,
-        <SettingsNumberRow key="protected-timeout" title={t(locale, "protectedSessionTimeout")} description={t(locale, "protectedSessionHint")} value={protectedSessionTimeoutMinutes ?? 10} min={1} unit={t(locale, "minutes")} onChange={(event) => onProtectedSessionTimeoutChange?.(Number(event.target.value))} />,
+        <SettingsNumberRow key="protected-timeout" title={t(locale, "protectedSessionTimeout")} value={protectedSessionTimeoutMinutes ?? 10} min={1} unit={t(locale, "minutes")} onChange={(event) => onProtectedSessionTimeoutChange?.(Number(event.target.value))} />,
       ]} />
       <EtapiAccessSettings
         locale={locale}
@@ -248,10 +252,14 @@ export function SettingsOutline({ locale }: { locale: Locale }) {
   const groups = [
     ["settings-general", t(locale, "settingsGeneral"), [["settings-language", t(locale, "settingsLanguage")], ["settings-appearance", t(locale, "settingsAppearance")], ["settings-about", t(locale, "about")]]],
     ["settings-connection", t(locale, "settingsConnection"), [["settings-sync", t(locale, "syncServer")]]],
-    ["settings-data", t(locale, "settingsData"), [["settings-transfer", t(locale, "importExport")], ["settings-trash", t(locale, "deletedNotes")], ["settings-attachments", t(locale, "unusedAttachments")], ["settings-revisions", t(locale, "noteRevisions")], ["settings-database", t(locale, "databaseMaintenance")]]],
+    ["settings-data", t(locale, "settingsData"), [["settings-transfer", t(locale, "importExport")], ["settings-trash", t(locale, "deletedNotes")], ["settings-attachments", t(locale, "unusedAttachments")], ["settings-revisions", t(locale, "noteRevisions")], ["settings-health", t(locale, "dataHealth")], ["settings-database", t(locale, "databaseMaintenance")]]],
     ["settings-security", t(locale, "settingsSecurityAndAi"), [["settings-protected", t(locale, "protectedSession")], ["settings-etapi", t(locale, "etapiAccess")]]],
   ] as const;
-  return <aside className="note-inspector settings-outline"><div className="inspector-heading"><ListTree size={16} /> {t(locale, "onThisPage")}</div><ul className="outline-list">{groups.map(([id, label, sections]) => <li key={id}><button className="settings-outline-group" type="button" onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })}>{label}</button><ul>{sections.map(([sectionId, sectionLabel]) => <li key={sectionId}><button type="button" onClick={() => document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" })}>{sectionLabel}</button></li>)}</ul></li>)}</ul></aside>;
+  const scrollTo = (id: string) => {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById(id)?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  };
+  return <aside className="note-inspector settings-outline" aria-label={t(locale, "onThisPage")}><div className="inspector-heading"><ListTree size={16} /> {t(locale, "onThisPage")}</div><ul className="outline-list">{groups.map(([id, label, sections]) => <li key={id}><button className="settings-outline-group" type="button" onClick={() => scrollTo(id)}>{label}</button><ul>{sections.map(([sectionId, sectionLabel]) => <li key={sectionId}><button type="button" onClick={() => scrollTo(sectionId)}>{sectionLabel}</button></li>)}</ul></li>)}</ul></aside>;
 }
 
 function displayServerUrl(baseUrl: string): string {
@@ -302,24 +310,24 @@ function EtapiAccessSettings({ locale, client, available }: { locale: Locale; cl
 }
 
 function SettingsNumberRow({ title, description, value, min, unit, onChange, onUnitChange, locale }: {
-  title: string; description: string; value: number; unit: TimeUnit | string;
+  title: string; description?: string; value: number; unit: TimeUnit | string;
   min?: number;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void; onUnitChange?: (unit: TimeUnit) => void; locale?: Locale;
 }) {
-  return <div className="settings-row"><div><strong>{title}</strong><p>{description}</p></div><label className="settings-number-control">
-    <input type="number" min={min} value={value} onChange={onChange} />
-    {onUnitChange && locale ? <select value={unit} onChange={(event) => onUnitChange(event.target.value as TimeUnit)}>
+  return <div className="settings-row"><div><strong>{title}</strong>{description && <p>{description}</p>}</div><div className="settings-number-control">
+    <input type="number" aria-label={title} min={min} value={value} onChange={onChange} />
+    {onUnitChange && locale ? <select aria-label={title} value={unit} onChange={(event) => onUnitChange(event.target.value as TimeUnit)}>
       <option value="seconds">{t(locale, "seconds")}</option><option value="minutes">{t(locale, "minutes")}</option><option value="hours">{t(locale, "hours")}</option><option value="days">{t(locale, "days")}</option>
     </select> : <span>{unit}</span>}
-  </label></div>;
+  </div></div>;
 }
 
 function SettingsTextRow({ title, description, value, placeholder, onChange, onBlur, onFocus, onFocusChange, readOnly = false }: { title: string; description: string; value: string; placeholder: string; onChange?: (value: string) => void; onBlur?: () => void; onFocus?: () => void; onFocusChange?: (focused: boolean) => void; readOnly?: boolean }) {
-  return <div className="settings-row"><div><strong>{title}</strong><p>{description}</p></div><input className="settings-text-control" type="url" inputMode="url" value={value} placeholder={placeholder} readOnly={readOnly} onChange={(event) => onChange?.(event.target.value)} onBlur={() => { onBlur?.(); onFocusChange?.(false); }} onFocus={() => { onFocus?.(); onFocusChange?.(true); }} /></div>;
+  return <div className="settings-row"><div><strong>{title}</strong><p>{description}</p></div><input className="settings-text-control" aria-label={title} type="url" inputMode="url" value={value} placeholder={placeholder} readOnly={readOnly} onChange={(event) => onChange?.(event.target.value)} onBlur={() => { onBlur?.(); onFocusChange?.(false); }} onFocus={() => { onFocus?.(); onFocusChange?.(true); }} /></div>;
 }
 
 function SettingsActionRow({ title, description, action, disabled = false, onClick, status }: {
-  title: string; description: string; action: string; disabled?: boolean; onClick?: () => void; status?: string;
+  title: string; description?: string; action: string; disabled?: boolean; onClick?: () => void; status?: string;
 }) {
-  return <div className="settings-row"><div><strong>{title}</strong><p>{description}</p>{status && <p className="settings-status" role="status">{status}</p>}</div><button className="settings-action" disabled={disabled} onClick={onClick}>{action}</button></div>;
+  return <div className="settings-row"><div><strong>{title}</strong>{description && <p>{description}</p>}{status && <p className="settings-status" role="status">{status}</p>}</div><button type="button" className="settings-action" disabled={disabled} onClick={onClick}>{action}</button></div>;
 }

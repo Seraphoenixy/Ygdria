@@ -43,6 +43,22 @@ describe("buildSearchRegex", () => {
 });
 
 describe("computeMatches", () => {
+  it("advances through consecutive text spans and references using document positions", () => {
+    const doc = {
+      descendants(visit: (node: unknown, pos: number) => void) {
+        visit({ isText: true, text: "a" }, 1);
+        visit({ isText: true, text: "babab" }, 2);
+        visit({ type: { name: "noteReference" }, attrs: { title: "abab" }, nodeSize: 1 }, 7);
+        visit({ isText: true, text: "a" }, 8);
+        visit({ isText: true, text: "b" }, 9);
+      },
+    };
+    expect(computeMatches(doc, "ab", {caseSensitive: true, wholeWord: false})).toEqual([
+      {from:1,to:3}, {from:3,to:5}, {from:5,to:7},
+      {from:7,to:8,node:true}, {from:7,to:8,node:true}, {from:8,to:10},
+    ]);
+  });
+
   it("returns all occurrences with correct offsets", () => {
     const matches = computeMatches(fakeDoc("hello world hello"), "hello", {
       caseSensitive: false,

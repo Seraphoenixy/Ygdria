@@ -1,11 +1,11 @@
 import { useEffect } from "react";
-import { Capacitor } from "@capacitor/core";
+import { isPhoneLayout } from "../lib/mobileLayout";
 
 /**
  * Edge-swipe gestures for the phone layout.
  *
  * - When the note-tree drawer is closed, a horizontal swipe starting from the
- *   left screen edge (≤ 28px) opens it.
+ *   left screen edge (≤ 44px) opens it.
  * - When the drawer is open, a leftward swipe starting ON the drawer surface
  *   (or its scrim) closes it.
  *
@@ -13,18 +13,15 @@ import { Capacitor } from "@capacitor/core";
  * untouched. Listeners are passive; we only read coordinates, never prevent
  * default scrolling.
  */
-function isEditableTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  if (!el) return false;
-  return (
-    el.tagName === "INPUT" ||
-    el.tagName === "TEXTAREA" ||
-    el.isContentEditable === true
-  );
-}
-
-function isHorizontallyScrollable(target: EventTarget | null): boolean {
-  let el = target as HTMLElement | null;
+export function blocksWorkspaceGesture(target: EventTarget | null): boolean {
+  if (
+    !(target instanceof Element) ||
+    target.closest(
+      'dialog, [role="menu"], input, textarea, select, [contenteditable="true"], .editor-toolbar, .note-inspector, .inspector-drawer-scrim',
+    )
+  )
+    return true;
+  let el: Element | null = target;
   while (el && el !== document.body) {
     const style = getComputedStyle(el);
     if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll|overlay/.test(style.overflowX)) {
@@ -45,32 +42,30 @@ export function useMobileGestures({
   onCloseTree: () => void;
 }) {
   useEffect(() => {
-    const isPhone =
-      Capacitor.isNativePlatform() || window.matchMedia("(max-width: 680px)").matches;
-    if (!isPhone) return;
-
     let startX = 0;
     let startY = 0;
     let tracking = false;
     let startedOnDrawer = false;
 
     const onStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1) {
+      if (
+        event.touches.length !== 1 ||
+        !isPhoneLayout() ||
+        document.body.classList.contains("reading-mode")
+      ) {
         tracking = false;
         return;
       }
       const target = event.touches[0].target as HTMLElement | null;
       // Never hijack text selection, editing, or horizontal scrolling
       // (editor panes, code blocks, tables, carousels).
-      if (isEditableTarget(target) || isHorizontallyScrollable(target)) {
+      if (blocksWorkspaceGesture(target)) {
         tracking = false;
         return;
       }
       startX = event.touches[0].clientX;
       startY = event.touches[0].clientY;
-      startedOnDrawer = Boolean(
-        target && target.closest(".note-tree-panel, .tree-drawer-scrim"),
-      );
+      startedOnDrawer = Boolean(target && target.closest(".note-tree-panel, .tree-drawer-scrim"));
       tracking = true;
     };
 
@@ -79,7 +74,8 @@ export function useMobileGestures({
       const dx = event.touches[0].clientX - startX;
       const dy = event.touches[0].clientY - startY;
       // Ignore mostly-vertical drags (e.g. scrolling the document).
-      if (Math.abs(dx) < Math.abs(dy)) return;
+      if (Math.abs(dy) > 10 && Math.abs(dx) < Math.abs(dy)) tracking = false;
+      if (!tracking || Math.abs(dx) < Math.abs(dy) * 1.4) return;
       if (treeOpen) {
         // Only close when the gesture began on the drawer surface / scrim.
         if (startedOnDrawer && dx < -50) {
@@ -99,10 +95,12 @@ export function useMobileGestures({
     document.addEventListener("touchstart", onStart, { passive: true });
     document.addEventListener("touchmove", onMove, { passive: true });
     document.addEventListener("touchend", onEnd);
+    document.addEventListener("touchcancel", onEnd);
     return () => {
       document.removeEventListener("touchstart", onStart);
       document.removeEventListener("touchmove", onMove);
       document.removeEventListener("touchend", onEnd);
+      document.removeEventListener("touchcancel", onEnd);
     };
   }, [treeOpen, onOpenTree, onCloseTree]);
 }

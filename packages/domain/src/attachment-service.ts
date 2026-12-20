@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { decodeStoredContent, recordChange, type ContentCodec, type createDatabase } from "@ygdria/database";
-import { attachmentIdsFromSerializedDocument } from "@ygdria/shared";
+import { referencedAttachmentIds, recordChange, type createDatabase } from "@ygdria/database";
 import { NotFoundError } from "./note-service-base.js";
 
 type Store = ReturnType<typeof createDatabase>;
@@ -203,73 +202,36 @@ export class AttachmentService {
    * Returns the number of attachments that are not referenced by any note.
    */
   countUnusedAttachments(): number {
-    const referenced = this.referencedAttachmentIds();
-    return (this.store.sqlite.prepare("SELECT id FROM attachments").all() as { id: string }[])
-      .filter((attachment) => !referenced.has(attachment.id)).length;
+    const attachments = this.store.sqlite.prepare("SELECT id FROM attachments").all() as { id: string }[];
+    if (!attachments.length) return 0;
+    const referenced = referencedAttachmentIds(this.store.sqlite);
+    return attachments.filter((attachment) => !referenced.has(attachment.id)).length;
   }
 
-  /**
-   * Returns every stored attachment together with the notes that actually
-   * reference it. Ownership is derived by scanning note content for
-   * `/api/v1/attachments/<id>` references (protected and code notes are
-   * opaque to the server, so attachments referenced only from them appear
-   * as orphaned here).
-   */
-  listAttachments(): Array<{
-    id: string;
-    filename: string;
-    mimeType: string;
-    size: number;
-    createdAt: string;
-    contentHash: string;
-    referencingNotes: Array<{ id: string; title: string }>;
-  }> {
-    const attachments = this.store.sqlite
-      .prepare(
-        "SELECT id,filename,mime_type mimeType,size,storage_key storageKey,content_hash contentHash,created_at createdAt FROM attachments ORDER BY created_at DESC",
-      )
-      .all() as Array<{
-      id: string;
-      filename: string;
-      mimeType: string;
-      size: number;
-      storageKey: string;
-      contentHash: string;
-      createdAt: number;
+  attachmentOverview() {
+    const rows = this.store.sqlite.prepare(
+      "SELECT id,filename,mime_type mimeType,size,content_hash contentHash,created_at createdAt FROM attachments ORDER BY created_at DESC",
+    ).all() as Array<{
+      id: string; filename: string; mimeType: string; size: number;
+      contentHash: string; createdAt: number;
     }>;
-
-    // Reverse map: attachmentId -> referencing note ids, plus a title lookup.
-    // Only non-protected, non-code, non-deleted notes are scannable.
-    const referencingByAttachment = new Map<string, Set<string>>();
-    const noteTitles = new Map<string, string>();
-    const noteRows = this.store.sqlite
-      .prepare(
-        "SELECT id,title,content_data contentData,content_codec contentCodec FROM notes WHERE is_protected=0 AND type<>'code' AND deleted_at IS NULL",
-      )
-      .all() as Array<{ id: string; title: string; contentData: Buffer; contentCodec: ContentCodec }>;
-    for (const row of noteRows) {
-      noteTitles.set(row.id, row.title);
-      const content = decodeStoredContent(row.contentData, row.contentCodec);
-      for (const attachmentId of attachmentIdsFromSerializedDocument(content)) {
-        const noteIds = referencingByAttachment.get(attachmentId) ?? new Set<string>();
-        noteIds.add(row.id);
-        referencingByAttachment.set(attachmentId, noteIds);
-      }
-    }
-
-    return attachments.map((attachment) => {
-      const noteIds = referencingByAttachment.get(attachment.id) ?? new Set<string>();
-      const referencingNotes = [...noteIds].map((id) => ({ id, title: noteTitles.get(id) ?? id }));
+    if (!rows.length) return { attachments: [], unusedCount: 0 };
+    const owners = new Map<string, Array<{ id: string; title: string }>>();
+    const referenced = referencedAttachmentIds(this.store.sqlite, (id, noteId, title) => {
+      const list = owners.get(id) ?? [];
+      list.push({ id: noteId, title });
+      owners.set(id, list);
+    });
+    let unusedCount = 0;
+    const attachments = rows.map((row) => {
+      if (!referenced.has(row.id)) unusedCount++;
       return {
-        id: attachment.id,
-        filename: attachment.filename,
-        mimeType: attachment.mimeType,
-        size: attachment.size,
-        createdAt: new Date(attachment.createdAt).toISOString(),
-        contentHash: attachment.contentHash,
-        referencingNotes,
+        ...row,
+        createdAt: new Date(row.createdAt).toISOString(),
+        referencingNotes: owners.get(row.id) ?? [],
       };
     });
+    return { attachments, unusedCount };
   }
 
   /**
@@ -277,9 +239,12 @@ export class AttachmentService {
    * their storage keys for cleanup. Returns the number of removed attachments.
    */
   clearUnusedAttachments(before?: number): { count: number; attachmentStorageKeys: string[] } {
-    const referenced = this.referencedAttachmentIds();
-    const rows = (this.store.sqlite.prepare("SELECT id,storage_key storageKey,created_at createdAt FROM attachments").all() as { id: string; storageKey: string; createdAt: number }[])
-      .filter((attachment) => !referenced.has(attachment.id) && (before === undefined || attachment.createdAt <= before));
+    const candidates = this.store.sqlite.prepare(
+      "SELECT id,storage_key storageKey FROM attachments" + (before === undefined ? "" : " WHERE created_at <= ?"),
+    ).all(...(before === undefined ? [] : [before])) as { id: string; storageKey: string }[];
+    if (!candidates.length) return { count: 0, attachmentStorageKeys: [] };
+    const referenced = referencedAttachmentIds(this.store.sqlite);
+    const rows = candidates.filter((attachment) => !referenced.has(attachment.id));
     const attachmentStorageKeys: string[] = [];
     this.store.sqlite.transaction(() => {
       for (const attachment of rows) {
@@ -366,13 +331,4 @@ export class AttachmentService {
       .run(id(), storageKey, reason, 0, now());
   }
 
-  private referencedAttachmentIds() {
-    const ids = new Set<string>();
-    const rows = this.store.sqlite.prepare("SELECT content_data contentData,content_codec contentCodec FROM notes WHERE is_protected=0 AND type<>'code'").all() as Array<{ contentData: Buffer; contentCodec: ContentCodec }>;
-    for (const row of rows) {
-      const content = decodeStoredContent(row.contentData, row.contentCodec);
-      for (const attachmentId of attachmentIdsFromSerializedDocument(content)) ids.add(attachmentId);
-    }
-    return ids;
-  }
 }

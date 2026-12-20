@@ -30,7 +30,9 @@ describe("protected notes", () => {
       isProtected: true,
     });
     // Tree includes protected notes (with empty title, frontend decrypts)
-    expect(notes.tree().some((item: any) => item.noteId === note.id)).toBe(true);
+    const tree = notes.tree();
+    expect(tree.find((item) => item.noteId === note.id)).toMatchObject({contentJson:ciphertext,title:""});
+    expect(tree.filter(item=>!item.isProtected).every(item=>!("contentJson" in item))).toBe(true);
   });
 
   it("disabling protection stores plaintext and rebuilds FTS", () => {

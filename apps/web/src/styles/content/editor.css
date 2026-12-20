@@ -641,6 +641,111 @@ body.reading-mode .document-scroll > article.note-content.note-content-code {
   margin: 0.8em 0;
   overflow-x: auto;
 }
+.ygdria-editor .tableWrapper > table {
+  position: relative;
+  margin-inline: auto;
+}
+.table-reading-tools {
+  position: sticky;
+  left: 0;
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: min(100%, 16rem);
+  max-width: 100%;
+  margin: 0 auto 4px;
+  user-select: none;
+}
+.table-reading-tools[hidden],
+.table-reading-tools button[hidden] {
+  display: none;
+}
+.table-reading-tools button,
+.table-reading-dialog > header button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--color-fg-muted);
+  font: 500 13px var(--font-sans);
+  cursor: pointer;
+}
+.table-reading-tools button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.table-reading-tools button:hover:not(:disabled),
+.table-reading-dialog > header button:hover {
+  color: var(--color-fg);
+  background: var(--toolbar-hover-bg);
+}
+.table-reading-tools button[aria-pressed="true"] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+.ygdria-editor .tableWrapper > table > tbody > tr[data-table-header] {
+  position: relative;
+  z-index: 3;
+  transform: translateY(var(--table-header-offset, 0px));
+}
+.ygdria-editor .tableWrapper > table > tbody > tr[data-table-header] > :is(td, th) {
+  background: var(--table-header-bg);
+}
+.ygdria-editor .freeze-first-column > table > tbody > tr > :first-child:is(:not([colspan]), [colspan="1"]) {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--table-header-bg);
+  box-shadow: var(--elevation-1);
+}
+.table-reading-dialog {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: var(--sat, 0px) var(--sar, 0px) var(--sab, 0px) var(--sal, 0px);
+  border: 0;
+  background: var(--color-surface);
+  color: var(--color-fg);
+}
+.table-reading-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.table-reading-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 14px;
+}
+.table-reading-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline: 16px;
+  flex: 1;
+}
+@media (pointer: coarse) {
+  .table-reading-tools button,
+  .table-reading-dialog > header button {
+    min-height: 40px;
+  }
+}
+@media print {
+  .table-reading-tools {
+    display: none;
+  }
+  .ygdria-editor .tableWrapper > table > tbody > tr[data-table-header] {
+    transform: none;
+  }
+}
 .ygdria-document .table-column-guide {
   position: absolute;
   inset-block: 0;

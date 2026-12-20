@@ -7,6 +7,14 @@ import { Haptics, ImpactStyle } from "@capacitor/haptics";
 
 let initialized = false;
 
+/** CSS minification can shorten RGB hex values. Capacitor accepts full RGB or RGBA. */
+export function statusBarColor(value: string) {
+  const token = value.trim();
+  return /^#[0-9a-f]{3,4}$/i.test(token)
+    ? "#" + [...token.slice(1)].map((digit) => digit + digit).join("")
+    : token;
+}
+
 function isNative(): boolean {
   return Capacitor.isNativePlatform();
 }
@@ -31,23 +39,38 @@ export async function initCapacitor(): Promise<void> {
   initialized = true;
   document.body.classList.add("capacitor-native");
   // Native suspension can precede visibilitychange in the WebView.
-  void App.addListener("pause", () => window.dispatchEvent(new Event("ygdria:pause")))
-    .catch(() => { /* Browser visibility and pagehide still flush drafts. */ });
+  void App.addListener("pause", () => window.dispatchEvent(new Event("ygdria:pause"))).catch(() => {
+    /* Browser visibility and pagehide still flush drafts. */
+  });
 
-  // Status bar: let content run underneath and follow the system appearance.
+  // Android reserves system bars natively. iOS uses the WebView safe-area insets.
   try {
-    await StatusBar.setOverlaysWebView({ overlay: true });
-    const dark =
-      window.matchMedia?.("(prefers-color-scheme: dark)").matches ??
-      document.documentElement.getAttribute("data-theme") === "dark";
-    await StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light });
+    await StatusBar.setOverlaysWebView({ overlay: Capacitor.getPlatform() !== "android" });
+    if (Capacitor.getPlatform() === "android")
+      document.documentElement.classList.add("android-inset");
+    const update = () => {
+      const dark = document.documentElement.dataset.theme === "dark";
+      void StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light }).catch(() => {});
+      if (Capacitor.getPlatform() === "android") {
+        const color = statusBarColor(
+          getComputedStyle(document.documentElement).getPropertyValue("--color-surface"),
+        );
+        if (color) void StatusBar.setBackgroundColor({ color }).catch(() => {});
+      }
+    };
+    update();
+    new MutationObserver(update).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
   } catch {
     /* not available */
   }
 
   // Soft keyboard must not cover the editor on iOS.
   try {
-    Keyboard.setResizeMode({ mode: KeyboardResize.Native });
+    if (Capacitor.getPlatform() === "ios")
+      await Keyboard.setResizeMode({ mode: KeyboardResize.Native });
   } catch {
     /* not available */
   }

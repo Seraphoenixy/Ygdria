@@ -71,9 +71,7 @@ export function TableInsertPicker({
     };
   }, [open]);
 
-  const insert = () => {
-    const rows = hover?.rows ?? 3;
-    const cols = hover?.cols ?? 3;
+  const insert = (rows: number, cols: number) => {
     editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run();
     setOpen(false);
     setHover(null);
@@ -103,7 +101,7 @@ export function TableInsertPicker({
             onMouseDown={(event) => event.stopPropagation()}
             onMouseLeave={() => setHover(null)}
           >
-            <div className="editor-table-picker-grid" style={{ gridTemplateColumns: `repeat(${PICKER_COLS}, 14px)` }}>
+            <div className="editor-table-picker-grid" style={{ gridTemplateColumns: `repeat(${PICKER_COLS}, var(--picker-column, 14px))` }}>
               {Array.from({ length: PICKER_ROWS * PICKER_COLS }, (_, index) => {
                 const rows = Math.floor(index / PICKER_COLS) + 1;
                 const cols = (index % PICKER_COLS) + 1;
@@ -115,7 +113,7 @@ export function TableInsertPicker({
                     className={active ? "is-active" : undefined}
                     aria-label={`${rows} × ${cols}`}
                     onMouseEnter={() => setHover({ rows, cols })}
-                    onClick={insert}
+                    onClick={() => insert(rows, cols)}
                   />
                 );
               })}

@@ -317,7 +317,13 @@ corepack pnpm test        # 运行测试（Vitest）
 corepack pnpm build       # 构建所有工作区
 corepack pnpm lint        # 校验中英文案完整性（= check-i18n，扫描 apps/web/src）
 corepack pnpm check-i18n  # 校验中英文案完整性（同 lint）
+corepack pnpm check:core  # 检查依赖方向、文案键与参数、性能预算
+corepack pnpm test:regression  # 运行表格、搜索、笔记树及数据健康检查相关测试
+corepack pnpm test:visual  # 在 Windows 上对比 Electron 截图
+corepack pnpm check:quality  # 依次执行上述三项检查
 ```
+
+性能场景、视觉基准图与差异报告见[质量检查与回归测试](docs/quality.md)。
 
 界面文案支持简体中文（`zh-CN`）与英文（`en`），由 `apps/web/src/lib/i18n.ts` 管理，根据浏览器语言自动检测。
 

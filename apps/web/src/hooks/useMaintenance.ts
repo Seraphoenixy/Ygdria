@@ -59,13 +59,13 @@ export function useMaintenance({
       setDatabaseMaintenanceMessageTarget(rebuildFts ? "fts" : "compact");
       void (async () => {
         try {
-          rebuildFts
+          const started = rebuildFts
             ? await client.rebuildSearchIndex()
             : await client.maintainDatabase();
           // Poll until the task completes.
           const poll = async (): Promise<void> => {
             const status = await client.maintenanceStatus();
-            if (!status.task) return;
+            if (status.task?.id !== started.id) throw new Error("Maintenance task changed");
             if (status.task.status === "succeeded" && status.task.result) {
               const result = status.task.result;
               setDatabaseMaintenanceMessage(

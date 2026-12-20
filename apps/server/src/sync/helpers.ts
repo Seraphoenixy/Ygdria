@@ -1,21 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
-  decodeStoredContent,
+  addNoteToSearchIndex,
+  removeNoteFromSearchIndex,
+  readAttachmentIds,
+  referencedAttachmentIds,
   getMaxChangeId,
   recordChange,
   pruneNoteRevisions,
   replaceNoteLinks,
-  NEXT_CHANGE_LOG_ID_SQL,
   type ChangeKind,
   type ContentCodec,
   type SqliteDatabase,
 } from "@ygdria/database";
 import {
+  orderPlacements,
   orderSyncChanges,
   SYNC_MAX_CLOCK_SKEW_MS,
   SYNC_SNAPSHOT_EXPIRED,
-  attachmentIdsFromSerializedDocument,
   CALENDAR_NOTE_ID,
   CALENDAR_PLACEMENT_ID,
   SYSTEM_ROOT_NOTE_ID,
@@ -43,8 +45,8 @@ export type SyncEntityChange = {
   createdAt?: number;
 };
 
-const NOTE_COLS =
-  "id,title,type,content_data,content_codec,content_size,content_hash,plain_text,is_protected,properties_json,version,deleted_at,archived_at,created_at,updated_at";
+const NOTE_METADATA =
+  "id,title,type,content_codec,content_size,content_hash,is_protected,properties_json,version,deleted_at,archived_at,created_at,updated_at";
 const ATTACHMENT_COLS = "id,filename,content_hash contentHash";
 const PLACEMENT_COLS =
   "id,note_id noteId,parent_placement_id parentPlacementId,position,created_at createdAt,updated_at updatedAt";
@@ -153,10 +155,16 @@ export function resolveChangeEntities(
   // Batch query notes: gather all non-deleted note IDs, fetch rows, then batch-fetch attachments
   const noteBucket = byType.get("note");
   if (noteBucket) {
-    const liveIds = noteBucket.map((e) => e.entityId);
+    const liveIds = [...new Set(noteBucket.map((e) => e.entityId))];
+    const hasAttachments = !!sqlite.prepare("SELECT 1 FROM attachments LIMIT 1").get();
     const noteMap = new Map<string, NoteRow>();
     if (liveIds.length > 0) {
-      const rows = selectInChunks<NoteRow>(sqlite, liveIds, "notes", NOTE_COLS);
+      const payload = includeNoteContent
+        ? ",content_data,plain_text"
+        : hasAttachments
+          ? ",CASE WHEN is_protected=0 AND type='text' THEN content_data END content_data"
+          : "";
+      const rows = selectInChunks<NoteRow>(sqlite, liveIds, "notes", NOTE_METADATA + payload);
       for (const row of rows) noteMap.set(row.id, row);
     }
 
@@ -164,11 +172,8 @@ export function resolveChangeEntities(
     const allAttachmentIds = new Set<string>();
     const attachmentIdsByNote = new Map<string, string[]>();
     for (const row of noteMap.values()) {
-      if (row.is_protected || row.type === "code") continue;
-      const ids = attachmentIdsFromStoredContent(
-        row.content_data,
-        row.content_codec as ContentCodec,
-      );
+      if (!hasAttachments || row.is_protected || row.type === "code") continue;
+      const ids = [...readAttachmentIds(row.content_data, row.content_codec as ContentCodec)];
       attachmentIdsByNote.set(row.id, ids);
       for (const id of ids) allAttachmentIds.add(id);
     }
@@ -192,7 +197,7 @@ export function resolveChangeEntities(
           title: row.title,
           type: row.type,
           ...(includeNoteContent
-            ? { contentData: Buffer.from(row.content_data).toString("base64") }
+            ? { contentData: row.content_data.toString("base64") }
             : {}),
           contentCodec: row.content_codec,
           contentSize: row.content_size,
@@ -438,10 +443,6 @@ export function resolveChangeEntities(
   return result;
 }
 
-export function attachmentIdsFromStoredContent(data: Buffer, codec: ContentCodec): string[] {
-  return [...attachmentIdsFromSerializedDocument(decodeStoredContent(data, codec))];
-}
-
 export function fullSnapshotChanges(sqlite: SyncSqlite) {
   const changes: Array<{
     id: number;
@@ -461,35 +462,23 @@ export function fullSnapshotChanges(sqlite: SyncSqlite) {
       changeKind: "updated",
       createdAt: row.updatedAt,
     });
-  const pending = new Map(
-    (
-      sqlite
-        .prepare(
-          "SELECT id,parent_placement_id parentPlacementId,updated_at updatedAt FROM placements WHERE parent_placement_id IS NULL OR parent_placement_id != ?",
-        )
-        .all(SYSTEM_TRASH_PLACEMENT_ID) as Array<{
-        id: string;
-        parentPlacementId: string | null;
-        updatedAt: number;
-      }>
-    ).map((row) => [row.id, row]),
-  );
-  while (pending.size) {
-    let progressed = false;
-    for (const [placementId, row] of pending) {
-      if (row.parentPlacementId && pending.has(row.parentPlacementId)) continue;
-      changes.push({
-        id: ++id,
-        entityType: "placement",
-        entityId: placementId,
-        changeKind: "updated",
-        createdAt: row.updatedAt,
-      });
-      pending.delete(placementId);
-      progressed = true;
-    }
-    if (!progressed)
-      throw Object.assign(new Error("Placement hierarchy contains a cycle"), { statusCode: 409 });
+  const placementRows = sqlite
+    .prepare(
+      "SELECT id,parent_placement_id parentPlacementId,updated_at updatedAt FROM placements WHERE parent_placement_id IS NULL OR parent_placement_id != ?",
+    )
+    .all(SYSTEM_TRASH_PLACEMENT_ID) as Array<{
+      id: string;
+      parentPlacementId: string | null;
+      updatedAt: number;
+    }>;
+  for (const row of orderPlacements(placementRows, (row) => row)) {
+    changes.push({
+      id: ++id,
+      entityType: "placement",
+      entityId: row.id,
+      changeKind: "updated",
+      createdAt: row.updatedAt,
+    });
   }
   for (const row of sqlite
     .prepare("SELECT id,created_at createdAt FROM revisions ORDER BY created_at,id")
@@ -594,8 +583,13 @@ export class SnapshotCache {
       true,
     );
     const maxChangeId = getMaxChangeId(sqlite);
-    const serializedBytes = Buffer.byteLength(JSON.stringify(changes));
     const maxBytes = this.options.maxBytes ?? 256 * 1024 * 1024;
+    // Include the two brackets and separators without building a second copy of the snapshot.
+    let serializedBytes = 2 + Math.max(0, changes.length - 1);
+    for (const change of changes) {
+      serializedBytes += Buffer.byteLength(JSON.stringify(change));
+      if (serializedBytes > maxBytes) break;
+    }
     if (serializedBytes > maxBytes)
       throw Object.assign(new Error("Sync snapshot exceeds cache byte budget"), {
         statusCode: 413,
@@ -685,21 +679,7 @@ export function rebuildSyncBaseline(sqlite: SyncSqlite) {
   const placementRows = sqlite
     .prepare("SELECT id,parent_placement_id parentPlacementId FROM placements")
     .all() as Array<{ id: string; parentPlacementId: string | null }>;
-  const pending = new Map(placementRows.map((row) => [row.id, row]));
-  const placementIds: string[] = [];
-  while (pending.size > 0) {
-    let progressed = false;
-    for (const [id, row] of pending) {
-      if (row.parentPlacementId !== null && pending.has(row.parentPlacementId)) continue;
-      placementIds.push(id);
-      pending.delete(id);
-      progressed = true;
-    }
-    if (!progressed) {
-      placementIds.push(...pending.keys());
-      break;
-    }
-  }
+  const placementIds = orderPlacements(placementRows, (row) => row, true).map((row) => row.id);
   const revisionIds = (
     sqlite.prepare("SELECT id FROM revisions").all() as Array<{ id: string }>
   ).map((row) => row.id);
@@ -718,28 +698,6 @@ export function rebuildSyncBaseline(sqlite: SyncSqlite) {
     revisions: revisionIds.length,
     settings: settingIds.length,
   };
-}
-
-/** Keep the external-content FTS projection consistent when sync bypasses the
- * domain service and writes notes directly. These helpers must be called in
- * the same transaction as the corresponding note change. */
-export function removeNoteFromSearchIndex(sqlite: SyncSqlite, noteId: string) {
-  sqlite
-    .prepare(
-      `INSERT INTO notes_fts(notes_fts,rowid,title,plain_text,properties_json)
-       SELECT 'delete',n.rowid,n.title,n.plain_text,n.properties_json FROM notes n
-       JOIN notes_fts_docsize fts ON fts.id=n.rowid
-       WHERE n.id=? AND n.is_protected=0 AND n.deleted_at IS NULL`,
-    )
-    .run(noteId);
-}
-
-export function addNoteToSearchIndex(sqlite: SyncSqlite, noteId: string) {
-  sqlite
-    .prepare(
-      "INSERT INTO notes_fts(rowid,title,plain_text,properties_json) SELECT rowid,title,plain_text,properties_json FROM notes WHERE id=? AND is_protected=0 AND deleted_at IS NULL",
-    )
-    .run(noteId);
 }
 
 function entityDeletedAtOrAfter(
@@ -814,19 +772,9 @@ export function cleanupUnreferencedSyncAttachments(
   recordOutbound: boolean,
 ) {
   if (candidates.size === 0) return;
-  const referenced = new Set<string>();
-  const notes = sqlite
-    .prepare(
-      "SELECT content_data contentData,content_codec contentCodec FROM notes WHERE is_protected=0 AND type<>'code'",
-    )
-    .all() as Array<{ contentData: Buffer; contentCodec: ContentCodec }>;
+  let referenced: Set<string>;
   try {
-    for (const note of notes)
-      for (const attachmentId of attachmentIdsFromStoredContent(
-        note.contentData,
-        note.contentCodec,
-      ))
-        referenced.add(attachmentId);
+    referenced = referencedAttachmentIds(sqlite);
   } catch {
     return;
   }
@@ -874,11 +822,11 @@ export function applySyncChanges(
   const collectAttachments = (note: NoteAttachments | undefined, replacement?: NoteAttachments) => {
     if (!note || note.is_protected || note.type === "code") return;
     try {
-      const ids = attachmentIdsFromStoredContent(note.content_data, note.content_codec);
-      if (ids.length === 0) return;
+      const ids = readAttachmentIds(note.content_data, note.content_codec);
+      if (!ids.size) return;
       const retained =
         replacement && !replacement.is_protected && replacement.type !== "code"
-          ? new Set(attachmentIdsFromStoredContent(replacement.content_data, replacement.content_codec))
+          ? readAttachmentIds(replacement.content_data, replacement.content_codec)
           : undefined;
       for (const id of ids) {
         if (!retained?.has(id)) attachmentCleanupCandidates.add(id);

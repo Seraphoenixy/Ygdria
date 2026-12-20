@@ -2,6 +2,7 @@ name: Build and Release
 
 on:
   push:
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -63,12 +64,58 @@ jobs:
       - name: Type check
         run: pnpm typecheck
 
+      - name: Check dependency boundaries, translations and performance budgets
+        run: corepack pnpm check:core
+
+      - name: Upload performance measurements
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: quality-performance
+          path: artifacts/quality/performance.json
+          retention-days: 14
+
       - name: Test
+        if: github.event_name != 'pull_request'
         run: pnpm test
+
+      - name: Run regression tests
+        if: github.event_name == 'pull_request'
+        run: corepack pnpm test:regression
+
+  visual:
+    name: Visual regression
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.16.1
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Install dependencies
+        run: corepack pnpm install --frozen-lockfile
+      - name: Compare Electron screenshots
+        run: corepack pnpm test:visual
+      - name: Check production startup and editor loading
+        run: corepack pnpm test:startup
+      - name: Upload screenshots and comparison report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: quality-visual
+          path: |
+            artifacts/quality/visual/*.png
+            artifacts/quality/visual/report.json
+            artifacts/quality/startup.json
+          retention-days: 14
 
   android:
     name: Build Android APK
-    needs: [metadata, verify]
+    needs: [metadata, verify, visual]
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:
@@ -171,7 +218,7 @@ jobs:
 
   windows:
     name: Build Windows desktop client
-    needs: [metadata, verify]
+    needs: [metadata, verify, visual]
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     env:
@@ -218,7 +265,7 @@ jobs:
 
   linux-server:
     name: Build Linux standalone server
-    needs: [metadata, verify]
+    needs: [metadata, verify, visual]
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:

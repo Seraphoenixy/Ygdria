@@ -5,6 +5,10 @@ apps/desktop/out
 *.db
 *.db-*
 coverage
+/artifacts/quality/
+/artifacts/android/
+/artifacts/graph-preview/
+/artifacts/search-check/
 *.tsbuildinfo
 .env
 

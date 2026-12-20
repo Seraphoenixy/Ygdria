@@ -2,6 +2,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { Schema, Node as PmNode } from "@tiptap/pm/model";
 import { tableNodes, TableMap } from "@tiptap/pm/tables";
+import { tableHeaderRows } from "./table-reading.js";
+import { hasRowSpans } from "./table-spans.js";
 import {
   AutoWidthTableView,
   computeColumnWidths,
@@ -25,6 +27,13 @@ const uncapped = {
 const total = (widths: number[]) => widths.reduce((sum, width) => sum + width, 0);
 
 describe("computeColumnWidths", () => {
+  it("reserves the last fractional pixel of a short column when other columns wrap", () => {
+    const cells = [600, 61.37, 600].map((width, column) => ({ column, colspan: 1, width }));
+    const widths = computeColumnWidths(3, cells, 800);
+    expect(widths[1]).toBe(85);
+    expect(total(widths)).toBe(800);
+  });
+
   it("keeps preferred widths when they fit", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 200 },
@@ -52,7 +61,7 @@ describe("computeColumnWidths", () => {
     expect(total(widths)).toBe(600);
   });
 
-  it("shares overflow by remaining deficit instead of equally", () => {
+  it("gives more space to longer content when columns overflow", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 100 },
       { column: 1, colspan: 1, width: 200 },
@@ -63,6 +72,50 @@ describe("computeColumnWidths", () => {
     expect(widths[2]).toBeGreaterThan(widths[1]);
     expect(widths[1]).toBeGreaterThan(widths[0]);
     expect(widths.every((width) => width >= 60)).toBe(true);
+  });
+
+  it("shares space across populated columns when long labels precede empty cells", () => {
+    const row = (...widths: number[]): CellMeasure[] =>
+      widths.map((width, column) => ({ column, colspan: 1, width }));
+    const cells = [
+      { column: 0, colspan: 5, width: 250 },
+      ...row(86, 57, 177, 326, 74),
+      { column: 0, colspan: 5, width: 108 },
+      ...Array.from({ length: 15 }, () => [
+        ...row(700, 61, 650, 0, 0),
+        ...row(0, 0, 600, 0, 0),
+      ]).flat(),
+    ];
+
+    let previous = [0, 0, 0];
+    for (const available of [600, 700, 800, 1200]) {
+      const widths = computeColumnWidths(5, cells, available);
+      expect(total(widths)).toBe(available);
+      expect(widths[1]).toBe(84);
+      expect(widths[0]).toBeGreaterThan(previous[0]);
+      expect(widths[2]).toBeGreaterThan(previous[2]);
+      expect(widths[2]).toBeGreaterThan(widths[0]);
+      expect(widths[0]).toBeGreaterThan(widths[3]);
+      expect(widths[3]).toBeGreaterThanOrEqual(TABLE_AUTO_WIDTH_DEFAULTS.minColumnWidth);
+      previous = widths;
+    }
+    expect(computeColumnWidths(5, cells, 2000)).toEqual([723, 84, 673, 349, 97]);
+  });
+
+  it("redistributes width when empty cells are filled without changing the widest cell", () => {
+    const cells = Array.from({ length: 10 }, (_, index) => [
+      { column: 0, colspan: 1, width: 500 },
+      { column: 1, colspan: 1, width: index === 0 ? 500 : 0 },
+    ]).flat();
+    const sparse = computeColumnWidths(2, cells, 500, uncapped);
+    expect(sparse[0]).toBeGreaterThan(sparse[1]);
+    const filled = cells.map((cell) => ({ ...cell, width: 500 }));
+    expect(computeColumnWidths(2, filled, 500, uncapped)).toEqual([250, 250]);
+  });
+
+  it("shares the width of overflowing merged content across its columns", () => {
+    const cells = [{ column: 0, colspan: 2, width: 1000 }];
+    expect(computeColumnWidths(2, cells, 500, uncapped)).toEqual([250, 250]);
   });
 
   it("widens a merged cell's columns when the merged content does not fit", () => {
@@ -268,6 +321,28 @@ function tableNode(): PmNode {
   });
 }
 
+describe("tableHeaderRows", () => {
+  it("keeps consecutive header rows together and excludes the body", () => {
+    const table = tableNode();
+    const group = table.type.create(null, [table.child(0), table.child(0), table.child(1)]);
+    expect(tableHeaderRows(group)).toEqual([0, 1]);
+    expect(tableHeaderRows(table.type.create(null, [table.child(0)]))).toEqual([]);
+  });
+
+  it("does not move a header spanning into body rows", () => {
+    const table = tableNode();
+    const first = table.child(0).child(0);
+    const header = table
+      .child(0)
+      .type.create(null, [
+        first.type.create({ rowspan: 2 }, first.content),
+        table.child(0).child(1),
+      ]);
+    const body = table.child(1).type.create(null, [table.child(1).child(1)]);
+    expect(tableHeaderRows(table.type.create(null, [header, body]))).toEqual([]);
+  });
+});
+
 it("updates automatic widths without mapping all 10000 rows", () => {
   const small = tableNode();
   const table = small.type.create(
@@ -289,6 +364,19 @@ it("updates automatic widths without mapping all 10000 rows", () => {
 });
 
 describe("measureTableCells", () => {
+  it("invalidates row span information when a merged row changes", () => {
+    const original = tableNode();
+    const row = original.firstChild!;
+    const first = row.child(0);
+    const merged = row.type.create(null, [
+      first.type.create({ rowspan: 2 }, first.content), row.child(1),
+    ]);
+    const edited = original.type.create(null, [merged, original.child(1)]);
+    expect(hasRowSpans(original)).toBe(false);
+    expect(hasRowSpans(edited)).toBe(true);
+    expect(hasRowSpans(original)).toBe(false);
+  });
+
   it("reuses the measurements of unchanged cells", () => {
     const host = document.createElement("table");
     host.innerHTML = "<tbody><tr><th>a</th><th>b</th></tr><tr><td>c</td><td>d</td></tr></tbody>";
@@ -364,11 +452,7 @@ describe("measureTableCells", () => {
         <tr><th rowspan="2"><p>12</p></th><th><p>description</p></th><th><p></p></th><th><p></p></th></tr>
         <tr><td><p>ab</p></td><td><p>cd</p></td><td><p></p></td></tr>
       </tbody>`;
-    const cells = measureTableCells(
-      host.querySelector("tbody")!,
-      node,
-      (text) => text.length * 10,
-    );
+    const cells = measureTableCells(host.querySelector("tbody")!, node, (text) => text.length * 10);
     expect(cells).toEqual([
       { column: 0, colspan: 1, width: 20 },
       { column: 1, colspan: 1, width: 110 },
@@ -415,11 +499,7 @@ describe("measureTableCells", () => {
         <tr><th colspan="2" rowspan="2"><p>wide</p></th><th><p>x</p></th></tr>
         <tr><td><p>y</p></td></tr>
       </tbody>`;
-    const cells = measureTableCells(
-      host.querySelector("tbody")!,
-      node,
-      (text) => text.length * 10,
-    );
+    const cells = measureTableCells(host.querySelector("tbody")!, node, (text) => text.length * 10);
     expect(cells.map((cell) => [cell.column, cell.colspan, cell.width])).toEqual([
       [0, 2, 40],
       [2, 1, 10],

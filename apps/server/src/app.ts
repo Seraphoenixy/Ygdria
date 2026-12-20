@@ -188,7 +188,7 @@ export function buildApp(
     attachmentRoot,
     recordOutbound: (req) => pulledRemoteWrite(req),
   });
-  registerMaintenanceRoutes(app, { maintenance, sqlite: store.sqlite });
+  registerMaintenanceRoutes(app, { maintenance, sqlite: store.sqlite, attachmentRoot });
   if (enableEtapi) {
     registerEtapiRoutes(app, { notes });
     registerEtapiImageRoutes(app, { notes, attachments });

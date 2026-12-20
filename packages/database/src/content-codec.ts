@@ -26,15 +26,24 @@ export function encodeCiphertextContent(ciphertext: string): StoredContent {
   return { data, codec: "ciphertext-v1", size: data.byteLength };
 }
 
+function decodedBytes(data: Uint8Array, codec: ContentCodec) {
+  if (codec === "zstd-v1") return zstdDecompressSync(data);
+  return Buffer.isBuffer(data) ? data : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+}
+
 export function decodeStoredContent(data: Buffer | Uint8Array, codec: ContentCodec): string {
-  const bytes = Buffer.from(data);
-  switch (codec) {
-    case "identity":
-    case "ciphertext-v1":
-      return bytes.toString("utf8");
-    case "zstd-v1":
-      return zstdDecompressSync(bytes).toString("utf8");
-    default:
-      return bytes.toString("utf8");
-  }
+  return decodedBytes(data, codec).toString("utf8");
+}
+
+/** A JSON node type must appear literally or use a Unicode escape. A positive
+ * byte match still requires structural validation by the document parser. */
+export function referenceDocument(
+  data: Uint8Array,
+  codec: ContentCodec,
+  type: "image" | "noteReference",
+): string | undefined {
+  if (codec === "ciphertext-v1") return;
+  const bytes = decodedBytes(data, codec);
+  if (!bytes.includes('"' + type + '"') && !bytes.includes("\\u")) return;
+  return bytes.toString("utf8");
 }

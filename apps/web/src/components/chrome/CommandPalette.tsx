@@ -5,6 +5,7 @@ import {
 import { YgdriaClient } from "@ygdria/api-client";
 import type { SearchResult } from "@ygdria/shared";
 import { t, type Locale } from "../../lib/i18n";
+import type { TreePlacement } from "../../types/workspace";
 
 /** Max FTS results shown in the notes section. */
 const MAX_NOTE_RESULTS = 8;
@@ -20,6 +21,7 @@ export function CommandPalette({
   onClose,
   locale,
   client,
+  focusedPlacement,
   openNote,
   onCreateNote,
   onOpenTodayNote,
@@ -34,7 +36,14 @@ export function CommandPalette({
   onClose: () => void;
   locale: Locale;
   client: YgdriaClient;
-  openNote: (noteId: string, isTrashed?: boolean, editing?: boolean) => void;
+  focusedPlacement?: TreePlacement;
+  openNote: (
+    noteId: string,
+    isTrashed?: boolean,
+    editing?: boolean,
+    openInNewTab?: boolean,
+    placementId?: string,
+  ) => void;
   onCreateNote: () => void;
   onOpenTodayNote: () => void;
   onOpenSearch: () => void;
@@ -53,6 +62,8 @@ export function CommandPalette({
 
   const term = query.trim();
   const termLower = term.toLocaleLowerCase();
+  const focusedPlacementId = focusedPlacement?.placementId;
+  const includeArchived = focusedPlacement?.isArchived;
 
   // Fresh state each time the palette opens; focus the input after mount.
   useEffect(() => {
@@ -70,11 +81,19 @@ export function CommandPalette({
       setSearching(false);
       return;
     }
+    setResults([]);
     setSearching(true);
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       try {
-        const found = await client.search(term, false);
+        const found = focusedPlacementId
+          ? (await client.searchPage({
+              q: term,
+              placementId: focusedPlacementId,
+              includeArchived,
+              limit: MAX_NOTE_RESULTS,
+            })).items
+          : await client.search(term, false);
         if (!cancelled) setResults(found.slice(0, MAX_NOTE_RESULTS));
       } catch {
         if (!cancelled) setResults([]);
@@ -86,7 +105,7 @@ export function CommandPalette({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, term, client]);
+  }, [open, term, client, focusedPlacementId, includeArchived]);
 
   const commands = useMemo(
     () =>
@@ -109,9 +128,12 @@ export function CommandPalette({
         id: `note:${result.noteId}`,
         label: result.title || result.noteId,
         hint: result.snippet.replace(/<[^>]+>/g, "").trim(),
-        run: () => openNote(result.noteId, false, true),
+        run: () =>
+          openNote(result.noteId, false, true, false,
+            focusedPlacementId ? result.matchedPlacementIds?.[0] : undefined,
+          ),
       })),
-    [results, openNote],
+    [results, openNote, focusedPlacementId],
   );
 
   const itemCount = commands.length + noteItems.length;
@@ -195,6 +217,15 @@ export function CommandPalette({
             spellCheck={false}
           />
         </div>
+        {focusedPlacement && (
+          <p className="command-palette-section">
+            {t(locale, "searchFocused", {
+              title: focusedPlacement.isProtected
+                ? t(locale, "protectedNote")
+                : focusedPlacement.title || t(locale, "untitledNote"),
+            })}
+          </p>
+        )}
         <div className="command-palette-list" ref={listRef} role="listbox" aria-label={t(locale, "commandPaletteCommands")}>
           {commands.length > 0 && <p className="command-palette-section">{t(locale, "commandPaletteCommands")}</p>}
           {commands.map((command, index) => renderItem(command, index))}

@@ -14,7 +14,7 @@
  */
 
 import type { SqliteDatabase, SyncMaintenanceStats } from "@ygdria/database";
-import { collectSyncMaintenanceStats, createDatabase, runSyncDataMaintenance } from "@ygdria/database";
+import { collectSyncMaintenanceStats, createDatabase, inspectDataHealth, rebuildSearchIndex, runSyncDataMaintenance } from "@ygdria/database";
 import { randomUUID } from "node:crypto";
 import {
   PLACEMENT_DELETION_MAX_RECORDS,
@@ -28,7 +28,9 @@ const MAINTENANCE_COOLDOWN_MS = 15 * 60 * 1000;
 
 export type MaintenanceTaskStatus = "queued" | "running" | "succeeded" | "failed";
 
+type MaintenanceTaskKind = "maintenance" | "fts-rebuild" | "health-check";
 export type MaintenanceTask = {
+  kind: MaintenanceTaskKind;
   id: string;
   status: MaintenanceTaskStatus;
   startedAt: number | null;
@@ -37,11 +39,8 @@ export type MaintenanceTask = {
   result: Record<string, unknown> | null;
 };
 
-type MaintenanceTaskKind = "maintenance" | "fts-rebuild";
-type InternalMaintenanceTask = MaintenanceTask & { kind: MaintenanceTaskKind };
-
 export class MaintenanceRunner {
-  private currentTask: InternalMaintenanceTask | null = null;
+  private currentTask: MaintenanceTask | null = null;
   private lastFullMaintenanceCompletedAt: number | null = null;
   private dbPath: string;
   private mainSqlite: SqliteDatabase | null = null;
@@ -90,7 +89,28 @@ export class MaintenanceRunner {
     return this.startTask("fts-rebuild", true);
   }
 
-  private startTask(kind: MaintenanceTaskKind, rebuildFts: boolean): { id: string } {
+  startHealthCheck(attachmentRoot: string) {
+    const task = this.queueTask("health-check");
+    setImmediate(async () => {
+      task.status = "running";
+      task.startedAt = Date.now();
+      try {
+        const source = this.dbPath === ":memory:" ? this.mainSqlite : this.dbPath;
+        if (!source) throw new Error("Database is unavailable");
+        task.result = { health: await inspectDataHealth(source, attachmentRoot) };
+        task.status = "succeeded";
+      } catch {
+        // SQLite and filesystem errors can contain local paths or stored values.
+        task.status = "failed";
+        task.errorSummary = "Data health check failed";
+      } finally {
+        task.completedAt = Date.now();
+      }
+    });
+    return { id: task.id };
+  }
+
+  private queueTask(kind: MaintenanceTaskKind): MaintenanceTask {
     if (this.currentTask && (this.currentTask.status === "queued" || this.currentTask.status === "running")) {
       throw Object.assign(
         new Error("A maintenance task is already queued or running"),
@@ -106,7 +126,7 @@ export class MaintenanceRunner {
     }
 
     const id = randomUUID();
-    const task: InternalMaintenanceTask = {
+    const task: MaintenanceTask = {
       id,
       kind,
       status: "queued",
@@ -116,7 +136,11 @@ export class MaintenanceRunner {
       result: null,
     };
     this.currentTask = task;
+    return task;
+  }
 
+  private startTask(kind: "maintenance" | "fts-rebuild", rebuildFts: boolean): { id: string } {
+    const task = this.queueTask(kind);
     if (this.dbPath === ":memory:" && this.mainSqlite) {
       // In-memory: defer to the next event-loop turn so start() returns
       // immediately with the task in "queued" state, matching the
@@ -139,11 +163,11 @@ export class MaintenanceRunner {
       });
     }
 
-    return { id };
+    return { id: task.id };
   }
 
   private runTaskInBackground(
-    task: InternalMaintenanceTask,
+    task: MaintenanceTask,
     rebuildFts: boolean,
   ): Promise<void> {
     return (async () => {
@@ -157,7 +181,7 @@ export class MaintenanceRunner {
   }
 
   private runTaskOnConnection(
-    task: InternalMaintenanceTask,
+    task: MaintenanceTask,
     sqlite: SqliteDatabase,
     rebuildFts: boolean,
   ): void {
@@ -166,7 +190,7 @@ export class MaintenanceRunner {
 
     try {
       if (task.kind === "fts-rebuild") {
-        sqlite.exec("INSERT INTO notes_fts(notes_fts) VALUES('rebuild')");
+        rebuildSearchIndex(sqlite);
         task.status = "succeeded";
         task.completedAt = Date.now();
         task.result = { ftsRebuilt: true };
@@ -250,7 +274,7 @@ export class MaintenanceRunner {
 
       // Step 7: Optional FTS rebuild.
       if (rebuildFts) {
-        sqlite.exec("INSERT INTO notes_fts(notes_fts) VALUES('rebuild')");
+        rebuildSearchIndex(sqlite);
         result.ftsRebuilt = true;
       }
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { MobileSheet } from "./MobileSheet";
 import {
   Plus,
   Settings,
@@ -9,12 +10,15 @@ import {
   Paperclip,
   Network,
   PinOff,
+  Ellipsis,
+  Pin,
   X,
 } from "lucide-react";
 import { t, type Locale } from "../../lib/i18n";
 import type { WorkspaceTab } from "../../types/workspace";
 
 type TabBarProps = {
+  phone?: boolean;
   tabs: WorkspaceTab[];
   activeTabId?: string;
   pinnedTabIds: Set<string>;
@@ -30,6 +34,7 @@ type TabBarProps = {
 };
 
 export function TabBar({
+  phone,
   tabs,
   activeTabId,
   pinnedTabIds,
@@ -45,13 +50,113 @@ export function TabBar({
   const [dragId, setDragId] = useState<string>();
   const [overId, setOverId] = useState<string>();
   const activeTabRef = useRef<HTMLDivElement>(null);
+  const [switching, setSwitching] = useState(false);
 
-  // On phones the strip scrolls horizontally. Without this, opening a fourth
-  // tab left the active tab (and its close button) clipped outside the viewport
-  // with no visual cue that more tabs existed to the right.
   useEffect(() => {
     activeTabRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [activeTabId, tabs.length]);
+  }, [activeTabId, tabs.length, switching]);
+
+  const titleFor = (tab: WorkspaceTab) => {
+    if (tab.kind === "note") return noteTitleForTab(tab) ?? t(locale, "newTab");
+    const keys = {
+      settings: "settingsTitle",
+      search: "searchTitle",
+      history: "recentChanges",
+      archive: "archivedNotes",
+      attachments: "attachments",
+      graph: "graphView",
+      new: "newTab",
+    } as const;
+    return t(locale, keys[tab.kind]);
+  };
+
+  if (phone)
+    return (
+      <>
+        <button
+          type="button"
+          className="mobile-tabs-trigger"
+          aria-haspopup={tabs.length ? "dialog" : undefined}
+          aria-label={
+            tabs.length
+              ? t(locale, "mobileTabsCount", { count: String(tabs.length) })
+              : t(locale, "newTab")
+          }
+          aria-expanded={tabs.length ? switching : undefined}
+          onClick={() => (tabs.length ? setSwitching(true) : onNewTab())}
+        >
+          {tabs.length === 0 ? (
+            <Plus size={22} />
+          ) : (
+            <span>{tabs.length > 99 ? "99+" : tabs.length}</span>
+          )}
+        </button>
+        {switching && (
+          <MobileSheet
+            locale={locale}
+            title={t(locale, "mobileTabs")}
+            onClose={() => setSwitching(false)}
+          >
+            <button
+              className="mobile-sheet-action"
+              type="button"
+              onClick={() => {
+                setSwitching(false);
+                onNewTab();
+              }}
+            >
+              <Plus size={20} />
+              {t(locale, "newTab")}
+            </button>
+            {tabs.map((tab) => {
+              const pinned = pinnedTabIds.has(tab.id);
+              return (
+                <div
+                  key={tab.id}
+                  ref={activeTabId === tab.id ? activeTabRef : undefined}
+                  className="mobile-tab-row"
+                >
+                  <button
+                    type="button"
+                    aria-current={activeTabId === tab.id ? "page" : undefined}
+                    onClick={() => {
+                      setSwitching(false);
+                      onActivate(tab);
+                    }}
+                  >
+                    {pinned ? <Pin size={17} /> : <FileText size={17} />}
+                    <span>{titleFor(tab)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t(locale, "mobileTabActions")}
+                    onClick={(event) => {
+                      setSwitching(false);
+                      onContextMenu(tab.id, event.clientX, event.clientY);
+                    }}
+                  >
+                    <Ellipsis size={20} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t(locale, pinned ? "unpinTab" : "closeTab")}
+                    onClick={() => {
+                      if (pinned) onTogglePin?.(tab.id);
+                      else {
+                        if (tabs.length === 1) setSwitching(false);
+                        onClose(tab.id);
+                      }
+                    }}
+                  >
+                    {pinned ? <PinOff size={18} /> : <X size={20} />}
+                  </button>
+                </div>
+              );
+            })}
+          </MobileSheet>
+        )}
+      </>
+    );
 
   return (
     <div className="note-tabs" role="tablist" aria-label={t(locale, "notes")}>
@@ -65,21 +170,7 @@ export function TabBar({
         }
       >
         {tabs.map((tab) => {
-          const tabTitle = tab.kind === "settings"
-            ? t(locale, "settingsTitle")
-            : tab.kind === "search"
-              ? t(locale, "searchTitle")
-            : tab.kind === "history"
-              ? t(locale, "recentChanges")
-              : tab.kind === "archive"
-                ? t(locale, "archivedNotes")
-                : tab.kind === "attachments"
-                  ? t(locale, "attachments")
-                : tab.kind === "graph"
-                  ? t(locale, "graphView")
-          : tab.kind === "new"
-            ? t(locale, "newTab")
-            : noteTitleForTab(tab) ?? t(locale, "newTab");
+          const tabTitle = titleFor(tab);
           return (
             <div
               className={`note-tab ${activeTabId === tab.id ? "active" : ""} ${dragId === tab.id ? "dragging" : ""} ${overId === tab.id && dragId && dragId !== tab.id ? "drop-target" : ""}`}
@@ -117,7 +208,21 @@ export function TabBar({
                 setOverId(undefined);
               }}
             >
-              {tab.kind === "settings" ? <Settings size={16} /> : tab.kind === "search" ? <Search size={16} /> : tab.kind === "history" ? <History size={16} /> : tab.kind === "archive" ? <Archive size={16} /> : tab.kind === "attachments" ? <Paperclip size={16} /> : tab.kind === "graph" ? <Network size={16} /> : <FileText size={16} />}
+              {tab.kind === "settings" ? (
+                <Settings size={16} />
+              ) : tab.kind === "search" ? (
+                <Search size={16} />
+              ) : tab.kind === "history" ? (
+                <History size={16} />
+              ) : tab.kind === "archive" ? (
+                <Archive size={16} />
+              ) : tab.kind === "attachments" ? (
+                <Paperclip size={16} />
+              ) : tab.kind === "graph" ? (
+                <Network size={16} />
+              ) : (
+                <FileText size={16} />
+              )}
               <span>{tabTitle}</span>
               {pinnedTabIds.has(tab.id) ? (
                 <button

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { mapWithConcurrency } from "../lib/map-with-concurrency";
 import {
   isInvalidDeviceToken,
-  mapWithConcurrency,
   protectedSessionSyncAction,
   shouldAutoSync,
   type AutoSyncOptions,
@@ -80,6 +80,19 @@ describe("shouldAutoSync", () => {
 });
 
 describe("mapWithConcurrency", () => {
+  it("stops assigning new work after failure and finishes in-flight tasks", async () => {
+    const started: number[] = [];
+    const completed: number[] = [];
+    const run = mapWithConcurrency([1, 2, 3], 2, async (value) => {
+      started.push(value);
+      if (value === 1) throw new Error("failed");
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      completed.push(value);
+    });
+    await expect(run).rejects.toThrow("failed");
+    expect(started).toEqual([1, 2]);
+    expect(completed).toEqual([2]);
+  });
   it("caps concurrent work while preserving input order", async () => {
     let active = 0;
     let peak = 0;

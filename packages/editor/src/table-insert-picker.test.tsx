@@ -84,6 +84,9 @@ describe("TableInsertPicker click", () => {
     });
 
     expect(tableCount(editor)).toBe(1);
+    const table = editor.state.doc.content.content.find((node) => node.type.name === "table");
+    expect(table?.childCount).toBe(2);
+    expect(table?.firstChild?.childCount).toBe(2);
   });
 });
 

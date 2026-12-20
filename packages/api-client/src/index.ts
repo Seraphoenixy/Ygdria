@@ -6,6 +6,8 @@ import type {
   NoteResponse,
   NoteRelations,
   SearchResult,
+  NoteSearchQuery,
+  NoteSearchPage,
   SyncMaintenanceStats,
   TreePlacement,
 } from "@ygdria/shared";
@@ -155,8 +157,13 @@ export class YgdriaClient {
   workspaceVersion() {
     return this.request<{version:number}>("/api/v1/tree/version");
   }
-  tree() {
-    return this.request<TreePlacement[]>("/api/v1/tree");
+  async tree(onVersion?: (version: number | undefined) => void) {
+    const result = await this.request<TreePlacement[] | { version: number; items: TreePlacement[] }>(
+      onVersion ? "/api/v1/tree?withVersion=1" : "/api/v1/tree",
+    );
+    // Older servers ignore the optional query parameter and return the array directly.
+    onVersion?.(Array.isArray(result) ? undefined : result.version);
+    return Array.isArray(result) ? result : result.items;
   }
   getNote(id: string) {
     return this.request<NoteResponse>(`/api/v1/notes/${id}`);
@@ -673,10 +680,14 @@ export class YgdriaClient {
   rebuildSearchIndex() {
     return this.request<{ id: string }>("/api/v1/maintenance/search-index", { method: "POST" });
   }
+  startHealthCheck() {
+    return this.request<{ id: string }>("/api/v1/maintenance/health-check", { method: "POST" });
+  }
   /** Query the current or last maintenance task status. */
   maintenanceStatus() {
     return this.request<{
       task: {
+        kind: "maintenance" | "fts-rebuild" | "health-check";
         id: string;
         status: "queued" | "running" | "succeeded" | "failed";
         startedAt: number | null;
@@ -716,8 +727,17 @@ export class YgdriaClient {
       `/api/v1/search?q=${encodeURIComponent(q)}&includeArchived=${includeArchived}`,
     );
   }
-  tagStats() {
-    return this.request<Array<{ tag: string; count: number }>>("/api/v1/tags");
+  searchPage(input: NoteSearchQuery) {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(input)) {
+      if (value !== undefined) params.set(key, String(value));
+    }
+    params.set("limit", String(input.limit ?? 30));
+    return this.request<NoteSearchPage>(`/api/v1/search?${params}`);
+  }
+  tagStats(placementId?: string) {
+    const query = placementId === undefined ? "" : "?placementId=" + encodeURIComponent(placementId);
+    return this.request<Array<{ tag: string; count: number }>>("/api/v1/tags" + query);
   }
   history(limit = 200, includeArchived = false) {
     return this.request<

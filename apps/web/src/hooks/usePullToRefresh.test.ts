@@ -8,6 +8,7 @@ describe("pull-to-refresh math", () => {
   });
 
   it("applies resistance beyond the initial slack", () => {
+    expect(pullDistance(3)).toBe(3);
     expect(pullDistance(20)).toBe(20);
     expect(pullDistance(60)).toBe(34);
     expect(pullDistance(200)).toBe(83);

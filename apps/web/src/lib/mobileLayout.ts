@@ -15,7 +15,7 @@ import { Capacitor } from "@capacitor/core";
  * - Fine pointer        → treated as a desktop-class device (Chromebook, etc.).
  * - Otherwise (small, touch) → phone layout.
  */
-export function isNativePhone(): boolean {
+function isNativePhone(): boolean {
   if (!Capacitor.isNativePlatform() || typeof window === "undefined") return false;
   const shortSide = Math.min(window.innerWidth, window.innerHeight);
   if (shortSide > 680) return false;

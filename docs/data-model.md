@@ -12,7 +12,7 @@ v22 在 `sync_metadata_state` 中增加 `receipt_key`，保存每个数据库独
 
 迁移 v21 立即删除遗留墓碑并移除墓碑写入触发器。此后的永久删除只写 `sync_change_log` 的 `deleted` 事件；同一事务内清除兼容墓碑，并推进 `sync_metadata_state.generation`。完整快照以笔记缺席表示永久删除，不发送墓碑。
 
-Ygdria 采用 SQLite。当前运行模型有 10 张由 Drizzle Schema 定义的普通业务表与 1 张 FTS5 虚拟表：`notes`、`settings`、`placements`、`etapi_receipts`、`revisions`、`attachments`、`storage_cleanup_jobs`、`placement_deletions`、`sync_cursors`、`sync_change_log`；另有 `sync_tombstones` 由迁移 SQL（`CREATE TABLE IF NOT EXISTS`）直接创建，不属于 Drizzle 业务表（见 §3）；FTS 虚拟表为 `notes_fts`。
+Ygdria 采用 SQLite。Drizzle Schema 定义的普通业务表包括 `notes`、`settings`、`placements`、`etapi_receipts`、`revisions`、`attachments`、`storage_cleanup_jobs`、`placement_deletions`、`sync_cursors`、`sync_change_log`。`sync_tombstones` 由迁移 SQL 直接创建，两个 FTS5 虚拟表为 `notes_fts` 和 `notes_han`。
 
 时间均以 Unix epoch 毫秒（`INTEGER`）保存；对外 API 转换为 ISO 8601 字符串。所有业务 ID 使用 UUID（`TEXT`）。
 
@@ -27,11 +27,14 @@ settings          知识库级配置
 sync_cursors      同步 peer 游标维护
 sync_tombstones   v21 起保留的兼容表结构；永久删除不以墓碑表示
 notes_fts         从 notes 投影出的全文搜索索引（external-content FTS5）
+notes_han         标题与正文纯文本的汉字二元索引（contentless FTS5）
 ```
 
 正文存储采用 **BLOB + codec** 模型：`notes.content_data` 是字节流，`content_codec` 标识如何解码（`identity` = 原 UTF-8 JSON；`zstd-v1` = zstd 压缩的 UTF-8 JSON，≥2 KiB 时按压缩率自动启用；`ciphertext-v1` = 受保护笔记的密文 UTF-8 字符串）。`revisions.content_data` 同样是 BLOB + codec（仅 `identity` / `zstd-v1`，不会保存密文，因为受保护笔记不创建 revision）。`content_size` 始终保存**未压缩**的字节长度，用于存储占用量统计。这种分离让大正文能透明压缩而不影响 `content_hash` 与逻辑等价性。
 
 `notes` 保存正文和属性，`placements` 记录树位置，`note_links` 支持出向链接与反向链接查询。
+
+读取附件引用和内链时，先检查解压后的 UTF-8 字节。缺少目标节点类型字面量且不含 Unicode 转义时，跳过 JSON 解析。候选正文仍按节点类型和属性解析，正文中的普通 URL 文本不计入引用。附件概览统计未使用数量时保留回收站中的引用，引用者列表只显示未删除笔记。
 
 ## 2. 系统记录与核心不变量
 
@@ -66,7 +69,7 @@ notes_fts         从 notes 投影出的全文搜索索引（external-content FT
 | `created_at`      | `INTEGER NOT NULL`                         | 创建时间。                                                                              |
 | `updated_at`      | `INTEGER NOT NULL`                         | note 自身内容或元数据最后变化时间；不表示树结构、修订或派生数据更新时间。         |
 
-`content_hash` 相同的自动保存不会更新正文、创建 revision、更新 FTS 或递增 `version`。仅标题改变时，仍会更新标题、时间、版本和搜索索引。
+仅提交未变化的正文时，自动保存跳过数据库写入。仅更新标题、标签或代码语言时，更新元数据、时间、版本和搜索索引，保留原正文且不创建修订。正文保存和数据健康检查共用纯文本提取与内容校验逻辑。
 
 新建数据库使用 `CHECK` 限制 `type`；为兼容已经存在的 SQLite 表，启动迁移还会安装等价的插入/更新触发器。历史 `script` 类型会迁移为 `code`，因为它不具备独立的存储或执行语义。
 
@@ -185,6 +188,12 @@ v23 迁移移除 `relations` 表及对应的同步日志记录。旧表有数据
 
 后台任务只处理 `attachments/` 前缀下的键。执行前会再次检查 `attachments.storage_key`：若该键又被有效附件使用，任务仅标记完成，绝不删除文件。
 
+### `notes_han`
+
+v25 迁移创建中文检索索引并回填现有未删除、未受保护的笔记。每个连续汉字段落按相邻两字切分，同一篇笔记内的重复字对仅记录一次。标题与正文之间、标点或数字两侧不跨界组合。FTS5 使用 `contentless_delete=1` 和 `detail=none`，仅用于筛选候选笔记。搜索再用 `instr` 核对原始标题与正文中的完整子串，避免字对分散出现导致误命中。
+
+`createDatabase` 和 `applyMigrations` 在连接上注册 `ygdria_han_pairs`。写入笔记的连接需注册该函数。插入、更新、删除触发器在写入事务内维护投影，覆盖本地编辑、同步写入、保护状态切换及回收站操作。该索引不参与同步，随全文索引一起重建。数据健康检查核对其行号与可索引笔记的对应关系。
+
 ### `notes_fts`
 
 SQLite FTS5 虚拟表，不是正文的权威数据源，而是从 `notes` 投影的可重建搜索索引。采用 **external-content** 模式：`notes_fts` 不持有正文字段的真实副本，而是通过 `content='notes'` 与 `content_rowid='rowid'` 与 `notes` 表的行联动。
@@ -204,7 +213,7 @@ USING fts5(title, plain_text, properties_json, content='notes', content_rowid='r
 
 搜索使用 `MATCH` 与 `bm25(notes_fts)` 排序，通过 `JOIN notes n ON n.rowid=notes_fts.rowid` 回查结果。每次有效保存会在与 `notes` 更新相同的 SQLite 事务内执行 external-content 的 `'delete'` 与重新 `INSERT`（按 `notes.rowid` 联动），确保索引与 `notes` 同步且每个笔记只有一条投影记录。受保护笔记启用时会从 `notes_fts` 删除其投影，因此搜索、最近修改和归档列表永远不返回受保护笔记；关闭保护时由服务端重建投影。
 
-由于 external-content FTS 以源表 `rowid` 为键，**重复索引在结构上不可能**：每个 `notes.rowid` 在 `notes_fts` 中最多有一条记录。领域服务因此把 `findDuplicateSearchIndexEntries()` 实现为返回空数组的占位诊断；真正的完整性检查由 `doctor` 通过 `notes_fts_docsize` 表统计（见 [运行与维护](operations.md#6-完整性检查ygdria-doctor)）：
+external-content FTS 以源表 `rowid` 为键，每个 `notes.rowid` 在 `notes_fts` 中最多有一条记录。[`doctor`](operations.md#6-完整性检查ygdria-doctor) 和数据健康检查共用 `inspectSearchIndex`，通过 `notes_fts_docsize` 统计索引记录。
 
 ```sql
 SELECT n.id noteId, COUNT(*) count

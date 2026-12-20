@@ -21,11 +21,11 @@ export function ancestorChain(
     seen.add(cur);
     const placement = byId.get(cur);
     const parent: string | null = placement?.parentPlacementId ?? null;
-    chain.unshift(cur);
+    chain.push(cur);
     if (parent === null) break;
     cur = parent;
   }
-  return chain;
+  return chain.reverse();
 }
 
 /**

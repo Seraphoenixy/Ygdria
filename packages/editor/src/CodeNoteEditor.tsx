@@ -162,6 +162,7 @@ export function CodeNoteEditor({
 }: CodeNoteEditorProps) {
   const [initial] = useState(() => sourceDocument(code, language));
   const editor = useEditor({
+    immediatelyRender: false,
     extensions,
     enableCoreExtensions: { keymap: false },
     content: initial,

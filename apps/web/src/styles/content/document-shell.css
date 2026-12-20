@@ -15,6 +15,32 @@ article {
   min-height: calc(100% - 16px);
   margin: 16px 0 0;
 }
+/* Prose follows the available note pane. Top-level tables can use its full width. */
+.document-scroll > article.note-content:has(> .ygdria-rich-content) {
+  --prose-width: var(--note-width, 52rem);
+  max-width: none;
+}
+body.reading-mode .document-scroll > article.note-content:has(> .ygdria-rich-content) {
+  --prose-width: var(--note-width, 47.5rem);
+  max-width: none;
+}
+.document-scroll[data-note-width="full"] {
+  --note-width: 100%;
+}
+.note-content:has(> .ygdria-rich-content) > :is(h1, .note-title-input, .note-content-footer, .child-notes),
+.note-content > .ygdria-rich-content > .ygdria-editor {
+  width: min(100%, var(--prose-width));
+  margin-inline: auto;
+}
+.note-content > .ygdria-rich-content {
+  container-type: inline-size;
+}
+@container (width > 47.5rem) {
+  .note-content > .ygdria-rich-content > .ygdria-editor > .tableWrapper {
+    width: 100cqi;
+    margin-inline: calc((100% - 100cqi) / 2);
+  }
+}
 article h1 {
   font-family: SimHei, "黑体", sans-serif;
   font-weight: 700;

@@ -1,7 +1,24 @@
 import React, { useEffect, useRef, useState } from "react";
-import { EDITOR_OPEN_SEARCH_EVENT } from "@ygdria/editor";
-import { Check, Search, Ellipsis, FileCode2, FileText, History, Home, Lock, Menu, PanelRight, Pencil, RotateCcw, Unlock } from "lucide-react";
+import { EDITOR_OPEN_SEARCH_EVENT } from "@ygdria/editor/reading";
+import {
+  Check,
+  Search,
+  Ellipsis,
+  FileCode2,
+  FileText,
+  History,
+  Home,
+  Lock,
+  Maximize2,
+  Menu,
+  PanelRight,
+  Pencil,
+  RotateCcw,
+  Unlock,
+} from "lucide-react";
+import { MobileSheet } from "./MobileSheet";
 import type { SaveState } from "../../hooks/useNoteDrafts";
+import type { NoteWidthControl } from "../../hooks/useNoteWidth";
 import { t, type Locale } from "../../lib/i18n";
 import { FocusModeButton } from "./FocusModeButton";
 
@@ -11,6 +28,7 @@ type BreadcrumbSegment =
   | { type: "note"; placementId: string; noteId: string; title: string };
 
 type ToolbarProps = {
+  mobileTabs?: React.ReactNode;
   breadcrumb: BreadcrumbSegment[];
   isTrashed: boolean;
   hasNote: boolean;
@@ -24,6 +42,7 @@ type ToolbarProps = {
   onToggleInspector?: () => void;
   onToggleTree?: () => void;
   noteType?: "text" | "code";
+  noteWidth?: NoteWidthControl;
   canConvertNote?: boolean;
   onConvertNote?: () => void;
   canViewRevisionHistory?: boolean;
@@ -41,20 +60,42 @@ type ToolbarProps = {
 };
 
 export function Toolbar({
-  breadcrumb, isTrashed, hasNote, locale,
-  onNavigateHome, onNavigateNote, onRestore, isRestoring,
-  showInspector, inspectorCollapsed, onToggleInspector, onToggleTree,
-  noteType, canConvertNote, onConvertNote, canViewRevisionHistory, onViewRevisionHistory,
-  onToggleMarkdownView, markdownView,
-  protectedSession, onProtectedSessionToggle, readingMode, onToggleReadingMode,
-  editing, onToggleEditing, saveState, retrySave,
+  mobileTabs,
+  breadcrumb,
+  isTrashed,
+  hasNote,
+  locale,
+  onNavigateHome,
+  onNavigateNote,
+  onRestore,
+  isRestoring,
+  showInspector,
+  inspectorCollapsed,
+  onToggleInspector,
+  onToggleTree,
+  noteType,
+  noteWidth,
+  canConvertNote,
+  onConvertNote,
+  canViewRevisionHistory,
+  onViewRevisionHistory,
+  onToggleMarkdownView,
+  markdownView,
+  protectedSession,
+  onProtectedSessionToggle,
+  readingMode,
+  onToggleReadingMode,
+  editing,
+  onToggleEditing,
+  saveState,
+  retrySave,
 }: ToolbarProps) {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const convertLabel = t(locale, noteType === "code" ? "convertToTextNote" : "convertToCodeNote");
 
   useEffect(() => {
-    if (!moreOpen) return;
+    if (!moreOpen || mobileTabs) return;
     const closeOnOutsidePointerDown = (event: PointerEvent) => {
       if (!moreMenuRef.current?.contains(event.target as Node)) setMoreOpen(false);
     };
@@ -70,7 +111,7 @@ export function Toolbar({
       document.removeEventListener("pointerdown", closeOnOutsidePointerDown);
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [moreOpen]);
+  }, [moreOpen, mobileTabs]);
 
   return (
     <header className="note-toolbar">
@@ -86,6 +127,9 @@ export function Toolbar({
         </button>
       )}
       <div className="crumb">
+        {mobileTabs && !breadcrumb.some((segment) => segment.type !== "root") && (
+          <span className="crumb-current">{t(locale, "mobileHome")}</span>
+        )}
         {breadcrumb.map((segment, index) => {
           const isLast = index === breadcrumb.length - 1;
           return (
@@ -126,7 +170,7 @@ export function Toolbar({
             )}
           </span>
         )}
-        {onToggleMarkdownView && (
+        {!mobileTabs && onToggleMarkdownView && (
           <button
             type="button"
             className="toolbar-icon toolbar-markdown-toggle"
@@ -152,7 +196,7 @@ export function Toolbar({
             <span aria-hidden={!editing}>{t(locale, "finishEditing")}</span>
           </button>
         )}
-        {onToggleReadingMode && (
+        {onToggleReadingMode && (!mobileTabs || readingMode) && (
           <FocusModeButton locale={locale} active={readingMode} onToggle={onToggleReadingMode} />
         )}
         {hasNote && isTrashed && (
@@ -160,9 +204,12 @@ export function Toolbar({
             <RotateCcw size={17} /> {t(locale, "restoreNote")}
           </button>
         )}
-        {((canConvertNote && onConvertNote) ||
+        {!readingMode && mobileTabs}
+        {(noteWidth ||
+          (canConvertNote && onConvertNote) ||
           (canViewRevisionHistory && onViewRevisionHistory) ||
-          onProtectedSessionToggle) && (
+          (onProtectedSessionToggle && !mobileTabs) ||
+          (mobileTabs && hasNote)) && (
           <div ref={moreMenuRef} className="toolbar-more">
             <button
               type="button"
@@ -175,8 +222,58 @@ export function Toolbar({
               <Ellipsis size={18} />
             </button>
             {moreOpen && (
-              <div className="action-menu toolbar-more-menu" role="menu">
-                {noteType === "code" && onToggleEditing && (
+              <NoteActions mobile={!!mobileTabs} locale={locale} onClose={() => setMoreOpen(false)}>
+                {noteWidth && (
+                  <div
+                    className="note-width-options"
+                    role="group"
+                    aria-label={t(locale, "noteWidth")}
+                  >
+                    <span aria-hidden="true">{t(locale, "noteWidth")}</span>
+                    {(["auto", "full"] as const).map((width) => (
+                      <button
+                        key={width}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={noteWidth.value === width}
+                        value={width}
+                        onClick={() => {
+                          noteWidth.onChange(width);
+                          setMoreOpen(false);
+                        }}
+                      >
+                        {t(locale, width === "auto" ? "noteWidthAuto" : "noteWidthFull")}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {mobileTabs && onToggleReadingMode && hasNote && !readingMode && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onToggleReadingMode();
+                    }}
+                  >
+                    <Maximize2 size={18} />
+                    {t(locale, "readingMode")}
+                  </button>
+                )}
+                {mobileTabs && onToggleMarkdownView && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onToggleMarkdownView();
+                    }}
+                  >
+                    <FileCode2 size={18} />
+                    {t(locale, markdownView ? "richTextView" : "markdownView")}
+                  </button>
+                )}
+                {(noteType === "code" || mobileTabs) && onToggleEditing && (
                   <button
                     role="menuitem"
                     onClick={() => {
@@ -228,7 +325,7 @@ export function Toolbar({
                     </span>
                   </button>
                 )}
-              </div>
+              </NoteActions>
             )}
           </div>
         )}
@@ -249,3 +346,29 @@ export function Toolbar({
 }
 
 export type { BreadcrumbSegment };
+
+function NoteActions({
+  mobile,
+  locale,
+  onClose,
+  children,
+}: {
+  mobile: boolean;
+  locale: Locale;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  if (!mobile)
+    return (
+      <div className="action-menu toolbar-more-menu" role="menu">
+        {children}
+      </div>
+    );
+  return (
+    <MobileSheet title={t(locale, "mobileNoteActions")} locale={locale} onClose={onClose}>
+      <div role="menu" className="mobile-sheet-menu">
+        {children}
+      </div>
+    </MobileSheet>
+  );
+}

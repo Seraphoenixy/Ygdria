@@ -15,6 +15,7 @@ import type Database from "better-sqlite3";
 import { createHash } from "node:crypto";
 import { encodeDocumentContent, type ContentCodec } from "./content-codec.js";
 import { readNoteLinkTargets } from "./note-links.js";
+import { installHanIndex, registerHanTokenizer } from "./han-index.js";
 import {
   SYSTEM_ROOT_NOTE_ID,
   SYSTEM_ROOT_PLACEMENT_ID,
@@ -396,6 +397,12 @@ const MIGRATIONS: Migration[] = [
         sqlite.exec("ALTER TABLE sync_change_log ADD COLUMN source_key text");
     },
   },
+  {
+    version: 25,
+    description: "Index adjacent Han pairs for substring search",
+    checksum: "fd823108cae67d29",
+    up: installHanIndex,
+  },
 ];
 
 /** The supported migration history begins at v11. Older migration records are
@@ -412,6 +419,7 @@ const MIGRATIONS: Migration[] = [
  * Throws if a previously applied migration's checksum has changed (tamper detection).
  */
 export function applyMigrations(sqlite: Database.Database): void {
+  registerHanTokenizer(sqlite);
   // Ensure the migration tracking table exists first.
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

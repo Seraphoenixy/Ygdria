@@ -1,6 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
+  addNoteToSearchIndex,
+  removeNoteFromSearchIndex,
   decodeStoredContent,
+  rawContentHash,
+  stableContentHash,
   encodeCiphertextContent,
   encodeDocumentContent,
   recordChange,
@@ -10,8 +14,8 @@ import {
   type ContentCodec,
   type createDatabase,
 } from "@ygdria/database";
-import { plainText } from "@ygdria/editor/markdown";
 import {
+  plainText,
   emptyDocument,
   SYSTEM_ROOT_NOTE_ID,
   SYSTEM_ROOT_PLACEMENT_ID,
@@ -75,12 +79,8 @@ type NoteRow = {
   type: string;
   content_data: Buffer;
   content_codec: string;
-  content_size: number;
-  content_hash: string;
-  plain_text: string;
   properties_json: string;
   version: number;
-  deleted_at: number | null;
   archived_at: number | null;
   created_at: number;
   updated_at: number;
@@ -92,7 +92,7 @@ export type TreeRow = {
   parentPlacementId: string | null;
   position: number;
   title: string;
-  contentData: Buffer;
+  contentData: Buffer | null;
   contentCodec: string;
   isProtected: 0 | 1;
   type: string;
@@ -190,7 +190,7 @@ export class NoteServiceBase {
         .prepare("INSERT INTO placements VALUES (?,?,?,?,?,?)")
         .run(placementId, noteId, parentPlacementId, p.p, t, t);
       replaceNoteLinks(this.store.sqlite, noteId, stored.data, stored.codec);
-      this.index(noteId);
+      addNoteToSearchIndex(this.store.sqlite, noteId);
       recordChange(this.store.sqlite, "note", noteId, "created");
       recordChange(this.store.sqlite, "placement", placementId, "created");
     })();
@@ -213,7 +213,11 @@ export class NoteServiceBase {
   }
   get(noteId: string) {
     const row = this.store.sqlite
-      .prepare("SELECT * FROM notes WHERE id=? AND deleted_at IS NULL")
+      .prepare(
+        `SELECT id,title,type,content_data,content_codec,properties_json,version,
+          archived_at,created_at,updated_at,is_protected
+         FROM notes WHERE id=? AND deleted_at IS NULL`,
+      )
       .get(noteId) as NoteRow | undefined;
     if (!row) return null;
     if (row.is_protected) {
@@ -319,15 +323,15 @@ export class NoteServiceBase {
   ) {
     this.assertNotSystemNote(noteId);
     const row = this.store.sqlite
-      .prepare("SELECT * FROM notes WHERE id=? AND deleted_at IS NULL")
-      .get(noteId) as NoteRow | undefined;
+      .prepare("SELECT type,is_protected,content_data,content_codec FROM notes WHERE id=? AND deleted_at IS NULL")
+      .get(noteId) as Pick<NoteRow, "type" | "is_protected" | "content_data" | "content_codec"> | undefined;
     if (!row) throw new NotFoundError();
     if (Boolean(row.is_protected) === input.protected) return this.get(noteId)!;
     if (input.protected && row.type !== "code") {
       const document = JSON.parse(
         decodeStoredContent(row.content_data, row.content_codec as ContentCodec),
       ) as NoteContent;
-      if (attachmentIds(document).size > 0)
+      if (attachmentIdsFromDocument(document).size > 0)
         throw new ConflictError("Remove attachments before protecting this note");
     }
     // Enable secure deletion before removing the old FTS and revision rows.
@@ -336,7 +340,7 @@ export class NoteServiceBase {
       if (input.protected) {
         const { contentCiphertext } = input as { protected: true; contentCiphertext: string };
         const stored = encodeCiphertextContent(contentCiphertext);
-        this.deleteIndex(noteId);
+        removeNoteFromSearchIndex(this.store.sqlite, noteId);
         this.store.sqlite
           .prepare(
             "UPDATE notes SET title='',content_data=?,content_codec=?,content_size=?,content_hash=?,plain_text='',properties_json='{}',is_protected=1,version=version+1,updated_at=? WHERE id=?",
@@ -345,7 +349,7 @@ export class NoteServiceBase {
             stored.data,
             stored.codec,
             stored.size,
-            createHash("sha256").update(contentCiphertext).digest("hex"),
+            rawContentHash(contentCiphertext),
             now(),
             noteId,
           );
@@ -387,7 +391,7 @@ export class NoteServiceBase {
             now(),
             noteId,
           );
-        this.index(noteId);
+        addNoteToSearchIndex(this.store.sqlite, noteId);
         recordChange(this.store.sqlite, "note", noteId, "updated");
       }
     })();
@@ -440,7 +444,7 @@ export class NoteServiceBase {
           encodeCiphertextContent(input.contentCiphertext).data,
           "ciphertext-v1",
           Buffer.byteLength(input.contentCiphertext),
-          createHash("sha256").update(input.contentCiphertext).digest("hex"),
+          rawContentHash(input.contentCiphertext),
           t,
           noteId,
           input.expectedVersion,
@@ -472,7 +476,7 @@ export class NoteServiceBase {
             }
           : (old.content as NoteContent);
       this.store.sqlite.transaction(() => {
-        this.deleteIndex(noteId);
+        removeNoteFromSearchIndex(this.store.sqlite, noteId);
         const previous = old.type === "code" ? code : JSON.stringify(old.content);
         const previousStored = encodeDocumentContent(previous);
         const revisionId = id();
@@ -487,7 +491,7 @@ export class NoteServiceBase {
             previousStored.codec,
             old.type === "code"
               ? rawContentHash(previous)
-              : contentHash(old.content as NoteContent),
+              : stableContentHash(old.content),
             t,
           );
         recordChange(this.store.sqlite, "revision", revisionId, "created");
@@ -517,7 +521,7 @@ export class NoteServiceBase {
             stored.data,
             stored.codec,
             stored.size,
-            nextType === "code" ? rawContentHash(rawContent) : contentHash(document),
+            nextType === "code" ? rawContentHash(rawContent) : stableContentHash(document),
             nextType === "code" ? code : plainText(document),
             nextPropsJson,
             t,
@@ -525,175 +529,85 @@ export class NoteServiceBase {
             input.expectedVersion,
           );
         if (!updated.changes) throw new ConflictError();
-        this.index(noteId);
+        addNoteToSearchIndex(this.store.sqlite, noteId);
         recordChange(this.store.sqlite, "note", noteId, "updated");
       })();
       return this.get(noteId)!;
     }
-    // Non-protected notes: plaintext update with revisions and FTS indexing
-    // The code-note branch above has returned, so both values are TipTap documents.
-    // `get()` cannot express that relationship between `type` and `content` yet.
-    const document = (input.content ?? old.content) as NoteContent,
-      oldDocument = old.content as NoteContent,
-      title = input.title ?? old.title;
-    if (old.type === "code") {
-      const code = input.code ?? (typeof old.content === "string" ? old.content : "");
-      const contentChanged =
-        input.code !== undefined &&
-        rawContentHash(code) !== rawContentHash(typeof old.content === "string" ? old.content : "");
-      const titleChanged = title !== old.title;
-      const language = input.codeLanguage ?? old.codeLanguage ?? "plaintext";
-      const languageChanged = language !== (old.codeLanguage ?? "plaintext");
-      const tagsChanged = input.tags !== undefined;
-      if (!contentChanged && !titleChanged && !languageChanged && !tagsChanged) return old;
-      const oldRow = this.store.sqlite
-        .prepare("SELECT properties_json FROM notes WHERE id=?")
+    // Code and rich text use different projections but share one revision and index transaction.
+    const code = old.type === "code";
+    const title = input.title ?? old.title;
+    const language = input.codeLanguage ?? old.codeLanguage ?? "plaintext";
+    const languageChanged = code && language !== (old.codeLanguage ?? "plaintext");
+    const next = code ? input.code : input.content;
+    const previous = old.content;
+    const hash = (body: string | NoteContent) =>
+      typeof body === "string" ? rawContentHash(body) : stableContentHash(body);
+    const previousHash = next === undefined ? undefined : hash(previous);
+    const nextHash = next === undefined ? undefined : hash(next);
+    const contentChanged = nextHash !== previousHash;
+    if (!contentChanged && title === old.title && !languageChanged && input.tags === undefined)
+      return old;
+
+    const { sqlite } = this.store;
+    sqlite.transaction(() => {
+      const row = sqlite.prepare("SELECT properties_json FROM notes WHERE id=?")
         .get(noteId) as { properties_json: string } | undefined;
-      const oldPropsJson = oldRow?.properties_json ?? "{}";
-      this.store.sqlite.transaction(() => {
-        this.deleteIndex(noteId);
-        const newPropsJson = codeProperties(language, tagsProperties(input.tags, oldPropsJson));
-        if (contentChanged) {
-          const previous = encodeDocumentContent(
-            typeof old.content === "string" ? old.content : "",
-          );
-          if (
-            input.createRevision !== false &&
-            this.shouldCreateRevision(noteId, t, input.revisionIntervalMs)
-          ) {
-            const revisionId = id();
-            this.store.sqlite
-              .prepare(
-                "INSERT INTO revisions (id,note_id,content_data,content_codec,content_hash,created_at) VALUES (?,?,?,?,?,?)",
-              )
-              .run(
-                revisionId,
-                noteId,
-                previous.data,
-                previous.codec,
-                rawContentHash(typeof old.content === "string" ? old.content : ""),
-                t,
-              );
-            recordChange(this.store.sqlite, "revision", revisionId, "created");
-            pruneNoteRevisions(this.store.sqlite, noteId);
-          }
-          const stored = encodeDocumentContent(code);
-          const updated = this.store.sqlite
-            .prepare(
-              "UPDATE notes SET title=?,content_data=?,content_codec=?,content_size=?,content_hash=?,plain_text=?,properties_json=?,version=version+1,updated_at=? WHERE id=? AND version=? AND deleted_at IS NULL",
-            )
-            .run(
-              title,
-              stored.data,
-              stored.codec,
-              stored.size,
-              rawContentHash(code),
-              code,
-              newPropsJson,
-              t,
-              noteId,
-              input.expectedVersion,
-            );
-          if (!updated.changes) throw new ConflictError();
-        } else {
-          const updated = this.store.sqlite
-            .prepare(
-              "UPDATE notes SET title=?,properties_json=?,version=version+1,updated_at=? WHERE id=? AND version=? AND deleted_at IS NULL",
-            )
-            .run(title, newPropsJson, t, noteId, input.expectedVersion);
-          if (!updated.changes) throw new ConflictError();
-        }
-      this.index(noteId);
-        recordChange(this.store.sqlite, "note", noteId, "updated");
-      })();
-      return this.get(noteId)!;
-    }
-    const contentChanged =
-      input.content !== undefined && contentHash(document) !== contentHash(oldDocument);
-    const titleChanged = title !== old.title;
-    const tagsChanged = input.tags !== undefined;
-    if (!contentChanged && !titleChanged && !tagsChanged) return old;
-    this.store.sqlite.transaction(() => {
-      this.deleteIndex(noteId);
-      if (contentChanged) {
-        const previous = encodeDocumentContent(JSON.stringify(old.content));
-        if (
-          input.createRevision !== false &&
-          this.shouldCreateRevision(noteId, t, input.revisionIntervalMs)
-        ) {
+      const tagged = tagsProperties(input.tags, row?.properties_json ?? "{}");
+      const properties = code ? codeProperties(language, tagged) : tagged;
+      removeNoteFromSearchIndex(sqlite, noteId);
+      if (contentChanged && next !== undefined) {
+        if (input.createRevision !== false &&
+            this.shouldCreateRevision(noteId, t, input.revisionIntervalMs)) {
           const revisionId = id();
-          this.store.sqlite
-            .prepare(
-              "INSERT INTO revisions (id,note_id,content_data,content_codec,content_hash,created_at) VALUES (?,?,?,?,?,?)",
-            )
-            .run(revisionId, noteId, previous.data, previous.codec, contentHash(oldDocument), t);
-          recordChange(this.store.sqlite, "revision", revisionId, "created");
-          pruneNoteRevisions(this.store.sqlite, noteId);
-        }
-        const stored = encodeDocumentContent(JSON.stringify(document));
-        const oldRow = this.store.sqlite
-          .prepare("SELECT properties_json FROM notes WHERE id=?")
-          .get(noteId) as { properties_json: string } | undefined;
-        const oldPropsJson = oldRow?.properties_json ?? "{}";
-        const newPropsJson = tagsProperties(input.tags, oldPropsJson);
-        const updated = this.store.sqlite
-          .prepare(
-            "UPDATE notes SET title=?, content_data=?, content_codec=?, content_size=?, content_hash=?, plain_text=?, properties_json=?, version=version+1, updated_at=? WHERE id=? AND version=? AND deleted_at IS NULL",
-          )
-          .run(
-            title,
-            stored.data,
-            stored.codec,
-            stored.size,
-            contentHash(document),
-            plainText(document),
-            newPropsJson,
-            t,
-            noteId,
-            input.expectedVersion,
+          const stored = encodeDocumentContent(
+            typeof previous === "string" ? previous : JSON.stringify(previous),
           );
+          sqlite.prepare(
+            "INSERT INTO revisions (id,note_id,content_data,content_codec,content_hash,created_at) VALUES (?,?,?,?,?,?)",
+          ).run(revisionId, noteId, stored.data, stored.codec, previousHash, t);
+          recordChange(sqlite, "revision", revisionId, "created");
+          pruneNoteRevisions(sqlite, noteId);
+        }
+        const stored = encodeDocumentContent(typeof next === "string" ? next : JSON.stringify(next));
+        const updated = sqlite.prepare(
+          "UPDATE notes SET title=?,content_data=?,content_codec=?,content_size=?,content_hash=?,plain_text=?,properties_json=?,version=version+1,updated_at=? WHERE id=? AND version=? AND deleted_at IS NULL",
+        ).run(
+          title, stored.data, stored.codec, stored.size, nextHash,
+          typeof next === "string" ? next : plainText(next),
+          properties, t, noteId, input.expectedVersion,
+        );
         if (!updated.changes) throw new ConflictError();
-        replaceNoteLinks(this.store.sqlite, noteId, stored.data, stored.codec);
+        if (typeof next !== "string" && typeof previous !== "string") {
+          replaceNoteLinks(sqlite, noteId, stored.data, stored.codec);
+          this.releaseRemovedAttachments(previous, next, t);
+        }
       } else {
-        const oldRow = this.store.sqlite
-          .prepare("SELECT properties_json FROM notes WHERE id=?")
-          .get(noteId) as { properties_json: string } | undefined;
-        const oldPropsJson = oldRow?.properties_json ?? "{}";
-        const newPropsJson = tagsProperties(input.tags, oldPropsJson);
-        const updated = this.store.sqlite
-          .prepare(
-            "UPDATE notes SET title=?, properties_json=?, version=version+1, updated_at=? WHERE id=? AND version=? AND deleted_at IS NULL",
-          )
-          .run(title, newPropsJson, t, noteId, input.expectedVersion);
+        const updated = sqlite.prepare(
+          "UPDATE notes SET title=?,properties_json=?,version=version+1,updated_at=? WHERE id=? AND version=? AND deleted_at IS NULL",
+        ).run(title, properties, t, noteId, input.expectedVersion);
         if (!updated.changes) throw new ConflictError();
       }
-      if (contentChanged || titleChanged) this.index(noteId);
-      if (contentChanged) this.releaseRemovedAttachments(oldDocument, document, t);
-      recordChange(this.store.sqlite, "note", noteId, "updated");
+      addNoteToSearchIndex(sqlite, noteId);
+      recordChange(sqlite, "note", noteId, "updated");
     })();
     return this.get(noteId)!;
   }
-  protected index(noteId: string) {
-    this.store.sqlite
-      .prepare(
-        "INSERT INTO notes_fts(rowid,title,plain_text,properties_json) SELECT rowid,title,plain_text,properties_json FROM notes WHERE id=?",
-      )
-      .run(noteId);
-  }
   private releaseRemovedAttachments(previous: NoteContent, next: NoteContent, timestamp: number) {
-    const removed = [...attachmentIds(previous)].filter(
-      (attachmentId) => !attachmentIds(next).has(attachmentId),
-    );
+    const prior = attachmentIdsFromDocument(previous);
+    if (prior.size === 0) return;
+    const retained = attachmentIdsFromDocument(next);
+    const removed = [...prior].filter((attachmentId) => !retained.has(attachmentId));
     if (removed.length === 0) return;
     const referenced = new Set<string>();
     const rows = this.store.sqlite
       .prepare(
         "SELECT content_data contentData,content_codec contentCodec FROM notes WHERE is_protected=0 AND type<>'code'",
       )
-      .all() as Array<{ contentData: Buffer; contentCodec: ContentCodec }>;
+      .iterate() as Iterable<{ contentData: Buffer; contentCodec: ContentCodec }>;
     for (const row of rows) {
       try {
-        for (const id of attachmentIds(
+        for (const id of attachmentIdsFromDocument(
           JSON.parse(decodeStoredContent(row.contentData, row.contentCodec)) as NoteContent,
         ))
           referenced.add(id);
@@ -802,7 +716,7 @@ export class NoteServiceBase {
         this.store.sqlite.prepare("SELECT 1 FROM placements WHERE note_id=?").get(noteId),
       );
       if (noteId !== forceNoteId && hasPlacement) continue;
-      this.deleteIndex(noteId);
+      removeNoteFromSearchIndex(this.store.sqlite, noteId);
       const updated = this.store.sqlite
         .prepare("UPDATE notes SET deleted_at=?,updated_at=? WHERE id=? AND deleted_at IS NULL")
         .run(t, t, noteId);
@@ -830,18 +744,6 @@ export class NoteServiceBase {
         .get(placementId),
     );
   }
-  protected rebuildSearchIndex(noteId: string) {
-    const note = this.store.sqlite
-      .prepare(
-        "SELECT title,content_data contentData,content_codec contentCodec,is_protected isProtected FROM notes WHERE id=? AND deleted_at IS NULL",
-      )
-      .get(noteId) as
-      | { title: string; contentData: Buffer; contentCodec: ContentCodec; isProtected: number }
-      | undefined;
-    if (!note) return;
-    if (note.isProtected) return;
-    this.index(noteId);
-  }
   private shouldCreateRevision(noteId: string, timestamp: number, intervalMs?: number) {
     if (!intervalMs) return true;
     const latest = this.store.sqlite
@@ -851,32 +753,6 @@ export class NoteServiceBase {
       .get(noteId) as { createdAt: number } | undefined;
     return !latest || timestamp - latest.createdAt >= intervalMs;
   }
-  protected deleteIndex(noteId: string) {
-    this.store.sqlite
-      .prepare(
-        "INSERT INTO notes_fts(notes_fts,rowid,title,plain_text,properties_json) SELECT 'delete',rowid,title,plain_text,properties_json FROM notes WHERE id=? AND is_protected=0 AND deleted_at IS NULL",
-      )
-      .run(noteId);
-  }
-}
-function contentHash(content: NoteContent) {
-  return createHash("sha256").update(stableJson(content)).digest("hex");
-}
-function attachmentIds(content: NoteContent): Set<string> {
-  return attachmentIdsFromDocument(content);
-}
-function rawContentHash(content: string) {
-  return createHash("sha256").update(content).digest("hex");
-}
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  if (value && typeof value === "object") {
-    return `{${Object.keys(value as Record<string, unknown>)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableJson((value as Record<string, unknown>)[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
 }
 export function escapeHtml(s: string) {
   return s.replace(

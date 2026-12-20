@@ -2,6 +2,8 @@ import React, { Suspense, lazy, useCallback, type RefObject } from "react";
 import { Capacitor } from "@capacitor/core";
 import { SYSTEM_ROOT_NOTE_ID } from "@ygdria/shared";
 import type { FocusTarget } from "../../hooks/useNotePosition";
+import type { NoteWidthControl } from "../../hooks/useNoteWidth";
+import type { SearchPreset } from "../../hooks/useWorkspaceTabs";
 import type { useNoteDrafts, SaveState } from "../../hooks/useNoteDrafts";
 import type { YgdriaClient } from "@ygdria/api-client";
 import { ConfirmationDialog } from "../chrome/ConfirmationDialog";
@@ -10,14 +12,17 @@ import type { TreePlacement, WorkspaceTab } from "../../types/workspace";
 import type { BreadcrumbSegment } from "../chrome/Toolbar";
 import { TabBar } from "../chrome/TabBar";
 import { Toolbar } from "../chrome/Toolbar";
-import { EditorToolbar } from "@ygdria/editor";
 import { NewTabSearch } from "../../features/workspace/NewTabSearch";
-import { NoteContent } from "../../features/note/NoteContent";
 import type { NoteContentData } from "../../features/note/NoteContent";
 import type { ProtectedClientSession } from "../../lib/client-crypto";
 
 // Feature pages are code-split: they are large, rarely on the critical path,
 // and mobile clients pay for every byte over the network.
+const loadNote = () => import("../../features/note/NoteContent");
+const NoteContent = lazy(() => loadNote().then((m) => ({ default: m.NoteContent })));
+const EditorToolbar = lazy(() =>
+  import("@ygdria/editor").then((m) => ({ default: m.EditorToolbar })),
+);
 const SearchPage = lazy(() =>
   import("../../features/workspace/SearchPage").then((m) => ({ default: m.SearchPage })),
 );
@@ -38,6 +43,7 @@ const SettingsPage = lazy(() =>
 );
 
 export interface WorkspaceContentProps {
+  phone: boolean;
   // Tab management
   tabs: WorkspaceTab[];
   activeTabId: string | undefined;
@@ -48,7 +54,10 @@ export interface WorkspaceContentProps {
   activateTab: (tab: WorkspaceTab) => void;
   closeTab: (tabId: string) => void;
   openNewTab: () => void;
-  openSearch: (options?: { replaceActiveNewTab?: boolean }) => void;
+  openSearch: (options?: SearchPreset & { replaceActiveNewTab?: boolean }) => void;
+  searchPreset?: SearchPreset;
+  focusedPlacementId?: string;
+  onExitFocus: () => void;
   onTabContextMenu: (tabId: string, x: number, y: number) => void;
   onReorder: (dragId: string, dropId: string) => void;
   onTogglePin?: (tabId: string) => void;
@@ -57,6 +66,7 @@ export interface WorkspaceContentProps {
   noteBreadCrumb: BreadcrumbSegment[];
   selectedTrashed: boolean;
   noteData: NoteContentData | undefined;
+  noteWidth: NoteWidthControl;
   restoreNote: { isPending: boolean; mutate: (noteId: string) => void };
   showInspector: boolean;
   inspectorCollapsed: boolean;
@@ -82,7 +92,7 @@ export interface WorkspaceContentProps {
 
   // Search
   client: YgdriaClient;
-  openSearchResult: (noteId: string, snippet?: string) => void;
+  openSearchResult: (noteId: string, snippet?: string, placementId?: string) => void;
   searchSnippet?: string;
   openNote: (noteId: string, isTrashed?: boolean, editing?: boolean, openInNewTab?: boolean, placementId?: string) => void;
 
@@ -134,7 +144,6 @@ export interface WorkspaceContentProps {
   // Note content
   noteIsLoading: boolean;
   childNotes: TreePlacement[];
-  childrenByParent: Map<string | null, TreePlacement[]>;
   session: ProtectedClientSession;
   autoSave: ReturnType<typeof useNoteDrafts>["autoSave"];
   saveTitle: { mutate: (nextTitle: string) => void };
@@ -152,6 +161,7 @@ export interface WorkspaceContentProps {
 }
 
 export function WorkspaceContent({
+  phone,
   tabs,
   activeTabId,
   activeTab,
@@ -162,12 +172,16 @@ export function WorkspaceContent({
   closeTab,
   openNewTab,
   openSearch,
+  searchPreset,
+  focusedPlacementId,
+  onExitFocus,
   onTabContextMenu,
   onReorder,
   onTogglePin,
   noteBreadCrumb,
   selectedTrashed,
   noteData,
+  noteWidth,
   restoreNote,
   showInspector,
   inspectorCollapsed,
@@ -228,7 +242,6 @@ export function WorkspaceContent({
   onMaintainDatabase,
   noteIsLoading,
   childNotes,
-  childrenByParent,
   session,
   autoSave,
   saveTitle,
@@ -243,8 +256,10 @@ export function WorkspaceContent({
   decryptedTitles,
 }: WorkspaceContentProps) {
   const [convertTarget, setConvertTarget] = React.useState<string>();
+  React.useEffect(() => {
+    if (activeTab?.kind === "note" && noteIsLoading) void loadNote().catch(() => {});
+  }, [activeTab?.kind, noteIsLoading]);
   React.useEffect(() => setConvertTarget(undefined), [activeTabId, noteData?.type]);
-  const [searchInitialTag, setSearchInitialTag] = React.useState<string | undefined>();
   // Toolbar image insertion: upload through the by-hash endpoint so images
   // stay attachments instead of inline base64 blobs. Camera capture reuses
   // the same path on the native shell; protected notes never accept inserts.
@@ -275,9 +290,8 @@ export function WorkspaceContent({
   const editableNote = noteData && noteData.id !== SYSTEM_ROOT_NOTE_ID && !selectedTrashed &&
     (!noteData.isProtected || protectedSession?.unlocked);
   const canEdit = editableNote && activeEditor && !activeEditor.isDestroyed;
-  return (
-    <section className={`content${editing ? " is-editing" : ""}`}>
-      <TabBar
+  const tabBar = <TabBar
+        phone={phone}
         tabs={tabs}
         activeTabId={activeTabId}
         pinnedTabIds={pinnedTabIds}
@@ -289,8 +303,12 @@ export function WorkspaceContent({
         onContextMenu={onTabContextMenu}
         onReorder={onReorder}
         onTogglePin={onTogglePin}
-      />
+      />;
+  return (
+    <section className={`content${editing ? " is-editing" : ""}`}>
+      {!phone && tabBar}
       <Toolbar
+        mobileTabs={phone ? tabBar : undefined}
         breadcrumb={noteBreadCrumb}
         isTrashed={selectedTrashed}
         hasNote={Boolean(noteData)}
@@ -302,8 +320,16 @@ export function WorkspaceContent({
         showInspector={showInspector}
         inspectorCollapsed={inspectorCollapsed}
         onToggleInspector={onToggleInspector}
-        onToggleTree={onToggleTree}
+        onToggleTree={phone ? onToggleTree : undefined}
         noteType={noteData?.type}
+        noteWidth={
+          noteData &&
+          noteData.type !== "code" &&
+          !markdownView &&
+          (!noteData.isProtected || protectedSession?.unlocked)
+            ? noteWidth
+            : undefined
+        }
         canConvertNote={Boolean(
           noteData && !selectedTrashed && !noteData.isProtected,
         )}
@@ -343,19 +369,30 @@ export function WorkspaceContent({
         />
       )}
       {editableNote && !markdownView && noteData?.type === "text" && (
-        <EditorToolbar
-          editor={activeEditor?.schema.nodes.paragraph ? activeEditor : null}
-          locale={locale}
-          editing={Boolean(canEdit && editing)}
-          onImportMarkdown={importMarkdown}
-          onUploadImage={noteData.isProtected ? undefined : toolbarUploadImage}
-          onCaptureImage={noteData.isProtected ? undefined : toolbarCaptureImage}
-        />
+        <Suspense fallback={null}>
+          <EditorToolbar
+            editor={activeEditor?.schema.nodes.paragraph ? activeEditor : null}
+            locale={locale}
+            editing={Boolean(canEdit && editing)}
+            onImportMarkdown={importMarkdown}
+            onUploadImage={noteData.isProtected ? undefined : toolbarUploadImage}
+            onCaptureImage={noteData.isProtected ? undefined : toolbarCaptureImage}
+          />
+        </Suspense>
       )}
       {tabs.some((tab) => tab.id === "search") && (
         <div className="document-scroll" data-tab-id="search" hidden={activeTabId !== "search"}>
           <Suspense fallback={<PageSuspenseFallback />}>
-            <SearchPage client={client} locale={locale} isActive={activeTabId === "search"} onOpenNote={openSearchResult} initialTag={searchInitialTag} />
+            <SearchPage
+              client={client}
+              locale={locale}
+              isActive={activeTabId === "search"}
+              onOpenNote={openSearchResult}
+              preset={searchPreset}
+              tree={treeData}
+              focusedPlacementId={focusedPlacementId}
+              onExitFocus={onExitFocus}
+            />
           </Suspense>
         </div>
       )}
@@ -450,6 +487,7 @@ export function WorkspaceContent({
       ) : activeTab?.kind === "new" ? (
         <div className="document-scroll" data-tab-id={activeTab.id}>
           <NewTabSearch
+            focusedPlacementId={focusedPlacementId}
             treeData={treeData}
             loading={treeIsLoading}
             locale={locale}
@@ -458,7 +496,7 @@ export function WorkspaceContent({
             createNewNote={createNewNote}
             creatingNote={createNote.isPending}
             client={client}
-            onOpenTagSearch={(tag) => { setSearchInitialTag(tag); openSearch({ replaceActiveNewTab: true }); }}
+            onOpenTagSearch={(tag) => openSearch({ replaceActiveNewTab: true, tag })}
           />
         </div>
       ) : noteIsLoading ? (
@@ -466,35 +504,43 @@ export function WorkspaceContent({
           <div className="empty">Loading...</div>
         </div>
       ) : noteData ? (
-        <div ref={documentScrollRef} className="document-scroll" data-tab-id={activeTabId}>
-          <NoteContent
-            key={noteData.id}
-            note={noteData}
-            onEnterEdit={canEdit ? onToggleEditing : undefined}
-            prepareInput={prepareInput}
-            searchSnippet={activeTab?.kind === "note" && activeTab.noteId === noteData.id ? searchSnippet : undefined}
-            editing={editing}
-            isTrashed={selectedTrashed}
-            locale={locale}
-            childNotes={childNotes}
-            childrenByParent={childrenByParent}
-            client={client}
-            session={session}
-            onSaveContent={autoSave}
-            onSaveTitle={(nextTitle) => saveTitle.mutate(nextTitle)}
-            onOpenChild={openChildNote}
-            onNavigateNote={(noteId) => openNote(noteId, false, false)}
-            onChildMore={onChildMore}
-            onUnarchive={onUnarchive}
-            onEditorReady={onEditorReady}
-            markdownView={markdownView}
-            onUnlock={onProtectedSessionToggle}
-            onUploadError={onUploadError}
-          />
+        <div
+          ref={documentScrollRef}
+          className="document-scroll"
+          data-tab-id={activeTabId}
+          data-note-width={noteWidth.value}
+        >
+          <Suspense fallback={<PageSuspenseFallback />}>
+            <NoteContent
+              key={noteData.id}
+              note={noteData}
+              onEnterEdit={canEdit ? onToggleEditing : undefined}
+              prepareInput={prepareInput}
+              searchSnippet={activeTab?.kind === "note" && activeTab.noteId === noteData.id ? searchSnippet : undefined}
+              editing={editing}
+              isTrashed={selectedTrashed}
+              locale={locale}
+              childNotes={childNotes}
+              tree={treeData}
+              client={client}
+              session={session}
+              onSaveContent={autoSave}
+              onSaveTitle={(nextTitle) => saveTitle.mutate(nextTitle)}
+              onOpenChild={openChildNote}
+              onNavigateNote={(noteId) => openNote(noteId, false, false)}
+              onChildMore={onChildMore}
+              onUnarchive={onUnarchive}
+              onEditorReady={onEditorReady}
+              markdownView={markdownView}
+              onUnlock={onProtectedSessionToggle}
+              onUploadError={onUploadError}
+            />
+          </Suspense>
         </div>
       ) : (
         <div className="document-scroll" data-tab-id={activeTabId}>
           <NewTabSearch
+            focusedPlacementId={focusedPlacementId}
             treeData={treeData}
             loading={treeIsLoading}
             locale={locale}
@@ -503,7 +549,7 @@ export function WorkspaceContent({
             createNewNote={createNewNote}
             creatingNote={createNote.isPending}
             client={client}
-            onOpenTagSearch={(tag) => { setSearchInitialTag(tag); openSearch({ replaceActiveNewTab: true }); }}
+            onOpenTagSearch={(tag) => openSearch({ replaceActiveNewTab: true, tag })}
           />
         </div>
       )}

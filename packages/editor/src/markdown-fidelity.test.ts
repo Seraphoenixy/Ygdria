@@ -33,6 +33,25 @@ const canonical = (node: any): any => {
 };
 
 describe("Markdown semantic fidelity", () => {
+  it("preserves an audit table with a merged title, nested tasks and sparse evidence cells across repeated exports", () => {
+    const source = markdownToTiptap([
+      "<table><tr><th colspan=\"3\"><p>过程审计</p></th></tr>",
+      "<tr><td><p>编号</p></td><td><p>验证任务</p></td><td><p>证据与说明</p></td></tr>",
+      "<tr><td rowspan=\"2\"><p>SWE-134</p></td>",
+      "<td><ol start=\"3\"><li><p>核对 <strong>版本</strong></p><ul><li><p>范围</p></li></ul></li></ol></td>",
+      "<td><p></p></td></tr><tr><td><p><code>a | b</code><br>第二行</p></td><td><p></p></td></tr></table>",
+    ].join("")).document as RichNode;
+    expect(nodes(source,"tableCell")).toHaveLength(8);
+    expect(nodes(source,"tableHeader")[0].attrs?.colspan).toBe(3);
+    expect(nodes(source,"tableCell")[3].attrs?.rowspan).toBe(2);
+    expect(nodes(source,"bulletList")).toHaveLength(1);
+    let next = source;
+    for(let pass=0;pass<3;pass++) {
+      next = roundTrip(next) as RichNode;
+      expect(canonical(next)).toEqual(canonical(source));
+    }
+  });
+
   it.each([
     ["https://example.com/a_(b)?q=1&next=%20#part", 'A "quoted" title'],
     ["https://example.com/a b?q=<value>", "space in URL"],

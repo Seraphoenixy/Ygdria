@@ -19,6 +19,7 @@ import type { Locale } from "../lib/i18n";
 import { t } from "../lib/i18n";
 import { clearRemoteCredential } from "../lib/credentialStorage";
 import type { TreePlacement } from "../types/workspace";
+import { treeIndex } from "../lib/tree-index";
 
 const SESSION_DEVICE_TOKEN_KEY = "ygdria.device-token";
 
@@ -41,18 +42,10 @@ export type PasswordDialogMode = "setup" | "unlock" | "change" | null;
  *  root itself) by walking `treeData` placements. System notes are excluded as
  *  roots so the vault/trash/calendar anchors are never traversed. */
 function collectSubtreeNoteIds(tree: TreePlacement[], rootNoteId: string): string[] {
-  const byParent = new Map<string | null, TreePlacement[]>();
-  for (const placement of tree) {
-    const siblings = byParent.get(placement.parentPlacementId) ?? [];
-    siblings.push(placement);
-    byParent.set(placement.parentPlacementId, siblings);
-  }
+  const { childrenByParent: byParent, byNoteId } = treeIndex(tree);
   const visited = new Set<string>();
-  const queue: TreePlacement[] = tree.filter(
-    (placement) => placement.noteId === rootNoteId && !placement.isSystem,
-  );
-  while (queue.length) {
-    const current = queue.shift()!;
+  const queue = (byNoteId.get(rootNoteId) ?? []).filter((placement) => !placement.isSystem);
+  for (const current of queue) {
     if (visited.has(current.noteId)) continue;
     visited.add(current.noteId);
     for (const child of byParent.get(current.placementId) ?? []) queue.push(child);
@@ -124,19 +117,21 @@ export function useProtectedSession({
   // Decrypt protected note titles for the tree when the session is unlocked.
   useEffect(() => {
     if (!protectedSession.unlocked) {
-      setDecryptedTitles(new Map());
+      setDecryptedTitles((titles) => titles.size ? new Map() : titles);
       return;
     }
     const placements = treeData ?? [];
     const protectedPlacements = placements.filter((p) => p.isProtected && p.contentJson);
     if (protectedPlacements.length === 0) {
-      setDecryptedTitles(new Map());
+      setDecryptedTitles((titles) => titles.size ? new Map() : titles);
       return;
     }
     let cancelled = false;
     void (async () => {
       const next = new Map<string, string>();
       for (const placement of protectedPlacements) {
+        if (cancelled) return;
+        if (next.has(placement.noteId)) continue;
         try {
           const payload = await session.decrypt<ProtectedPayload>(placement.contentJson!);
           if (payload.title) next.set(placement.noteId, payload.title);

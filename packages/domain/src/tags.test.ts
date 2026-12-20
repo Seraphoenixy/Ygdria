@@ -44,6 +44,9 @@ describe("tags", () => {
     });
     const updated = notes.update(note.id, { tags: ["work"], expectedVersion: note.version });
     expect(updated.tags).toEqual(["work"]);
+    expect(notes.search("hello").map((hit) => hit.noteId)).toEqual([note.id]);
+    expect(notes.search("work").map((hit) => hit.noteId)).toEqual([note.id]);
+    expect(notes.revisions(note.id)).toHaveLength(0);
   });
 
   it("preserves existing tags when updating content without tags", () => {

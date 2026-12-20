@@ -1,9 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { YgdriaClient } from "@ygdria/api-client";
 
 /** Observe local adapter writes even when remote sync is unavailable. */
-export function useWorkspaceChanges(client: YgdriaClient, enabled: boolean, hasDraft: boolean) {
+export function useWorkspaceChanges(
+  client: YgdriaClient,
+  enabled: boolean,
+  hasDraft: boolean,
+  treeVersion?: RefObject<{ client: YgdriaClient; version: number } | undefined>,
+) {
   const queryClient = useQueryClient();
   const observed = useRef<{ client: YgdriaClient; version: number } | undefined>(undefined);
   const pendingNoteRefresh = useRef(false);
@@ -18,6 +23,7 @@ export function useWorkspaceChanges(client: YgdriaClient, enabled: boolean, hasD
   useEffect(() => {
     if (!enabled) {
       observed.current = undefined;
+      if (treeVersion) treeVersion.current = undefined;
       pendingNoteRefresh.current = false;
       return;
     }
@@ -25,7 +31,18 @@ export function useWorkspaceChanges(client: YgdriaClient, enabled: boolean, hasD
     if (observed.current?.client !== client || observed.current.version !== version.data.version) {
       observed.current = { client, version: version.data.version };
       pendingNoteRefresh.current = true;
-      for (const key of ["tree", "archived", "history", "search", "tags", "graph", "relations"])
+      const loaded = treeVersion?.current;
+      if (loaded?.client !== client || loaded.version !== version.data.version)
+        void queryClient.invalidateQueries({ queryKey: ["tree"] });
+      for (const key of [
+        "archived",
+        "history",
+        "search",
+        "tags",
+        "tag-stats",
+        "graph",
+        "relations",
+      ])
         void queryClient.invalidateQueries({ queryKey: [key] });
     }
     // Keep the editor's live draft intact. The normal optimistic save path
@@ -34,5 +51,5 @@ export function useWorkspaceChanges(client: YgdriaClient, enabled: boolean, hasD
       pendingNoteRefresh.current = false;
       void queryClient.invalidateQueries({ queryKey: ["note"] });
     }
-  }, [client, enabled, hasDraft, version.data?.version, queryClient]);
+  }, [client, enabled, hasDraft, version.data?.version, queryClient, treeVersion]);
 }

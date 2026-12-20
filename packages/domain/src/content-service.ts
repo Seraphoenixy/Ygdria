@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { decodeStoredContent, recordChange, replaceNoteLinks, type ContentCodec } from "@ygdria/database";
+import { addNoteToSearchIndex, decodeStoredContent, recordChange, replaceNoteLinks, type ContentCodec } from "@ygdria/database";
 import { markdownToTiptap, tiptapToMarkdown } from "@ygdria/editor/markdown";
 import {
   CALENDAR_PLACEMENT_ID,
@@ -12,6 +12,7 @@ import {
   SYSTEM_TRASH_PLACEMENT_ID,
   type NoteContent,
   type SearchResult,
+  type NoteSearchQuery,
   type TagStats,
 } from "@ygdria/shared";
 import {
@@ -19,10 +20,9 @@ import {
   escapeHtml,
   NotFoundError,
   type RevisionRow,
-  type SearchRow,
 } from "./note-service-base.js";
 import { PlacementService } from "./placement-service.js";
-import { readTags } from "./properties-utils.js";
+import { searchNotes, subtreeFilter } from "./note-search.js";
 
 export class PatchTargetError extends Error {
   statusCode = 422;
@@ -167,7 +167,7 @@ export class NoteService extends PlacementService {
             .run(replacement, title, note.deletedAt, timestamp, timestamp, id);
           sqlite.prepare("INSERT INTO placements(id,note_id,parent_placement_id,position,created_at,updated_at) VALUES(?,?,?,2147483647,?,?)")
             .run(randomUUID(), replacement, note.deletedAt === null ? SYSTEM_ROOT_PLACEMENT_ID : SYSTEM_TRASH_PLACEMENT_ID, timestamp, timestamp);
-          if (!note.isProtected && note.deletedAt === null) this.index(replacement);
+          addNoteToSearchIndex(this.store.sqlite, replacement);
           const content = sqlite.prepare("SELECT content_data data,content_codec codec FROM notes WHERE id=?").get(replacement) as { data: Buffer; codec: ContentCodec };
           if (!note.isProtected && note.type !== "code") replaceNoteLinks(sqlite, replacement, content.data, content.codec);
           const revisions = sqlite.prepare("SELECT id FROM revisions WHERE note_id=?").all(id) as Array<{ id: string }>;
@@ -663,14 +663,21 @@ export class NoteService extends PlacementService {
       updatedAt: number;
       isTrashed: boolean;
     }>;
+    if (!notes.length) return [];
     const placements = this.store.sqlite
       .prepare(
-        `SELECT p.id,p.note_id noteId,p.parent_placement_id parentPlacementId,n.title
-         FROM placements p
+        `WITH RECURSIVE paths(id) AS (
+           SELECT id FROM placements WHERE note_id IN (SELECT value FROM json_each(?))
+           UNION
+           SELECT p.parent_placement_id FROM paths JOIN placements p ON p.id=paths.id
+           WHERE p.parent_placement_id IS NOT NULL
+         )
+         SELECT p.id,p.note_id noteId,p.parent_placement_id parentPlacementId,n.title
+         FROM paths JOIN placements p ON p.id=paths.id
          JOIN notes n ON n.id=p.note_id
          ORDER BY p.note_id,p.created_at,p.id`,
       )
-      .all() as Array<{
+      .all(JSON.stringify(notes.map((note) => note.id))) as Array<{
       id: string;
       noteId: string;
       parentPlacementId: string | null;
@@ -692,9 +699,9 @@ export class NoteService extends PlacementService {
       while (placement?.parentPlacementId && !seen.has(placement.id)) {
         seen.add(placement.id);
         placement = byId.get(placement.parentPlacementId);
-        if (placement) path.unshift(placement.title);
+        if (placement) path.push(placement.title);
       }
-      return path;
+      return path.reverse();
     };
     return notes.map((note) => ({
       ...note,
@@ -720,89 +727,13 @@ export class NoteService extends PlacementService {
         : { content: JSON.parse(restored) as NoteContent, expectedVersion },
     );
   }
-  search(
-    query: string,
-    includeArchived = false,
-    placementId?: string,
-    tag?: string,
-  ): SearchResult[] {
+  search(query: string, includeArchived = false, placementId?: string, tag?: string): SearchResult[] {
     if (!query.trim()) return [];
-    const normalizedQuery = query.trim();
-    const resultLimit = 30;
-    // unicode61 tokenizes a continuous Han run as a single FTS term. Keep the
-    // word-indexed FTS path for non-Han terms, and add parameterized LIKE
-    // predicates for Han runs so e.g. “学习 React” requires both matches.
-    const hanTerms = Array.from(normalizedQuery.matchAll(/\p{Script=Han}+/gu), (match) => match[0]);
-    // A one-character CJK query would require a very broad table scan and is
-    // not precise enough to be useful. The UI applies the same guard.
-    if (hanTerms.some((term) => Array.from(term).length < 2)) return [];
-    const ftsQuery = normalizedQuery
-      .replace(/\p{Script=Han}+/gu, " ")
-      .split(/[^\p{L}\p{N}_]+/u)
-      .filter((term) => term && !/\p{Script=Han}/u.test(term))
-      .map((term) => `${term}*`)
-      .join(" AND ");
-    if (!ftsQuery && hanTerms.length === 0) return [];
-    const escapedHanTerms = hanTerms.map(
-      (term) => `%${term.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_")}%`,
-    );
-    const hanPredicates = hanTerms
-      .map(() => "(n.title LIKE ? ESCAPE '\\' OR n.plain_text LIKE ? ESCAPE '\\')")
-      .join(" AND ");
-    const visibility = `n.deleted_at IS NULL AND n.is_protected=0 ${includeArchived ? "" : "AND n.archived_at IS NULL"} ${tag ? "AND EXISTS(SELECT 1 FROM json_each(n.properties_json, '$.tags') jt WHERE jt.value=?)" : ""}`;
-    this.assertSearchPlacement(placementId);
-    const subtreeFilter = placementId
-      ? "AND n.id IN (WITH RECURSIVE subtree AS (SELECT id,note_id FROM placements WHERE id=? UNION ALL SELECT p.id,p.note_id FROM placements p JOIN subtree s ON p.parent_placement_id=s.id) SELECT note_id FROM subtree)"
-      : "";
-    const subtreeParams = placementId ? [placementId] : [];
-    const hanParams = escapedHanTerms.flatMap((term) => [term, term]);
-    const rows: Array<SearchRow & { relevance: number }> = ftsQuery
-      ? (this.store.sqlite
-          .prepare(
-            `SELECT n.id noteId,n.title title,snippet(notes_fts,1,'<mark>','</mark>','…',10) snippet,n.updated_at updatedAt,n.archived_at IS NOT NULL isArchived,bm25(notes_fts) relevance
-         FROM notes_fts JOIN notes n ON n.rowid=notes_fts.rowid
-         WHERE notes_fts MATCH ? AND ${visibility} ${hanPredicates ? `AND ${hanPredicates}` : ""} ${subtreeFilter}
-         ORDER BY relevance,n.updated_at DESC LIMIT ${resultLimit}`,
-          )
-          .all(ftsQuery, ...(tag ? [tag] : []), ...hanParams, ...subtreeParams) as Array<
-          SearchRow & { relevance: number }
-        >)
-      : (this.store.sqlite
-          .prepare(
-            `SELECT n.id noteId,n.title title,
-           ${hanTerms.reduce(
-             (expr, _term) => `replace(${expr},?,'<mark>' || ? || '</mark>')`,
-             `CASE WHEN instr(n.plain_text, ?) > 0 THEN substr(n.plain_text,MAX(1,instr(n.plain_text,?)-60),180) ELSE n.title END`,
-           )} snippet,
-           n.updated_at updatedAt,n.archived_at IS NOT NULL isArchived,0 relevance
-         FROM notes n WHERE ${visibility} AND ${hanPredicates} ${subtreeFilter}
-         ORDER BY n.updated_at DESC LIMIT ${resultLimit}`,
-          )
-          .all(
-            hanTerms[0],
-            hanTerms[0],
-            ...hanTerms.flatMap((term) => [term, term]),
-            ...(tag ? [tag] : []),
-            ...hanParams,
-            ...subtreeParams,
-          ) as Array<SearchRow & { relevance: number }>);
+    return this.searchPage({ q: query, includeArchived, placementId, tag }).items;
+  }
 
-    // Keep the response stable if a future query path contributes the same
-    // note more than once, then rank FTS relevance before recency.
-    const results = Array.from(new Map(rows.map((row) => [row.noteId, row])).values())
-      .sort((left, right) => left.relevance - right.relevance || right.updatedAt - left.updatedAt)
-      .map((row) => {
-        const tags = this.getTagsForNoteId(row.noteId);
-        return {
-          noteId: row.noteId,
-          title: row.title,
-          snippet: row.snippet,
-          matchedField: "content" as const,
-          updatedAt: new Date(row.updatedAt).toISOString(),
-          tags,
-        };
-      });
-    return this.withMatchedPlacements(results, placementId);
+  searchPage(input: NoteSearchQuery) {
+    return this.store.sqlite.transaction(() => searchNotes(this.store.sqlite, input))();
   }
   protected ensureCalendarDay() {
     const date = new Date();
@@ -869,121 +800,28 @@ export class NoteService extends PlacementService {
     this.create({ title, parentPlacementId, ...ids });
     return ids.placementId;
   }
-  /** Administrative integrity check for the denormalized FTS projection. */
-  findDuplicateSearchIndexEntries(): Array<{ noteId: string; count: number }> {
-    // An FTS external-content index is keyed by the source rowid, so duplicates
-    // are structurally impossible.
-    return [];
-  }
-
-  /**
-   * Search notes by exact tag match using json_each on properties_json.
-   * Only returns non-deleted, non-protected notes.
-   */
   searchByTag(tag: string, includeArchived = false, placementId?: string): SearchResult[] {
-    if (!tag || tag.trim().length === 0) return [];
-    const resultLimit = 30;
-    this.assertSearchPlacement(placementId);
-    const subtreeFilter = placementId
-      ? "AND n.id IN (WITH RECURSIVE subtree AS (SELECT id,note_id FROM placements WHERE id=? UNION ALL SELECT p.id,p.note_id FROM placements p JOIN subtree s ON p.parent_placement_id=s.id) SELECT note_id FROM subtree)"
-      : "";
-    const rows = this.store.sqlite
-      .prepare(
-        `SELECT n.id noteId, n.title title, n.plain_text plainText, n.updated_at updatedAt
-         FROM notes n
-         JOIN json_each(n.properties_json, '$.tags') jt
-         WHERE n.deleted_at IS NULL AND n.is_protected=0 ${includeArchived ? "" : "AND n.archived_at IS NULL"}
-         AND jt.value = ? ${subtreeFilter}
-         ORDER BY n.updated_at DESC
-         LIMIT ?`,
-      )
-      .all(placementId ? [tag, placementId, resultLimit] : [tag, resultLimit]) as Array<{
-      noteId: string;
-      title: string;
-      plainText: string;
-      updatedAt: number;
-    }>;
-    const results = rows.map((row) => {
-      const tags = readTags(
-        (
-          this.store.sqlite
-            .prepare("SELECT properties_json FROM notes WHERE id=?")
-            .get(row.noteId) as { properties_json: string } | undefined
-        )?.properties_json ?? "{}",
-      );
-      const snippet =
-        row.plainText.length > 200 ? row.plainText.slice(0, 200) + "…" : row.plainText;
-      return {
-        noteId: row.noteId,
-        title: row.title,
-        snippet,
-        matchedField: "property" as const,
-        updatedAt: new Date(row.updatedAt).toISOString(),
-        tags,
-      };
-    });
-    return this.withMatchedPlacements(results, placementId);
+    if (!tag.trim()) return [];
+    return this.searchPage({ tag, includeArchived, placementId }).items;
   }
 
   /**
    * Aggregate non-deleted, non-protected note tags with usage counts,
    * ordered by count descending.
    */
-  tagStats(): TagStats[] {
+  tagStats(placementId?: string): TagStats[] {
+    const scope = placementId === undefined ? "" : "AND " + subtreeFilter(this.store.sqlite, placementId);
     const rows = this.store.sqlite
       .prepare(
         `SELECT jt.value tag, COUNT(*) count
          FROM notes n
          JOIN json_each(n.properties_json, '$.tags') jt
-         WHERE n.deleted_at IS NULL AND n.is_protected=0
+         WHERE n.deleted_at IS NULL AND n.is_protected=0 ${scope}
          GROUP BY jt.value
          ORDER BY count DESC, tag ASC
          LIMIT 100`,
       )
-      .all() as Array<{ tag: string; count: number }>;
+      .all(...(placementId === undefined ? [] : [placementId])) as TagStats[];
     return rows;
-  }
-
-  private getTagsForNoteId(noteId: string): string[] {
-    const row = this.store.sqlite
-      .prepare("SELECT properties_json, is_protected FROM notes WHERE id=?")
-      .get(noteId) as { properties_json: string; is_protected: number } | undefined;
-    if (!row || row.is_protected) return [];
-    return readTags(row.properties_json);
-  }
-  private assertSearchPlacement(placementId?: string) {
-    if (!placementId) return;
-    const row = this.store.sqlite
-      .prepare(
-        "SELECT p.id FROM placements p JOIN notes n ON n.id=p.note_id WHERE p.id=? AND n.deleted_at IS NULL",
-      )
-      .get(placementId);
-    if (!row) throw new NotFoundError("Placement not found");
-  }
-  private withMatchedPlacements(results: SearchResult[], placementId?: string): SearchResult[] {
-    if (results.length === 0) return results;
-    const noteIds = results.map((result) => result.noteId);
-    const placeholders = noteIds.map(() => "?").join(",");
-    const rows = (
-      placementId
-        ? this.store.sqlite
-            .prepare(
-              `WITH RECURSIVE subtree AS (SELECT id,note_id FROM placements WHERE id=? UNION ALL SELECT p.id,p.note_id FROM placements p JOIN subtree s ON p.parent_placement_id=s.id)
-       SELECT id placementId,note_id noteId FROM subtree WHERE note_id IN (${placeholders})`,
-            )
-            .all(placementId, ...noteIds)
-        : this.store.sqlite
-            .prepare(
-              `SELECT id placementId,note_id noteId FROM placements WHERE note_id IN (${placeholders}) ORDER BY created_at,id`,
-            )
-            .all(...noteIds)
-    ) as Array<{ placementId: string; noteId: string }>;
-    const byNoteId = new Map<string, string[]>();
-    for (const row of rows)
-      byNoteId.set(row.noteId, [...(byNoteId.get(row.noteId) ?? []), row.placementId]);
-    return results.map((result) => ({
-      ...result,
-      matchedPlacementIds: byNoteId.get(result.noteId) ?? [],
-    }));
   }
 }

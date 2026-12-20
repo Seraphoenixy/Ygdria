@@ -104,14 +104,6 @@ main {
   border: 0;
 }
 
-/* Mobile-only affordances; hidden on desktop, revealed in breakpoints.css. */
-.mobile-tree-toggle {
-  display: none;
-}
-.tree-drawer-scrim {
-  display: none;
-}
-
 /* --- Connection banner (thin clients: mobile / browser form B) --- */
 .connection-banner {
   position: fixed;

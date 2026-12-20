@@ -1,5 +1,8 @@
 import {
   decodeStoredContent,
+  addNoteToSearchIndex,
+  readAttachmentIds,
+  referencedAttachmentIds,
   recordChange,
   recordChanges,
   type ChangeKind,
@@ -9,7 +12,6 @@ import {
   CALENDAR_NOTE_ID,
   PLACEMENT_DELETION_MAX_RECORDS,
   PLACEMENT_DELETION_RETENTION_MS,
-  attachmentIdsFromSerializedDocument,
   SYSTEM_ROOT_NOTE_ID,
   SYSTEM_ROOT_PLACEMENT_ID,
   SYSTEM_TRASH_NOTE_ID,
@@ -157,7 +159,7 @@ export class PlacementService extends NoteServiceBase {
         }
         recordChanges(this.store.sqlite, changes);
       })();
-      this.rebuildSearchIndex(noteId);
+      addNoteToSearchIndex(this.store.sqlite, noteId);
       return { undoId: null };
     }
     throw new NotFoundError("No restorable deletion record found for this note");
@@ -204,7 +206,9 @@ export class PlacementService extends NoteServiceBase {
   tree() {
     const rows = this.store.sqlite
       .prepare(
-        `SELECT p.id placementId,p.note_id noteId,p.parent_placement_id parentPlacementId,p.position,n.title,n.content_data contentData,n.content_codec contentCodec,n.is_protected isProtected,n.type,
+        `SELECT p.id placementId,p.note_id noteId,p.parent_placement_id parentPlacementId,p.position,n.title,
+                CASE WHEN n.is_protected=1 THEN n.content_data END contentData,
+                n.content_codec contentCodec,n.is_protected isProtected,n.type,
                 n.deleted_at IS NOT NULL isTrashed, n.archived_at IS NOT NULL isArchived, n.id IN (?,?) isSystem, n.id=? isCalendar, p.id=? isTrash
          FROM placements p JOIN notes n ON p.note_id=n.id
          WHERE (n.deleted_at IS NULL OR p.parent_placement_id=?)
@@ -218,9 +222,9 @@ export class PlacementService extends NoteServiceBase {
         SYSTEM_TRASH_PLACEMENT_ID,
       ) as TreeRow[];
     return rows.map(({ contentData, contentCodec, ...row }) =>
-      row.isProtected
-        ? { ...row, contentJson: decodeStoredContent(contentData, contentCodec as ContentCodec) }
-        : row,
+      contentData === null
+        ? row
+        : { ...row, contentJson: decodeStoredContent(contentData, contentCodec as ContentCodec) },
     );
   }
   children(parent: string) {
@@ -243,105 +247,66 @@ export class PlacementService extends NoteServiceBase {
    * SQLite pages, indexes, WAL, and other database-level overhead.
    */
   sizeForPlacement(placementId: string) {
-    const own = this.store.sqlite
-      .prepare(
-        `SELECT LENGTH(CAST(n.title AS BLOB)) + n.content_size + LENGTH(CAST(n.properties_json AS BLOB)) contentBytes,
-                LENGTH(CAST(n.title AS BLOB)) + LENGTH(n.content_data) + LENGTH(CAST(n.properties_json AS BLOB)) storedContentBytes,
-                0 attachmentBytes
-         FROM placements p
-         JOIN notes n ON n.id=p.note_id
-         WHERE p.id=?
-         GROUP BY p.id`,
-      )
-      .get(placementId) as
-      { contentBytes: number; storedContentBytes: number; attachmentBytes: number } | undefined;
-    if (!own) throw new NotFoundError("Placement not found");
-    const ownNoteId = (this.store.sqlite
-      .prepare("SELECT note_id id FROM placements WHERE id=?")
-      .get(placementId) as IdRow).id as string;
-    own.attachmentBytes = this.attachmentBytesForNotes([ownNoteId]);
-
-    const subtree = this.store.sqlite
-      .prepare(
-        `WITH RECURSIVE subtree(placement_id,note_id) AS (
-           SELECT id,note_id FROM placements WHERE id=?
-           UNION ALL
-           SELECT p.id,p.note_id FROM placements p JOIN subtree s ON p.parent_placement_id=s.placement_id
-         ),
-         subtree_notes AS (SELECT DISTINCT note_id FROM subtree)
-         SELECT
-           (SELECT COUNT(*) FROM subtree_notes) noteCount,
-           COALESCE((SELECT SUM(LENGTH(CAST(n.title AS BLOB)) + n.content_size + LENGTH(CAST(n.properties_json AS BLOB))) FROM notes n JOIN subtree_notes sn ON sn.note_id=n.id), 0) contentBytes,
-           COALESCE((SELECT SUM(LENGTH(CAST(n.title AS BLOB)) + LENGTH(n.content_data) + LENGTH(CAST(n.properties_json AS BLOB))) FROM notes n JOIN subtree_notes sn ON sn.note_id=n.id), 0) storedContentBytes,
-           0 attachmentBytes`,
-      )
-      .get(placementId) as {
-      noteCount: number;
-      contentBytes: number;
-      storedContentBytes: number;
-      attachmentBytes: number;
-    };
-    const subtreeNoteIds = (this.store.sqlite
-      .prepare(
-        `WITH RECURSIVE subtree(id,note_id) AS (
-           SELECT id,note_id FROM placements WHERE id=?
-           UNION ALL
-           SELECT p.id,p.note_id FROM placements p JOIN subtree s ON p.parent_placement_id=s.id
-         ) SELECT DISTINCT note_id id FROM subtree`,
-      )
-      .all(placementId) as IdRow[]).map((row) => row.id as string);
-    subtree.attachmentBytes = this.attachmentBytesForNotes(subtreeNoteIds);
-
-    return {
-      note: {
-        ...own,
-        totalBytes: own.contentBytes + own.attachmentBytes,
-        storedTotalBytes: own.storedContentBytes + own.attachmentBytes,
-      },
-      subtree: {
-        ...subtree,
-        totalBytes: subtree.contentBytes + subtree.attachmentBytes,
-        storedTotalBytes: subtree.storedContentBytes + subtree.attachmentBytes,
-      },
-    };
-  }
-
-  /** Attachment ownership is derived from note JSON. Count each referenced
-   * attachment once for the requested note set, including shared images. */
-  private attachmentBytesForNotes(noteIds: string[]) {
-    const attachmentIds = new Set<string>();
-    const readNote = this.store.sqlite.prepare(
-      "SELECT content_data contentData,content_codec contentCodec,is_protected isProtected FROM notes WHERE id=?",
-    );
-    for (const noteId of noteIds) {
-      const row = readNote.get(noteId) as
-        | { contentData: Buffer; contentCodec: ContentCodec; isProtected: number }
-        | undefined;
-      if (!row || row.isProtected) continue;
-      const content = decodeStoredContent(row.contentData, row.contentCodec);
-      for (const attachmentId of attachmentIdsFromSerializedDocument(content)) attachmentIds.add(attachmentId);
+    const { sqlite } = this.store;
+    const root = sqlite.prepare("SELECT note_id id FROM placements WHERE id=?")
+      .get(placementId) as IdRow | undefined;
+    if (!root) throw new NotFoundError("Placement not found");
+    const hasAttachments = !!sqlite.prepare("SELECT 1 FROM attachments LIMIT 1").get();
+    // Read each distinct note once. SQLite can measure a BLOB without reading its payload.
+    const rows = sqlite.prepare(
+      `WITH RECURSIVE subtree(id,note_id) AS (
+         SELECT id,note_id FROM placements WHERE id=?
+         UNION SELECT p.id,p.note_id FROM placements p JOIN subtree s ON p.parent_placement_id=s.id
+       )
+       SELECT n.id, n.content_size logical, length(n.content_data) stored,
+         length(CAST(n.title AS BLOB)) + length(CAST(n.properties_json AS BLOB)) metadata,
+         CASE WHEN ? AND n.is_protected=0 AND n.type='text' THEN n.content_data END contentData,
+         n.content_codec codec
+       FROM notes n WHERE n.id IN (SELECT note_id FROM subtree)`,
+    ).iterate(placementId, Number(hasAttachments)) as Iterable<{
+      id: string; logical: number; stored: number; metadata: number;
+      contentData: Buffer | null; codec: ContentCodec;
+    }>;
+    const own = { contentBytes: 0, storedContentBytes: 0, attachmentBytes: 0 };
+    const subtree = { ...own, noteCount: 0 };
+    const sizes = new Map<string, number>();
+    const readSize = sqlite.prepare("SELECT size FROM attachments WHERE id=?");
+    for (const row of rows) {
+      const current = row.id === root.id;
+      const logical = row.logical + row.metadata;
+      const stored = row.stored + row.metadata;
+      subtree.noteCount++;
+      subtree.contentBytes += logical;
+      subtree.storedContentBytes += stored;
+      if (current) {
+        own.contentBytes = logical;
+        own.storedContentBytes = stored;
+      }
+      if (row.contentData === null) continue;
+      for (const id of readAttachmentIds(row.contentData, row.codec)) {
+        let size = sizes.get(id);
+        if (size === undefined) {
+          size = (readSize.get(id) as { size: number } | undefined)?.size ?? 0;
+          sizes.set(id, size);
+          subtree.attachmentBytes += size;
+        }
+        if (current) own.attachmentBytes += size;
+      }
     }
-    const readSize = this.store.sqlite.prepare("SELECT size FROM attachments WHERE id=?");
-    let total = 0;
-    for (const attachmentId of attachmentIds) {
-      const row = readSize.get(attachmentId) as { size: number } | undefined;
-      total += row?.size ?? 0;
-    }
-    return total;
+    const totals = <T extends typeof own>(value: T) => ({
+      ...value,
+      totalBytes: value.contentBytes + value.attachmentBytes,
+      storedTotalBytes: value.storedContentBytes + value.attachmentBytes,
+    });
+    return { note: totals(own), subtree: totals(subtree) };
   }
 
   private queueUnreferencedAttachmentCleanup() {
-    const referenced = new Set<string>();
-    const noteRows = this.store.sqlite
-      .prepare("SELECT content_data contentData,content_codec contentCodec FROM notes WHERE is_protected=0 AND type<>'code'")
-      .all() as Array<{ contentData: Buffer; contentCodec: ContentCodec }>;
-    for (const row of noteRows) {
-      const content = decodeStoredContent(row.contentData, row.contentCodec);
-      for (const attachmentId of attachmentIdsFromSerializedDocument(content)) referenced.add(attachmentId);
-    }
     const attachments = this.store.sqlite
       .prepare("SELECT id,storage_key storageKey FROM attachments")
       .all() as Array<{ id: string; storageKey: string }>;
+    if (!attachments.length) return;
+    const referenced = referencedAttachmentIds(this.store.sqlite);
     const t = now();
     for (const attachment of attachments) {
       if (referenced.has(attachment.id)) continue;
@@ -535,7 +500,7 @@ export class PlacementService extends NoteServiceBase {
       this.store.sqlite
         .prepare("UPDATE placement_deletions SET undone_at=? WHERE id=? AND undone_at IS NULL")
         .run(now(), undoId);
-      for (const noteId of snapshot.autoTrashedNoteIds) this.rebuildSearchIndex(noteId);
+      for (const noteId of snapshot.autoTrashedNoteIds) addNoteToSearchIndex(this.store.sqlite, noteId);
       recordChanges(this.store.sqlite, [
         ...snapshot.autoTrashedNoteIds.map((id: string) => ({
           entityType: "note",
