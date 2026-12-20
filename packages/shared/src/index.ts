@@ -118,7 +118,14 @@ export type NoteProperties = {
   [key: string]: unknown;
 };
 
+const importedDatesSchema = z.object({
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+export type ImportedDates = z.infer<typeof importedDatesSchema>;
+
 export const createNoteSchema = z.object({
+  importedDates: importedDatesSchema.optional(),
   title: z.string().min(1).max(500),
   parentPlacementId: z.string().nullable().optional(),
   type: z.enum(["text", "code"]).optional(),
@@ -128,6 +135,7 @@ export const createNoteSchema = z.object({
   tags: z.array(z.string().min(1).max(TAG_MAX_LENGTH)).max(TAG_MAX_COUNT).optional(),
 });
 export const updateNoteSchema = z.object({
+  importedUpdatedAt: z.string().datetime().optional(),
   title: z.string().min(1).max(500).optional(),
   /** Convert between a rich-text note and a raw-source code note. */
   type: z.enum(["text", "code"]).optional(),

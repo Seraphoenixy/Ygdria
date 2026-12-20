@@ -2,6 +2,7 @@ import { pushSyncBatches } from "./sync-batches.js";
 export { pushSyncBatches } from "./sync-batches.js";
 import type {
   GraphData,
+  ImportedDates,
   NoteContent,
   NoteResponse,
   NoteRelations,
@@ -193,6 +194,7 @@ export class YgdriaClient {
     >(`/api/v1/placements/${encodeURIComponent(id)}/children`);
   }
   createNote(body: {
+    importedDates?: ImportedDates;
     title: string;
     parentPlacementId?: string | null;
     type?: "text" | "code";
@@ -388,6 +390,7 @@ export class YgdriaClient {
   updateNote(
     id: string,
     body: {
+      importedUpdatedAt?: string;
       title?: string;
       type?: "text" | "code";
       content?: NoteContent;

@@ -60,6 +60,20 @@ describe("Markdown archive filename", () => {
 });
 
 describe("Markdown multi-note export", () => {
+  it("keeps distinct bodies for colliding root and sibling filenames", () => {
+    const archive = buildMarkdownExportArchive(
+      ["A", "a", "B?", "B:"].map((title, index) => ({
+        sourcePlacementId: String(index),
+        parentSourceId: index < 2 ? null : "0",
+        title,
+        markdown: String(index),
+      })),
+    );
+    const files = unzipSync(archive);
+    const body = (path: string) => new TextDecoder().decode(files[path]);
+    expect(["A.md", "a-2.md", "A/B_.md", "A/B_-2.md"].map(body)).toEqual(["0", "1", "2", "3"]);
+  });
+
   it("keeps multiple notes and their hierarchy in a ZIP archive", async () => {
     const archive = buildMarkdownExportArchive([
       { sourcePlacementId: "root", parentSourceId: null, title: "Root", markdown: "root body" },
@@ -176,7 +190,80 @@ it("imports a mixed file selection under the same parent and reports failures to
   }
 });
 
+it.each([true, false])("exports protected dates only when unlocked (%s)", async (unlocked) => {
+  type Options = Parameters<typeof useNoteTransfer>[0];
+  const tree = [
+    {
+      placementId: "p",
+      noteId: "n",
+      title: "",
+      position: 0,
+      parentPlacementId: null,
+      isProtected: true,
+      contentJson: "old",
+    },
+  ];
+  const dates = { createdAt: "2020-01-01T00:00:00.000Z", updatedAt: "2020-01-02T00:00:00.000Z" };
+  const getNote = vi.fn().mockResolvedValue({ ...dates, contentCiphertext: "current" });
+  const decrypt = vi.fn().mockResolvedValue({ title: "Title", content: { type: "doc" } });
+  const root = createRoot(document.createElement("div"));
+  let transfer: ReturnType<typeof useNoteTransfer>;
+  function Workspace() {
+    transfer = useNoteTransfer({
+      client: { getNote } as unknown as Options["client"],
+      session: { decrypt } as unknown as Options["session"],
+      tree,
+      unlocked,
+      locale: "en",
+      refreshTree: vi.fn(),
+      onImportComplete: vi.fn(),
+    });
+    return null;
+  }
+  const url = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test");
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  try {
+    await act(async () => root.render(createElement(Workspace)));
+    await transfer!.exportPlacements(tree, "json");
+    const blob = url.mock.calls[0][0] as Blob;
+    const { entries } = JSON.parse(await blob.text());
+    if (unlocked) {
+      expect(decrypt).toHaveBeenCalledWith("current");
+      expect(entries).toEqual([
+        expect.objectContaining({ ...dates, title: "Title", content: { type: "doc" } }),
+      ]);
+      expect(entries[0]).not.toHaveProperty("contentCiphertext");
+    } else {
+      expect(getNote).not.toHaveBeenCalled();
+      expect(decrypt).not.toHaveBeenCalled();
+      expect(entries).toEqual([]);
+    }
+  } finally {
+    url.mockRestore();
+    click.mockRestore();
+    await act(async () => root.unmount());
+  }
+});
+
 describe("HTML note-tree export", () => {
+  it("reserves the index page and handles case-insensitive collisions", () => {
+    const files = unzipSync(
+      buildHtmlExportArchive(
+        ["Index", "index"].map((title) => ({
+          noteId: title,
+          sourcePlacementId: title,
+          parentSourceId: null,
+          title,
+          type: "text",
+          content: { type: "doc", content: [] },
+        })),
+      ),
+    );
+    expect(Object.keys(files)).toEqual(
+      expect.arrayContaining(["index.html", "Index-2.html", "index-3.html"]),
+    );
+  });
+
   it("builds a navigable HTML archive with relative note links, tables, and ordered list types", () => {
     const archive = buildHtmlExportArchive([
       {
@@ -312,7 +399,7 @@ describe("HTML note-tree export", () => {
   });
 });
 
-it("remaps internal [[note:...]] references when re-importing an exported Markdown ZIP", async () => {
+it.each([true, false])("preserves legacy Markdown headings and resolves available IDs (IDs: %s)", async (hasIds) => {
   type TransferOptions = Parameters<typeof useNoteTransfer>[0];
   let seq = 0;
   const createNote = vi.fn<TransferOptions["client"]["createNote"]>(async ({ title }) => ({
@@ -345,14 +432,21 @@ it("remaps internal [[note:...]] references when re-importing an exported Markdo
 
   const archive = buildMarkdownExportArchive([
     {
-      noteId: "old-root",
+      noteId: hasIds ? "old-root" : undefined,
       sourcePlacementId: "p-root",
       parentSourceId: null,
       title: "Root",
-      markdown: "See [[note:old-child|Child]] and [[note:external-id|Outside]].",
+      markdown: [
+        "# First heading",
+        "See [[note:old-child|Child]] and [[note:external-id|Outside]].",
+        "",
+        '<table><tr><td><span data-note-id="old-child" data-note-title="In table"></span></td></tr></table>',
+        "",
+        "`[[note:old-child|literal]]`",
+      ].join("\n"),
     },
     {
-      noteId: "old-child",
+      noteId: hasIds ? "old-child" : undefined,
       sourcePlacementId: "p-child",
       parentSourceId: "p-root",
       title: "Child",
@@ -398,9 +492,14 @@ it("remaps internal [[note:...]] references when re-importing an exported Markdo
     expect(updateNote).toHaveBeenCalledTimes(2);
     const rootDoc = JSON.stringify(updateNote.mock.calls[0][1].content);
     const childDoc = JSON.stringify(updateNote.mock.calls[1][1].content);
-    expect(rootDoc).toContain('"noteId":"new-2"');
+    expect(createNote.mock.calls[1][0].parentPlacementId).toBe("pl-1");
+    expect(rootDoc).toContain(hasIds ? '"noteId":"new-2"' : '"noteId":"old-child"');
+    if (hasIds) expect(rootDoc).not.toContain('"noteId":"old-child"');
+    expect(rootDoc).toContain("In table");
+    expect(rootDoc).toContain("First heading");
+    expect(rootDoc).toContain("[[note:old-child|literal]]");
     expect(rootDoc).toContain('"noteId":"external-id"');
-    expect(childDoc).toContain('"noteId":"new-1"');
+    expect(childDoc).toContain(hasIds ? '"noteId":"new-1"' : '"noteId":"old-root"');
   } finally {
     await act(async () => root.unmount());
   }

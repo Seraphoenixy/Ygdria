@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markdownToTiptap, tiptapToMarkdown } from "./markdown.js";
+import { legacyArchiveMarkdownToTiptap, markdownToTiptap, tiptapToMarkdown } from "./markdown.js";
 import type { RichNode } from "./markdown-html.js";
 
 const doc = (...content: RichNode[]): RichNode => ({ type: "doc", content });
@@ -33,6 +33,25 @@ const canonical = (node: any): any => {
 };
 
 describe("Markdown semantic fidelity", () => {
+  it("preserves adjacent text after punctuation in bold labels", () => {
+    const label = text("范围：", [{ type: "bold" }]);
+    const source = doc(p(label, text("测试")));
+    expect(canonical(roundTrip(source))).toEqual(canonical(source));
+    const parsed = legacyArchiveMarkdownToTiptap("**范围：**测试").document;
+    expect(canonical(parsed)).toEqual(canonical(source));
+  });
+
+  it("keeps escaped asterisks and code literal in legacy archives", () => {
+    const source = doc(p(text("**范围：**测试 "), text("**原文：**示例", [{ type: "code" }])));
+    const parsed = legacyArchiveMarkdownToTiptap(tiptapToMarkdown(source).markdown).document;
+    expect(canonical(parsed)).toEqual(canonical(source));
+  });
+
+  it("keeps text directly under a legacy list", () => {
+    const source = doc({ type: "orderedList", attrs: { start: 2 }, content: [text("验证项")] });
+    expect(tiptapToMarkdown(source).markdown.trim()).toBe("2. 验证项");
+  });
+
   it("preserves an audit table with a merged title, nested tasks and sparse evidence cells across repeated exports", () => {
     const source = markdownToTiptap([
       "<table><tr><th colspan=\"3\"><p>过程审计</p></th></tr>",

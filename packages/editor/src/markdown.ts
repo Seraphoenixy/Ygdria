@@ -69,7 +69,7 @@ function protectTableNoteReferences(source: string): string {
 
 // Lex extensions respect code boundaries. Whole-source replacements would
 // accidentally interpret formulas/references inside fenced or inline code.
-const parser = new Marked({
+const createParser = () => new Marked({
   extensions: [
     {
       name: "ygdriaMathBlock",
@@ -166,6 +166,30 @@ const parser = new Marked({
   ],
 });
 
+const parser = createParser();
+
+// 旧版归档会转义正文中的星号，未转义的双星号表示粗体。中文标点紧邻
+// 后续文字时，标准 Markdown 可能把结束分隔符作为正文。仅在旧归档内识别。
+const legacyArchiveParser = createParser().use({
+  extensions: [
+    {
+      name: "ygdriaArchiveBold",
+      level: "inline",
+      start: (src) => src.indexOf("**"),
+      tokenizer(src) {
+        const match = /^\*\*((?:\\[^\n]|[^*\\\n])+)\*\*/.exec(src);
+        if (match)
+          return {
+            type: "strong",
+            raw: match[0],
+            text: match[1],
+            tokens: this.lexer.inlineTokens(match[1]),
+          };
+      },
+    },
+  ],
+});
+
 /** Append imported nodes without changing the existing document or attributes. */
 export function appendTiptapDocument(existing: NoteContent, imported: NoteContent): NoteContent {
   return { ...existing, content: [...(existing.content ?? []), ...(imported.content ?? [])] };
@@ -203,6 +227,14 @@ function sanitizeTiptapNodes(nodes: RichNode[]): RichNode[] {
 }
 
 export function markdownToTiptap(markdown: string): ConversionResult {
+  return parseMarkdown(markdown, parser);
+}
+
+export function legacyArchiveMarkdownToTiptap(markdown: string): ConversionResult {
+  return parseMarkdown(markdown, legacyArchiveParser);
+}
+
+function parseMarkdown(markdown: string, lexer: Marked): ConversionResult {
   const warnings: string[] = [];
   let source = markdown.replace(/\r\n?/g, "\n").trim();
   const frontMatter: Record<string, unknown> = {};
@@ -215,7 +247,7 @@ export function markdownToTiptap(markdown: string): ConversionResult {
     source = source.slice(fm[0].length);
   }
   source = protectTableNoteReferences(source);
-  const rawContent = parser.lexer(source).flatMap((token) => markdownTokenToNodes(token, warnings));
+  const rawContent = lexer.lexer(source).flatMap((token) => markdownTokenToNodes(token, warnings));
   const content = sanitizeTiptapNodes(rawContent);
   return {
     document: {
@@ -409,6 +441,9 @@ export function tiptapToMarkdown(document: NoteContent): { markdown: string; war
     return children.some(
       (child, i) =>
         needsHtml(child) ||
+        (child.marks?.some((mark) => mark.type === "bold" || mark.type === "italic") &&
+          /[\p{P}\p{S}]$/u.test(child.text ?? "") &&
+          /^[\p{L}\p{N}]/u.test(children[i + 1]?.text ?? "")) ||
         (i > 0 && Boolean(child.marks?.length) && Boolean(children[i - 1].marks?.length)),
     );
   };
@@ -481,7 +516,10 @@ export function tiptapToMarkdown(document: NoteContent): { markdown: string; war
                   : node.type === "taskList"
                     ? `- [${item.attrs?.checked ? "x" : " "}] `
                     : "- ";
-              const content = (item.content ?? []).map(render).join("").trimEnd();
+              // 早期文档可能直接在列表下保存文本节点。
+              const content = (
+                item.type === "text" ? render(item) : (item.content ?? []).map(render).join("")
+              ).trimEnd();
               const lines = content.split("\n");
               const indent = node.type === "orderedList" ? marker.length : 2;
               return (

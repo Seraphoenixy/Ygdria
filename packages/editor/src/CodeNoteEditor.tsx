@@ -7,7 +7,7 @@ import { deleteSelection, newlineInCode } from "@tiptap/pm/commands";
 import { Plugin, TextSelection, type Command } from "@tiptap/pm/state";
 import type { Node as DocumentNode } from "@tiptap/pm/model";
 import { parseDocument } from "htmlparser2";
-import { YgdriaCodeBlock } from "./CodeBlock.js";
+import { YgdriaCodeBlock, setEditorEditable } from "./CodeBlock.js";
 import { SearchReplace, SearchReplaceBar } from "./SearchReplaceBar.js";
 import { useEditorSearch } from "./useEditorSearch.js";
 
@@ -215,7 +215,7 @@ export function CodeNoteEditor({
   });
 
   useLayoutEffect(() => {
-    if (editor && !editor.isDestroyed) editor.setEditable(!readOnly, false);
+    if (editor && !editor.isDestroyed) setEditorEditable(editor, !readOnly);
   }, [editor, readOnly]);
 
   useLayoutEffect(() => {

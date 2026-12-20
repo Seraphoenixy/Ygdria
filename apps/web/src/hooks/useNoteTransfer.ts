@@ -1,13 +1,21 @@
 import { useRef } from "react";
 import { unzipSync, zipSync } from "fflate";
 import type { YgdriaClient } from "@ygdria/api-client";
-import { SYSTEM_ROOT_PLACEMENT_ID, type NoteContent } from "@ygdria/shared";
-import { markdownToTiptap, tiptapToMarkdown } from "@ygdria/editor/markdown";
+import { noteContentSchema, SYSTEM_ROOT_PLACEMENT_ID, type NoteContent } from "@ygdria/shared";
+import {
+  legacyArchiveMarkdownToTiptap,
+  markdownToTiptap,
+  tiptapToMarkdown,
+} from "@ygdria/editor/markdown";
 import { t, type Locale } from "../lib/i18n";
 import { readSettings, type StoredSettings } from "../features/settings/settingsStore";
 import { parseFrontMatter } from "../lib/frontMatter";
 import { mapWithConcurrency } from "../lib/map-with-concurrency";
 import { treeIndex } from "../lib/tree-index";
+import { archivePath, archivePreviewNotes, exportNoteArchive } from "../lib/noteArchive";
+import { assetDirectory } from "../lib/archiveAssets";
+import { importNoteArchive } from "../lib/importNoteArchive";
+import { remapArchiveReferences } from "../lib/archiveReferences";
 import {
   buildHtmlExportArchive,
   buildSingleHtmlExportDocument,
@@ -110,15 +118,17 @@ function markdownArchiveBaseName(title: string, fallback: string, usedNames: Set
   const baseName = markdownDownloadFilename(title).replace(/\.md$/i, "") || fallback;
   let candidate = baseName;
   let suffix = 2;
-  while (usedNames.has(candidate)) candidate = `${baseName}-${suffix++}`;
-  usedNames.add(candidate);
+  while (usedNames.has(candidate.toLowerCase())) candidate = `${baseName}-${suffix++}`;
+  usedNames.add(candidate.toLowerCase());
   return candidate;
 }
 
 /** Build a Markdown ZIP that the existing ZIP importer can restore as a tree. */
-export function buildMarkdownExportArchive(notes: readonly MarkdownExportNote[]) {
+export function buildMarkdownExportArchive(
+  notes: readonly MarkdownExportNote[],
+  files: Record<string, Uint8Array> = {},
+) {
   const encoder = new TextEncoder();
-  const files: Record<string, Uint8Array> = {};
   const exportedIds = new Set(notes.map((note) => note.sourcePlacementId));
   const childrenByParent = new Map<string | null, MarkdownExportNote[]>();
   for (const note of notes) {
@@ -136,6 +146,7 @@ export function buildMarkdownExportArchive(notes: readonly MarkdownExportNote[])
     const baseName = markdownArchiveBaseName(note.title, `note-${note.sourcePlacementId.slice(0, 8)}`, siblingNames);
     files[`${basePath}${baseName}.md`] = encoder.encode(note.markdown);
     const children = childrenByParent.get(note.sourcePlacementId) ?? [];
+    const childNames = new Set<string>();
     return {
       ...(note.noteId ? { noteId: note.noteId } : {}),
       title: note.title,
@@ -143,14 +154,15 @@ export function buildMarkdownExportArchive(notes: readonly MarkdownExportNote[])
       ...(children.length > 0
         ? {
             dirFileName: baseName,
-            children: children.map((child) => buildNode(child, `${basePath}${baseName}/`, new Set())),
+            children: children.map((child) => buildNode(child, `${basePath}${baseName}/`, childNames)),
           }
         : {}),
     };
   };
 
+  const rootNames = new Set<string>([assetDirectory]);
   const manifest = {
-    files: (childrenByParent.get(null) ?? []).map((note) => buildNode(note, "", new Set())),
+    files: (childrenByParent.get(null) ?? []).map((note) => buildNode(note, "", rootNames)),
   };
   files["!!!meta.json"] = encoder.encode(JSON.stringify(manifest, null, 2));
   return zipSync(files);
@@ -180,18 +192,6 @@ function replaceImportedNoteLinks(
     return target ? `[[note:${target.id}|${label || target.title}]]` : matched;
   });
   return result;
-}
-
-function remapImportedNoteReferences(markdown: string, remappedIds: Map<string, string>) {
-  if (!remappedIds.size || !markdown.includes("[[note:")) return markdown;
-  return markdown.replace(
-    /(!?)\[\[note:([^|\]]+)(?:\|([^\]]+))?\]\]/g,
-    (matched, embed, noteId, label) => {
-      const mapped = remappedIds.get(noteId);
-      if (!mapped) return matched;
-      return label !== undefined ? `${embed}[[note:${mapped}|${label}]]` : `${embed}[[note:${mapped}]]`;
-    },
-  );
 }
 
 async function attemptImport(summary: ImportSummary, label: string, unit: () => Promise<void>) {
@@ -254,8 +254,11 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
       return pending;
     };
     const notes = await mapWithConcurrency(exportable, 10, async (placement: TreePlacement) => {
-      if (placement.isProtected && placement.contentJson) {
-        const payload = await session.decrypt<ProtectedPayload>(placement.contentJson);
+      const note = await fetchNoteDeduped(placement.noteId);
+      if (placement.isProtected) {
+        const ciphertext = note.contentCiphertext ?? placement.contentJson;
+        if (!ciphertext) throw new Error("Missing protected content: " + placement.noteId);
+        const payload = await session.decrypt<ProtectedPayload>(ciphertext);
         return {
           sourcePlacementId: placement.placementId,
           parentSourceId: rootIds.has(placement.placementId) ? null : placement.parentPlacementId,
@@ -265,7 +268,9 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
             id: placement.noteId,
             title: payload.title,
             type: "text" as const,
-            content: payload.content,
+            content: noteContentSchema.parse(payload.content),
+            createdAt: note.createdAt,
+            updatedAt: note.updatedAt,
             isProtected: true as const,
           },
         };
@@ -273,11 +278,16 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
       return {
         sourcePlacementId: placement.placementId,
         parentSourceId: rootIds.has(placement.placementId) ? null : placement.parentPlacementId,
-        note: await fetchNoteDeduped(placement.noteId),
+        note,
       };
     });
+    const archiveFiles: Record<string, Uint8Array> = {};
+    const archive = format === "json" || notes.length > 1
+      ? await exportNoteArchive(client, notes, format === "json" ? undefined : archiveFiles)
+      : undefined;
+    const pages = archive && format !== "json" ? archivePreviewNotes(archive) : notes;
     if (format === "html") {
-      const htmlNotes: HtmlExportNote[] = notes.map(({ sourcePlacementId, parentSourceId, note }) => ({
+      const htmlNotes: HtmlExportNote[] = pages.map(({ sourcePlacementId, parentSourceId, note }) => ({
         noteId: note.id,
         sourcePlacementId,
         parentSourceId,
@@ -291,7 +301,7 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
         expandOutline: t(locale, "htmlExpandOutline"),
       };
       const htmlArchive =
-        htmlNotes.length > 1 ? buildHtmlExportArchive(htmlNotes, htmlLabels) : undefined;
+        htmlNotes.length > 1 ? buildHtmlExportArchive(htmlNotes, htmlLabels, archiveFiles) : undefined;
       const archiveFilename = markdownArchiveFilename(htmlNotes);
       const htmlContents: BlobPart = htmlArchive
         ? htmlArchive.buffer instanceof ArrayBuffer
@@ -317,7 +327,7 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
 
     const markdownNotes = format === "json"
       ? []
-      : await Promise.all(notes.map(async ({ sourcePlacementId, parentSourceId, note }) => ({
+      : await Promise.all(pages.map(async ({ sourcePlacementId, parentSourceId, note }) => ({
           noteId: note.id,
           sourcePlacementId,
           parentSourceId,
@@ -330,12 +340,12 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
               : tiptapToMarkdown(note.content as NoteContent).markdown,
         })));
     const markdownArchive = format === "markdown" && markdownNotes.length > 1
-      ? buildMarkdownExportArchive(markdownNotes)
+      ? buildMarkdownExportArchive(markdownNotes, archiveFiles)
       : undefined;
     // Name the zip after the exported top-level note (see markdownArchiveFilename).
     const archiveFilename = markdownArchiveFilename(markdownNotes);
     const contents = format === "json"
-      ? JSON.stringify({ entries: notes.map(({ sourcePlacementId, parentSourceId, note }) => ({ sourcePlacementId, parentSourceId, title: note.title, content: note.content })) }, null, 2)
+      ? JSON.stringify(archive)
       : markdownArchive ?? markdownNotes[0]?.markdown ?? "";
     const blob = new Blob([contents], {
       type: format === "json" ? "application/json" : markdownArchive ? "application/zip" : "text/markdown",
@@ -383,9 +393,24 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
     if (filename.endsWith(".zip")) {
       const files = unzipSync(new Uint8Array(await file.arrayBuffer()));
       const decoder = new TextDecoder();
+      if (files[archivePath]) {
+        const archive = JSON.parse(decoder.decode(files[archivePath]));
+        return importNoteArchive(client, archive, files, importTargetPlacementId, summary);
+      }
       const triliumMeta = files["!!!meta.json"];
       if (triliumMeta) {
         const meta = JSON.parse(decoder.decode(triliumMeta)) as { files?: any[] };
+        // 旧版 Ygdria 仅写入 files 树，正文首个标题属于原文。Trilium 另有格式元数据。
+        const legacyYgdria =
+          Object.keys(meta).length === 1 &&
+          meta.files?.every(
+            (root) =>
+              typeof root.title === "string" &&
+              typeof root.dataFileName === "string" &&
+              /\.md$/i.test(root.dataFileName) &&
+              !("type" in root) &&
+              !("attachments" in root),
+          );
         const importedNotes = new Map<string, { id: string; title: string }>();
         const remappedNoteIds = new Map<string, string>();
         const pendingContent: Array<{ source: any; note: any; basePath: string; body: string }> = [];
@@ -397,7 +422,7 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
             // link rewriting and the content upload below.
             const parsed = parseFrontMatter(decoder.decode(files[`${basePath}${source.dataFileName}`]));
             tags = parsed.data.tags;
-            body = parsed.body.replace(/^\s*#\s+[^\r\n]+\r?\n+/, "");
+            body = legacyYgdria ? parsed.body : parsed.body.replace(/^\s*#\s+[^\r\n]+\r?\n+/, "");
           }
           const note = await createImportedNote({
             title: source.title || t(locale, "untitledNote"),
@@ -436,7 +461,6 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
           let markdown = fencedBody;
           if (markdown) {
             markdown = replaceImportedNoteLinks(markdown, files, basePath, importedNotes);
-            markdown = remapImportedNoteReferences(markdown, remappedNoteIds);
             const attachmentRefs = [...markdown.matchAll(attachmentReferencePattern())];
             const replacementUrls = new Map<string, string>();
             for (const match of attachmentRefs) {
@@ -455,9 +479,10 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
               return url ? matched.replace(reference, url) : matched;
             });
           }
+          const parse = legacyYgdria ? legacyArchiveMarkdownToTiptap : markdownToTiptap;
           if (markdown.trim())
             await client.updateNote(note.id, {
-              content: markdownToTiptap(markdown).document,
+              content: remapArchiveReferences(parse(markdown).document, remappedNoteIds),
               expectedVersion: note.version,
             });
         };
@@ -506,6 +531,9 @@ export function useNoteTransfer({ client, tree, locale, refreshTree, session, un
       }
     } else if (filename.endsWith(".json")) {
       const parsed = JSON.parse(await file.text()) as { notes?: Array<{ title: string; content?: any }>; entries?: Array<{ sourcePlacementId: string; parentSourceId: string | null; title: string; content?: any }> };
+      if ("format" in parsed && parsed.format === "ygdria") {
+        return importNoteArchive(client, parsed, undefined, importTargetPlacementId, summary);
+      }
       const importedParents = new Map<string, string | undefined>();
       for (const item of parsed.entries ?? []) {
         await attempt(item.title || item.sourcePlacementId, async () => {

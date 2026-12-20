@@ -20,7 +20,7 @@ import type { NoteContent } from "@ygdria/shared";
 import { hasPastedContent, normalizePastedHtml, pasteClipboardHtml } from "./clipboard.js";
 import { markdownToTiptap, tiptapToMarkdown } from "./markdown.js";
 import { orderedListType } from "./markdown-html.js";
-import { YgdriaCodeBlock } from "./CodeBlock.js";
+import { YgdriaCodeBlock, setEditorEditable } from "./CodeBlock.js";
 import { SearchReplace, SearchReplaceBar } from "./SearchReplaceBar.js";
 import { useEditorSearch } from "./useEditorSearch.js";
 import { Redacted } from "./Redacted.js";
@@ -540,7 +540,7 @@ export function YgdriaEditor({
   // Keep one editor instance across mode changes so the just-edited document
   // remains visible while its asynchronous save updates the query cache.
   useLayoutEffect(() => {
-    editor?.setEditable(!readOnly, false);
+    if (editor && !editor.isDestroyed) setEditorEditable(editor, !readOnly);
     if (readOnly) setContextMenu(null);
   }, [editor, readOnly]);
   useLayoutEffect(() => {

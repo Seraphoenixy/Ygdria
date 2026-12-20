@@ -1,4 +1,5 @@
 import { zipSync } from "fflate";
+import { assetDirectory } from "./archiveAssets";
 import type { NoteContent } from "@ygdria/shared";
 import { richNodeToHtml, type RichNode } from "@ygdria/editor/markdown";
 
@@ -57,8 +58,8 @@ function uniqueBaseName(title: string, fallback: string, usedNames: Set<string>)
   const baseName = safeBaseName(title) || fallback;
   let candidate = baseName;
   let suffix = 2;
-  while (usedNames.has(candidate)) candidate = `${baseName}-${suffix++}`;
-  usedNames.add(candidate);
+  while (usedNames.has(candidate.toLowerCase())) candidate = `${baseName}-${suffix++}`;
+  usedNames.add(candidate.toLowerCase());
   return candidate;
 }
 
@@ -819,10 +820,10 @@ export function buildSingleHtmlExportDocument(
 export function buildHtmlExportArchive(
   notes: readonly HtmlExportNote[],
   labels?: HtmlExportLabels,
+  files: Record<string, Uint8Array> = {},
 ): Uint8Array {
   const resolvedLabels: Required<HtmlExportLabels> = { ...DEFAULT_LABELS, ...labels };
   const encoder = new TextEncoder();
-  const files: Record<string, Uint8Array> = {};
   files["assets/style.css"] = encoder.encode(SHARED_STYLES);
 
   const exportedIds = new Set(notes.map((n) => n.sourcePlacementId));
@@ -866,7 +867,7 @@ export function buildHtmlExportArchive(
     return entry;
   };
 
-  const rootNames = new Set<string>();
+  const rootNames = new Set<string>(["index", assetDirectory]);
   const roots = (childrenByParent.get(null) ?? []).map((root) =>
     assignPaths(root, "", rootNames, []),
   );

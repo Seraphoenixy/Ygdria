@@ -170,7 +170,41 @@ PUT /etapi/notes/:id/content
 
 `PUT` 的 `Content-Type: text/markdown` 会走：Markdown 解析 → Tiptap JSON Schema → 纯文本提取 → 修订 + FTS 更新。`Content-Type: application/json` 接受经过校验的 Tiptap JSON。
 
-ZIP 导入在客户端解压：子目录会转换为笔记层级，Markdown 文件成为对应子笔记。Markdown 的相对图片引用会上传为该笔记附件，并改写为 `/api/v1/attachments/:id` URL。附件写入使用 `POST /api/v1/attachments/by-hash/:hash`；`GET /api/v1/attachments/:id` 返回附件字节流。
+### 客户端笔记树归档
+
+多篇笔记导出为 Markdown ZIP 或 HTML ZIP 时，压缩包中的 `!!!ygdria.json` 保存原生笔记树。
+JSON 导出直接使用同一格式。导入完整 ZIP 时优先读取这份清单，修改包内的 Markdown
+或 HTML 页面不会改变导入的正文。单篇 Markdown 或 HTML 下载只提供对应格式的文件。
+需要保留单篇笔记的原生结构时可选 JSON。
+
+- `format: "ygdria"`、`version: 1` 标识归档格式。`entries` 按树中顺序保存位置、父位置、笔记 ID、
+  标题、类型、正文、代码语言及可用的创建和修改时间。富文本使用 Tiptap JSON。归档不包含标签和修订历史。
+- 导入时创建新的笔记与位置。同一笔记的多个位置共享正文。引用目标在导入范围内时，
+  `noteReference` 使用新 ID，范围外的目标保留原 ID。目标库缺少范围外笔记时，原引用无法打开。
+- `assets` 记录正文图片引用的本地附件。ZIP 将图片保存到 `!!!assets/<附件文件名>`，
+  Markdown 和 HTML 按所在目录使用相对路径。多个位置引用同一附件时只写入一份。
+  文件名中的路径分隔符和非法字符替换为下划线，重名时在扩展名前依次添加 `-2`、`-3`。
+  清单的 `path` 记录 ZIP 内路径，`filename` 保留附件原名，重新导入时使用原名。
+  旧版清单没有 `path` 时按 `!!!assets/<id>` 读取。JSON 使用 Base64。
+  导入时校验 SHA-256，上传后重写图片地址。缺少源附件记录时，清单标记 `missing: true`，
+  保留原地址和图片属性。单个附件上传失败时，导入结果列出失败文件，正文保留该图片原地址，
+  其他附件和正文继续写入。外部图片保留 URL。受保护笔记在会话锁定时跳过，
+  解锁后导出明文及创建、修改时间。
+- `POST /api/v1/notes` 可传 `importedDates`，包含 ISO 8601 UTC 字符串 `createdAt` 和 `updatedAt`。
+  富文本先创建空笔记以分配 ID，保留原创建时间。空笔记的修改时间默认使用原创建时间。
+  如果源笔记两项时间相同，空笔记的修改时间临时提前 1 毫秒，正文写入后恢复原值。首次
+  `PATCH /api/v1/notes/:id` 写入正文时传入 `expectedVersion` 和 `importedUpdatedAt`。
+  仅当空笔记版本为 1、原修改时间晚于当前记录时间且未超过服务端时间时才恢复该修改时间。
+  同步仍按严格递增的修改时间判定先后，后续编辑使用服务端时间。
+
+没有原生清单的旧版 Markdown ZIP 通过 `!!!meta.json` 恢复目录。
+清单包含原笔记 ID 时可映射树内引用。缺少原笔记 ID 的旧版 Markdown ZIP 和 JSON
+保留正文中的原引用，无法根据位置 ID 推断引用目标。
+旧版 Ygdria 文件会保留正文首个一级标题，并按导出时的双星号标记恢复紧接中文标点的粗体。
+当前导出遇到可能与相邻文字混淆的强调分隔符时使用 HTML，列表下直接保存的文本按列表项输出。普通 ZIP
+按子目录及 Markdown 文件创建笔记。相对图片引用会上传为附件，并改写为
+`/api/v1/attachments/:id`。附件写入使用 `POST /api/v1/attachments/by-hash/:hash`，
+`GET /api/v1/attachments/:id` 返回附件字节流。
 
 ## 3. Markdown 约定
 

@@ -24,6 +24,7 @@ import {
   CALENDAR_NOTE_ID,
   CALENDAR_PLACEMENT_ID,
   attachmentIdsFromDocument,
+  type ImportedDates,
   type NoteContent,
 } from "@ygdria/shared";
 import { readCodeLanguage, readTags, codeProperties, tagsProperties } from "./properties-utils.js";
@@ -136,6 +137,7 @@ export class ConflictError extends Error {
 export class NoteServiceBase {
   constructor(protected store: Store) {}
   create(input: {
+    importedDates?: ImportedDates;
     title: string;
     parentPlacementId?: string | null;
     type?: "text" | "code";
@@ -156,6 +158,14 @@ export class NoteServiceBase {
     this.assertParent(parentPlacementId);
     this.assertCanUseAsNormalParent(parentPlacementId);
     const rawContent = noteType === "code" ? code : JSON.stringify(document);
+    // 富文本先创建空笔记以分配引用目标。首次写入正文时，修改时间必须严格递增。
+    const dates = input.importedDates;
+    const created = dates ? Date.parse(dates.createdAt) : t;
+    const updated = dates ? Date.parse(dates.updatedAt) : t;
+    const validDates = created >= 0 && created <= updated && updated <= t;
+    const placeholder = dates !== undefined && noteType === "text" && input.content === undefined;
+    // 源时间相同时仅把空占位的修改时间提前 1 ms。同步端保留首次收到的创建时间。
+    const initialUpdated = placeholder ? Math.min(created, updated - 1) : updated;
     const stored = encodeDocumentContent(rawContent);
     const propsJson =
       noteType === "code"
@@ -183,8 +193,8 @@ export class NoteServiceBase {
           propsJson,
           1,
           null,
-          t,
-          t,
+          validDates ? created : t,
+          validDates ? initialUpdated : t,
         );
       this.store.sqlite
         .prepare("INSERT INTO placements VALUES (?,?,?,?,?,?)")
@@ -416,6 +426,7 @@ export class NoteServiceBase {
   update(
     noteId: string,
     input: {
+      importedUpdatedAt?: string;
       title?: string;
       type?: "text" | "code";
       content?: NoteContent;
@@ -546,7 +557,25 @@ export class NoteServiceBase {
     const previousHash = next === undefined ? undefined : hash(previous);
     const nextHash = next === undefined ? undefined : hash(next);
     const contentChanged = nextHash !== previousHash;
-    if (!contentChanged && title === old.title && !languageChanged && input.tags === undefined)
+    const importedTime =
+      input.importedUpdatedAt &&
+      old.version === 1 &&
+      !code &&
+      input.content &&
+      (old.createdAt === old.updatedAt ||
+        Date.parse(old.createdAt) === Date.parse(old.updatedAt) + 1) &&
+      JSON.stringify(previous) === JSON.stringify(emptyDocument)
+        ? Date.parse(input.importedUpdatedAt)
+        : undefined;
+    const restoreTime =
+      importedTime !== undefined &&
+      importedTime > Date.parse(old.updatedAt) &&
+      importedTime <= t;
+    const updatedAt = restoreTime ? importedTime : t;
+    if (
+      !restoreTime && !contentChanged && title === old.title &&
+      !languageChanged && input.tags === undefined
+    )
       return old;
 
     const { sqlite } = this.store;
@@ -575,7 +604,7 @@ export class NoteServiceBase {
         ).run(
           title, stored.data, stored.codec, stored.size, nextHash,
           typeof next === "string" ? next : plainText(next),
-          properties, t, noteId, input.expectedVersion,
+          properties, updatedAt, noteId, input.expectedVersion,
         );
         if (!updated.changes) throw new ConflictError();
         if (typeof next !== "string" && typeof previous !== "string") {
@@ -585,7 +614,7 @@ export class NoteServiceBase {
       } else {
         const updated = sqlite.prepare(
           "UPDATE notes SET title=?,properties_json=?,version=version+1,updated_at=? WHERE id=? AND version=? AND deleted_at IS NULL",
-        ).run(title, properties, t, noteId, input.expectedVersion);
+        ).run(title, properties, updatedAt, noteId, input.expectedVersion);
         if (!updated.changes) throw new ConflictError();
       }
       addNoteToSearchIndex(sqlite, noteId);

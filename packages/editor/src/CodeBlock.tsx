@@ -45,6 +45,25 @@ function allDecorations(doc: Parameters<typeof findChildren>[0]) {
 
 const highlightPluginKey = new PluginKey<DecorationSet>("ygdria-code-highlighting");
 const pendingHighlights = new WeakMap<Editor, Set<number>>();
+const editableListeners = new WeakMap<Editor, Set<() => void>>();
+
+/** Store read-only state and notify mounted node views before the next paint. */
+export function setEditorEditable(editor: Editor, editable: boolean) {
+  editor.setEditable(editable, false);
+  editableListeners.get(editor)?.forEach((listener) => listener());
+}
+
+function subscribeEditorEditable(editor: Editor, listener: () => void) {
+  let listeners = editableListeners.get(editor);
+  if (!listeners) {
+    listeners = new Set();
+    editableListeners.set(editor, listeners);
+  }
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
 function highlightNearby(editor: Editor, pos: number) {
   let pending = pendingHighlights.get(editor);
@@ -140,9 +159,13 @@ function CodeBlockNodeView({ node, updateAttributes, editor, getPos }: NodeViewP
     if (!active) return;
     const syncEditable = () => setEditable(editor.isEditable);
     syncEditable();
+    const unsubscribe = subscribeEditorEditable(editor, syncEditable);
     const observer = new MutationObserver(syncEditable);
     observer.observe(editor.view.dom, { attributes: true, attributeFilter: ["contenteditable"] });
-    return () => observer.disconnect();
+    return () => {
+      unsubscribe();
+      observer.disconnect();
+    };
   }, [active, editor]);
   useLayoutEffect(() => {
     const pre = codePreRef.current;
