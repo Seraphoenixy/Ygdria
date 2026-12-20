@@ -39,6 +39,9 @@ async function capture(name, width, height) {
     show: false,
     webPreferences: { offscreen: true, sandbox: true, backgroundThrottling: false },
   });
+  // Windows clamps the initial window size to the display work area; resizing after creation
+  // restores the requested viewport on machines whose screen is smaller than the scene.
+  win.setContentSize(width, height, false);
   try {
     const errors = [];
     win.webContents.on("console-message", (details) => {
