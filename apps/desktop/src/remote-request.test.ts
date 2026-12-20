@@ -1,6 +1,46 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createServer } from "node:http";
-import { readRemoteResponse } from "./remote-request.js";
+import { readRemoteResponse, readRemoteResponseForIpc } from "./remote-request.js";
+
+it("preserves the preload request contract for transport failures and HTTP responses", async () => {
+  const exposeInMainWorld = vi.fn();
+  const invoke = vi.fn();
+  vi.doMock("electron", () => ({
+    contextBridge: { exposeInMainWorld },
+    ipcRenderer: { invoke },
+  }));
+  try {
+    await import("./preload.js");
+    const { remote } = exposeInMainWorld.mock.calls[0][1];
+    const init = { method: "GET", path: "/api/v1/sync/changes" };
+    const message = "Remote request failed (UND_ERR_CONNECT_TIMEOUT)";
+    invoke.mockResolvedValueOnce({ transportError: message });
+    await expect(remote.request(init)).rejects.toThrow(message);
+    expect(invoke).toHaveBeenCalledWith("ygdria:remote:request", init);
+    const response = { status: 401, body: {}, headers: {}, isBinary: false };
+    invoke.mockResolvedValueOnce(response);
+    await expect(remote.request(init)).resolves.toEqual(response);
+  } finally {
+    vi.doUnmock("electron");
+  }
+});
+
+it("returns only the transport code over IPC without logging or rejecting the invocation", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(globalThis, "fetch").mockRejectedValue(
+    new Error("private endpoint", { cause: { code: "UND_ERR_CONNECT_TIMEOUT" } }),
+  );
+  try {
+    await expect(readRemoteResponseForIpc("https://sync.example.test", {}, 100)).resolves.toEqual({
+      transportError: "Remote request failed (UND_ERR_CONNECT_TIMEOUT)",
+    });
+    expect(warn).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
 
 describe("remote response deadline", () => {
   for (const contentType of ["application/json", "application/octet-stream"]) {

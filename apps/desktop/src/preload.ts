@@ -36,17 +36,22 @@ contextBridge.exposeInMainWorld("ygdria", {
       ipcRenderer.invoke("ygdria:remote:disconnect") as Promise<boolean>,
     test: (serverUrl: string, timeoutSeconds: number) =>
       ipcRenderer.invoke("ygdria:remote:test", serverUrl, timeoutSeconds) as Promise<boolean>,
-    request: (init: {
+    request: async (init: {
       method: string;
       path: string;
       body?: string | ArrayBuffer;
       headers?: Record<string, string>;
-    }) =>
-      ipcRenderer.invoke("ygdria:remote:request", init) as Promise<{
-        status: number;
-        body: unknown;
-        headers: Record<string, string>;
-        isBinary: boolean;
-      }>,
+    }) => {
+      const result:
+        | {
+            status: number;
+            body: unknown;
+            headers: Record<string, string>;
+            isBinary: boolean;
+          }
+        | { transportError: string } = await ipcRenderer.invoke("ygdria:remote:request", init);
+      if ("transportError" in result) throw new Error(result.transportError);
+      return result;
+    },
   },
 });

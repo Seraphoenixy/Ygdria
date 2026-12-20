@@ -15,3 +15,19 @@ export async function readRemoteResponse(url: string, init: RequestInit, timeout
     clearTimeout(timeout);
   }
 }
+
+// Electron logs every rejected IPC invocation. Return transport failures as data
+// so the renderer can report a single failure after the request retries finish.
+export async function readRemoteResponseForIpc(url: string, init: RequestInit, timeoutMs: number) {
+  try {
+    return await readRemoteResponse(url, init, timeoutMs);
+  } catch (error) {
+    const cause = error instanceof Error ? error.cause : undefined;
+    const code = cause && typeof cause === "object" && "code" in cause ? String(cause.code) : "";
+    const transportError =
+      error instanceof Error && error.message.startsWith("Remote request timed out")
+        ? error.message
+        : `Remote request failed${code ? ` (${code})` : ""}`;
+    return { transportError };
+  }
+}

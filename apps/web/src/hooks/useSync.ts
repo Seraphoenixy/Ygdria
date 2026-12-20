@@ -71,6 +71,8 @@ export type SyncConflict = {
 };
 
 const DESKTOP_ONBOARDING_COMPLETE_KEY = "ygdria.desktop-onboarding-complete";
+const SYNC_POLL_MS = 15_000;
+const SYNC_BACKOFF_MS = [30_000, 60_000, 120_000, 300_000];
 
 /** Notes provisioned by every database; they are never mergeable content. */
 const SYSTEM_NOTE_IDS = new Set([SYSTEM_ROOT_NOTE_ID, SYSTEM_TRASH_NOTE_ID, CALENDAR_NOTE_ID]);
@@ -167,6 +169,8 @@ export function shouldAutoSync(opts: AutoSyncOptions): boolean {
 }
 
 function isRetryableSyncTransportError(error: unknown) {
+  if (error instanceof Error && "statusCode" in error) return false;
+  if (isRemoteConnectTimeout(error)) return true;
   const message = error instanceof Error ? error.message : String(error);
   return /remote request failed|remote proxy request failed|fetch failed|failed to fetch|network error|econnreset|econnrefused|eai_again|enotfound|etimedout|connect timeout|timed out|socket hang up/i.test(message);
 }
@@ -260,6 +264,23 @@ export function useSync({
   // Synchronous lock shared by every sync entry point, including the manual,
   // bootstrap and auto-sync paths.
   const syncLockRef = useRef(false);
+  const pollRetry = useRef({ failures: 0, until: 0 });
+  const schedulePoll = useRef<((delay: number) => void) | undefined>(undefined);
+  useEffect(() => {
+    pollRetry.current = { failures: 0, until: 0 };
+  }, [activeSyncPeer]);
+  const finishSyncRound = useCallback((error?: unknown) => {
+    if (!isDesktopApp || remoteClient !== remoteClientRef.current) return;
+    const { failures } = pollRetry.current;
+    if (error !== undefined && isRetryableSyncTransportError(error)) {
+      const delay = SYNC_BACKOFF_MS[Math.min(failures, SYNC_BACKOFF_MS.length - 1)];
+      pollRetry.current = { failures: failures + 1, until: Date.now() + delay };
+      schedulePoll.current?.(delay);
+    } else if (failures) {
+      pollRetry.current = { failures: 0, until: 0 };
+      schedulePoll.current?.(SYNC_POLL_MS);
+    }
+  }, [isDesktopApp, remoteClient]);
   // Temporary read positions never acknowledge skipped rows to either database.
   const heldPages = useRef(new Map<string, { base: number; cursor: number; ids: Set<string> }>());
   const overlappingEdits = useRef(new Map<string, Map<string, RejectedSyncChange>>());
@@ -1148,7 +1169,13 @@ export function useSync({
       }
       showSyncComplete();
     })()
+      .then(() => {
+        if (syncEpoch === syncEpochRef.current && authEpoch === remoteAuthEpochRef.current)
+          finishSyncRound();
+      })
       .catch((error) => {
+        if (syncEpoch === syncEpochRef.current && authEpoch === remoteAuthEpochRef.current)
+          finishSyncRound(error);
         console.error("Immediate sync failed", error);
         const message = isRemoteConnectTimeout(error)
           ? t(locale, "syncConnectTimeout")
@@ -1166,9 +1193,7 @@ export function useSync({
           !remoteReauthInProgressRef.current
         )
           setRemoteReauthRequired(true);
-        // A transient transport failure is already retried for idempotent GETs
-        // and the 15 s scheduler will retry the sync pass. Opening settings
-        // here makes a momentary network drop look like a configuration error.
+        // Transport failures are retried by the scheduler.
         else if (!isRetryableSyncTransportError(error)) openSettings();
       })
       .finally(() => {
@@ -1182,6 +1207,7 @@ export function useSync({
     client,
     locale,
     computeSyncState,
+    finishSyncRound,
     heldPosition,
     isDesktopApp,
     openSettings,
@@ -1198,15 +1224,20 @@ export function useSync({
   useEffect(() => {
     let cancelled = false;
     let checking = false;
-    const refreshSyncState = () => {
+    const refreshSyncState = (online = false) => {
       if (checking || syncLockRef.current || remoteReauthRequiredRef.current) return;
+      if (!online && Date.now() < pollRetry.current.until) return;
       checking = true;
       const epoch = syncEpochRef.current;
       const authEpoch = remoteAuthEpochRef.current;
+      const isCurrent = () =>
+        !cancelled && epoch === syncEpochRef.current && authEpoch === remoteAuthEpochRef.current;
       void checkSyncState()
         .then((state) => {
-          if (cancelled || epoch !== syncEpochRef.current || state === "held") return;
+          if (!isCurrent()) return;
+          // A pending check and its automatic transfer count as one round.
           if (
+            state === "held" ||
             !shouldAutoSync({
               state,
               syncing: syncingRef.current,
@@ -1215,12 +1246,15 @@ export function useSync({
               isDesktop: isDesktopApp,
               syncLocked: syncLockRef.current,
             })
-          )
+          ) {
+            if (state !== "unconfigured") finishSyncRound();
             return;
+          }
           syncNow();
         })
         .catch((error) => {
-          if (!cancelled && epoch === syncEpochRef.current && authEpoch === remoteAuthEpochRef.current) {
+          if (isCurrent()) {
+            finishSyncRound(error);
             console.error("Unable to check sync status", error);
             setCheckError(isRemoteConnectTimeout(error)
               ? t(locale, "syncConnectTimeout")
@@ -1229,7 +1263,6 @@ export function useSync({
             if (
               isDesktopApp &&
               isInvalidDeviceToken(error) &&
-              authEpoch === remoteAuthEpochRef.current &&
               !remoteReauthInProgressRef.current
             )
               setRemoteReauthRequired(true);
@@ -1239,19 +1272,32 @@ export function useSync({
           checking = false;
         });
     };
-    refreshSyncState();
-    const interval = window.setInterval(refreshSyncState, 15_000);
-    window.addEventListener("focus", refreshSyncState);
-    window.addEventListener("online", refreshSyncState);
-    checkAfterWrite.current = refreshSyncState;
+    let timer: number;
+    const schedule = (delay: number) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        schedule(SYNC_POLL_MS);
+        refreshSyncState();
+      }, delay);
+    };
+    schedulePoll.current = schedule;
+    const remaining = pollRetry.current.until - Date.now();
+    schedule(remaining > 0 ? remaining : SYNC_POLL_MS);
+    const refresh = () => refreshSyncState();
+    const reconnect = () => refreshSyncState(true);
+    refresh();
+    window.addEventListener("focus", refresh);
+    window.addEventListener("online", reconnect);
+    checkAfterWrite.current = refresh;
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
-      window.removeEventListener("focus", refreshSyncState);
-      window.removeEventListener("online", refreshSyncState);
+      window.clearTimeout(timer);
+      schedulePoll.current = undefined;
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", reconnect);
       checkAfterWrite.current = undefined;
     };
-  }, [checkSyncState, isDesktopApp, locale]);
+  }, [checkSyncState, finishSyncRound, isDesktopApp, locale]);
 
   // Check immediately when the last local write or conflict has settled.
   const busy = dirty || syncConflicts.length > 0;

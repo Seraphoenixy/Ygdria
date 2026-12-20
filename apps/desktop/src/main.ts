@@ -1,4 +1,4 @@
-import { readRemoteResponse } from "./remote-request.js";
+import { readRemoteResponseForIpc } from "./remote-request.js";
 import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, type IpcMainInvokeEvent } from "electron";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -474,29 +474,17 @@ app
         const headers: Record<string, string> = { ...(init.headers ?? {}) };
         if (remoteToken && targetServerUrl === remoteServerUrl)
           headers["Authorization"] = `Bearer ${remoteToken}`;
-        let remoteResponse: Awaited<ReturnType<typeof readRemoteResponse>>;
-        try {
-          remoteResponse = await readRemoteResponse(
-            fullUrl,
-            {
-              method: init.method,
-              headers,
-              body: init.body as BodyInit | undefined,
-              redirect: "error",
-            },
-            REMOTE_REQUEST_TIMEOUT_MS,
-          );
-        } catch (error) {
-          const cause = error instanceof Error ? error.cause : undefined;
-          const code =
-            cause && typeof cause === "object" && "code" in cause ? String(cause.code) : "";
-          const message =
-            error instanceof Error && error.message.startsWith("Remote request timed out")
-              ? error.message
-              : `Remote request failed${code ? ` (${code})` : ""}`;
-          console.warn(message, { method: init.method, path: parsedFull.pathname });
-          throw new Error(message);
-        }
+        const remoteResponse = await readRemoteResponseForIpc(
+          fullUrl,
+          {
+            method: init.method,
+            headers,
+            body: init.body as BodyInit | undefined,
+            redirect: "error",
+          },
+          REMOTE_REQUEST_TIMEOUT_MS,
+        );
+        if ("transportError" in remoteResponse) return remoteResponse;
         const { response, body: responseBody } = remoteResponse;
         const responseHeaders: Record<string, string> = {};
         response.headers.forEach((value, key) => {

@@ -77,7 +77,9 @@ export class RemoteProxyClient {
       })();
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(t(this.locale, "remoteProxyRequestFailed", { method, path, reason }));
+      throw new Error(t(this.locale, "remoteProxyRequestFailed", {
+        method, path: path.split("?")[0], reason,
+      }));
     }
     if (response.status >= 400) {
       const body = response.body as { error?: { code?: string; message?: string } } | string | null;
