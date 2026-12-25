@@ -20,11 +20,12 @@ interface Window {
       disconnect: () => Promise<boolean>;
       test: (serverUrl: string, timeoutSeconds: number) => Promise<boolean>;
       request: (init: {
+        serverUrl: string;
         method: string;
         path: string;
         body?: string | ArrayBuffer;
         headers?: Record<string, string>;
-      }) => Promise<{ status: number; body: unknown; headers: Record<string, string>; isBinary: boolean }>;
+      }, sessionKey?: string) => Promise<{ status: number; body: unknown; headers: Record<string, string>; isBinary: boolean }>;
     };
   };
 }

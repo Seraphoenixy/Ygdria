@@ -3,7 +3,7 @@ import { useWorkspaceChanges } from "./useWorkspaceChanges";
 import { useNoteDrafts } from "./useNoteDrafts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { YgdriaClient } from "@ygdria/api-client";
-import { t, type Locale } from "../lib/i18n";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 import { linesFromContent } from "../components/note/DiffView";
 export type { SaveConflict } from "./useNoteDrafts";
 
@@ -152,6 +152,7 @@ export function useNotes({
   const purgeTrash = useMutation({
     mutationFn: () => client.purgeTrash(),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["attachments"] });
       qc.invalidateQueries({ queryKey: ["tree"] });
       qc.invalidateQueries({ queryKey: ["history"] });
     },

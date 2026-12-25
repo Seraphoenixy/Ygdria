@@ -12,13 +12,18 @@
     "@fastify/cors": "^11.0.1",
     "@ygdria/database": "workspace:*",
     "@ygdria/domain": "workspace:*",
-    "@ygdria/shared": "workspace:*",
+    "@ygdria/contracts": "workspace:*",
     "fastify": "^5.4.0",
     "secure-remote-password": "^0.3.1",
     "tsx": "^4.20.3",
-    "zod": "^3.24.4"
+    "zod": "^3.24.4",
+    "@ygdria/storage": "workspace:*",
+    "@ygdria/application": "workspace:*"
   },
   "devDependencies": {
     "@ygdria/api-client": "workspace:*"
+  },
+  "exports": {
+    "./host": "./src/host/index.ts"
   }
 }

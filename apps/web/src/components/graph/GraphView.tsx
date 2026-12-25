@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { startLayout, type GraphLayout } from "./graphLayout";
 import type { YgdriaClient } from "@ygdria/api-client";
-import { t, type Locale } from "../../lib/i18n";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 import { NoteTreeGraph } from "./NoteTreeGraph";
 import {
   buildAdjacency,
@@ -122,6 +122,7 @@ function LinkGraph({ client, locale, onOpenNote, switcher }: GraphProps & { swit
   const [isolated, setIsolated] = useState<boolean>();
   const [showPoints, setShowPoints] = useState(false);
   const [zoom, setZoom] = useState(100);
+  const lastZoomSync = useRef({ percent: 100, time: 0 });
   const [layout, setLayout] = useState(0);
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ["graph"],
@@ -181,7 +182,14 @@ function LinkGraph({ client, locale, onOpenNote, switcher }: GraphProps & { swit
     }
     needsFit.current = false;
     const percent = Math.round(transform.current.k * 100);
-    if (zoom !== percent) setZoom(percent);
+    const now = performance.now();
+    const shouldSyncZoom =
+      lastZoomSync.current.percent !== percent &&
+      (settled.current || now - lastZoomSync.current.time >= 120);
+    if (shouldSyncZoom) {
+      lastZoomSync.current = { percent, time: now };
+      setZoom(percent);
+    }
     const scene = {
       canvas,
       palette: colors.current,
@@ -189,6 +197,7 @@ function LinkGraph({ client, locale, onOpenNote, switcher }: GraphProps & { swit
       links: links.current,
       transform: transform.current,
     };
+    const animating = !settled.current || drag.current !== null;
     if (hover.current && settled.current && !drag.current) {
       backdrop.current ??= hoverBackdrop(scene);
     }
@@ -196,6 +205,7 @@ function LinkGraph({ client, locale, onOpenNote, switcher }: GraphProps & { swit
       hover: hover.current,
       neighbors: hover.current ? adjacency.get(hover.current) : undefined,
       backdrop: hover.current ? backdrop.current : null,
+      animating,
     });
   };
 

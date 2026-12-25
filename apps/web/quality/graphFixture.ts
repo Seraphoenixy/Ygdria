@@ -1,4 +1,4 @@
-import type { GraphData } from "@ygdria/shared";
+import type { GraphData } from "@ygdria/contracts";
 import type { YgdriaClient } from "@ygdria/api-client";
 
 const groups = [

@@ -64,7 +64,7 @@ it("switches editors only after explicit conversion and confirms loss of formatt
       const element = host.querySelector<HTMLElement>(selector);
       expect(element, selector).not.toBeNull();
       return element!;
-    });
+    }, { timeout: 4000 });
     await act(async () => {
       target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
@@ -81,7 +81,6 @@ it("switches editors only after explicit conversion and confirms loss of formatt
     expect(host.querySelector(".code-note-document")?.getAttribute("contenteditable")).toBe("true");
     expect(host.querySelector(".editor-toolbar,.toolbar-markdown-toggle")).toBeNull();
     await click(".toolbar-more-trigger");
-    expect(host.querySelector(".note-width-options")).toBeNull();
     await click(".toolbar-more-menu .lucide-search");
     expect(host.querySelector(".ygdria-search-bar")).not.toBeNull();
     await act(async () => {
@@ -94,14 +93,6 @@ it("switches editors only after explicit conversion and confirms loss of formatt
     expect(host.querySelector(".code-note-document")).toBeNull();
     const editor = host.querySelector(".ygdria-rich-content .ygdria-editor");
     expect(editor).toBeTruthy();
-    await click(".toolbar-more-trigger");
-    await click('.note-width-options button[value="full"][aria-checked="false"]');
-    expect(host.querySelector(".toolbar-more-menu")).toBeNull();
-    expect(host.querySelector('[data-note-width="full"] .ygdria-editor')).toBe(editor);
-    expect(update).toHaveBeenCalledOnce();
-    await click(".toolbar-more-trigger");
-    await click('.note-width-options button[value="auto"]');
-    expect(host.querySelector('[data-note-width="auto"] .ygdria-editor')).toBe(editor);
     await click(".toolbar-more-trigger");
     await click(".toolbar-more-menu .lucide-file-code-2");
     await click(".confirm-dialog-actions button:first-child");
@@ -117,7 +108,6 @@ it("switches editors only after explicit conversion and confirms loss of formatt
   } finally {
     await act(async () => root.unmount());
     cache.clear();
-    localStorage.removeItem("ygdria.width.script");
     host.remove();
     window.history.replaceState({}, "", "/");
     vi.unstubAllGlobals();

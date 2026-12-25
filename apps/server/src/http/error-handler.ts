@@ -1,5 +1,5 @@
+import { ConflictError,DeviceError,NotFoundError,PatchTargetError } from "@ygdria/application";
 import type { FastifyInstance } from "fastify";
-import { NotFoundError, ConflictError, DeviceError, PatchTargetError } from "@ygdria/domain";
 
 export function registerErrorHandler(app: FastifyInstance) {
   app.setErrorHandler((error, req, reply) => {

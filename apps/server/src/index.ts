@@ -1,4 +1,4 @@
-import { buildApp } from "./app.js";
+import { buildApp } from "./host/index.js";
 import { loadStandaloneConfig } from "./config.js";
 
 const config = loadStandaloneConfig();

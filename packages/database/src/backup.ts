@@ -95,19 +95,18 @@ export type RestoreResult = {
  * Create a full backup of the currently open database.
  *
  * @param sqlite       Open better-sqlite3 Database handle (the source).
- * @param dbPath       Filesystem path of the database file (for file stats).
- * @param attachmentRoot  Absolute path to the attachments directory.
  * @param outputDir       Destination directory for the backup bundle.
  * @param schemaVersion  Ygdria schema version (from content_schema_version).
  * @returns A BackupResult with the manifest.
  */
 export async function createBackup(
   sqlite: Database.Database,
-  dbPath: string,
-  attachmentRoot: string,
   outputDir: string,
   schemaVersion: string,
 ): Promise<BackupResult> {
+  if (sqlite.memory) throw new Error("Backup requires a database file");
+  const dbPath = resolve(sqlite.name);
+  const attachmentRoot = join(dirname(dbPath), "attachments");
   const backupId = `ygdria-backup-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}`;
   const backupDir = resolve(outputDir, backupId);
   await mkdir(backupDir, { recursive: true });

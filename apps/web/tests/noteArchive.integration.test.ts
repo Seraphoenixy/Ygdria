@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { unzipSync } from "fflate";
 import { YgdriaClient } from "@ygdria/api-client";
-import { SYSTEM_ROOT_PLACEMENT_ID } from "@ygdria/shared";
-import { buildApp } from "../../server/src/app";
-import { exportNoteArchive } from "../src/lib/noteArchive";
-import { importNoteArchive } from "../src/lib/importNoteArchive";
+import { SYSTEM_ROOT_PLACEMENT_ID } from "@ygdria/contracts";
+import { buildApp } from "../../server/src/host/index";
+import { exportNoteArchive } from "@ygdria/client-core/transfer/noteArchive";
+import { importNoteArchive } from "@ygdria/client-core/transfer/importNoteArchive";
 import { useNoteTransfer } from "../src/hooks/useNoteTransfer";
 
 vi.mock("react", async (original) => ({
@@ -103,7 +103,7 @@ it.each(["json", "zip"])(
       };
       const from = await open(source);
       const to = await open(destination);
-      const root = await from.createNote({ title: "根", tags: ["未导出"] });
+      const root = await from.createNote({ title: "根", tags: ["未导出"], customProperties: { 来源: "归档" } });
       const file = await from.uploadAttachmentByHash(
         digest(png),
         root.id,
@@ -142,6 +142,7 @@ it.each(["json", "zip"])(
       expect(summary).toMatchObject({ notes: 3, attachments: 1, failed: 0 });
       const tree = await to.tree();
       const restored = tree.find((entry) => entry.title === root.title)!;
+      expect((await to.getNote(restored.noteId)).customProperties).toEqual({ 来源: "归档" });
       const children = tree
         .filter((entry) => entry.parentPlacementId === restored.placementId)
         .sort((a, b) => a.position - b.position);

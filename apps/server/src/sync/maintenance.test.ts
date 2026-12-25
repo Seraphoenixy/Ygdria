@@ -1,3 +1,4 @@
+// REQ-039
 /**
  * HTTP-level guarantees for sync data maintenance.
  *
@@ -7,10 +8,7 @@
  * incremental log has been pruned away.
  */
 
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { SYNC_REBASELINE_REQUIRED } from "@ygdria/contracts";
 import {
   createDatabase,
   expireInactivePeers,
@@ -18,8 +16,11 @@ import {
   isPeerRebaselineRequired,
   type SqliteDatabase,
 } from "@ygdria/database";
-import { SYNC_REBASELINE_REQUIRED } from "@ygdria/shared";
-import { buildApp } from "../app.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { buildApp } from "../host/index.js";
 
 describe("sync maintenance endpoints", () => {
   let app: any;
@@ -286,13 +287,16 @@ describe("peer liveness and the re-baseline gate", () => {
 
     expect(res.statusCode).toBe(409);
     expect(res.json().error.code).toBe(SYNC_REBASELINE_REQUIRED);
-    expect(log).toHaveBeenCalledWith(expect.objectContaining({
-      route: "/api/v1/sync/changes",
-      reason: "peer-gated",
-      gate: "peer-inactive-or-stalled",
-      cursor: 0,
-      head: expect.any(Number),
-    }), "Incremental sync refused");
+    expect(log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        route: "/api/v1/sync/changes",
+        reason: "peer-gated",
+        gate: "peer-inactive-or-stalled",
+        cursor: 0,
+        head: expect.any(Number),
+      }),
+      "Incremental sync refused",
+    );
     log.mockRestore();
   });
 

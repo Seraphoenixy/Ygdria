@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { NoteContent } from "@ygdria/shared";
+import type { NoteContent } from "@ygdria/document";
 import { StaticDocument } from "./renderer.js";
 
 function tableDocument(colwidths: (number | null)[][]): NoteContent {

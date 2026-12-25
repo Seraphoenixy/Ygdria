@@ -1,7 +1,7 @@
 import { ArchiveRestore } from "lucide-react";
-import { t, type Locale } from "../../lib/i18n";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 import type { RecentHistoryItem, TreePlacement } from "../../types/workspace";
-import { treeIndex } from "../../lib/tree-index";
+import { treeIndex } from "@ygdria/client-core/tree";
 import { ancestorChain } from "../../lib/tree-paths";
 
 export function RecentHistory({

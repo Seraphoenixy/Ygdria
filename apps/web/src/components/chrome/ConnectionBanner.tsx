@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { RefreshCw, WifiOff } from "lucide-react";
-import { t, type Locale } from "../../lib/i18n";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 
 /** Slim top banner shown while the thin client cannot reach its server. */
 export function ConnectionBanner({ locale, retry }: { locale: Locale; retry: () => Promise<boolean> }) {

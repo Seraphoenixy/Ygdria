@@ -1,6 +1,6 @@
-import type { FastifyInstance, FastifyRequest } from "fastify";
-import { brotliCompress, gunzip, gzip } from "node:zlib";
+import type { FastifyInstance,FastifyRequest } from "fastify";
 import { promisify } from "node:util";
+import { brotliCompress,gunzip,gzip } from "node:zlib";
 import { httpError } from "./errors.js";
 
 const MAX_SYNC_BYTES = 16 * 1024 * 1024;

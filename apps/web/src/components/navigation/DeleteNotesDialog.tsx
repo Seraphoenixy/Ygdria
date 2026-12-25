@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { AlertTriangle } from "lucide-react";
-import { t, type Locale } from "../../lib/i18n";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 import type { TreePlacement } from "../../types/workspace";
 
 type DeleteNotesDialogProps = {

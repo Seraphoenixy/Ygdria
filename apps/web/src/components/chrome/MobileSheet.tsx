@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import { t, type Locale } from "../../lib/i18n";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 
 /** Use the native modal layer so the workspace behind the sheet stays inert. */
 export function MobileSheet({

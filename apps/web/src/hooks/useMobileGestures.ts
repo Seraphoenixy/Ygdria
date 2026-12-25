@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { isPhoneLayout } from "../lib/mobileLayout";
+import { isPhoneLayout } from "../platform/mobileLayout";
 
 /**
  * Edge-swipe gestures for the phone layout.

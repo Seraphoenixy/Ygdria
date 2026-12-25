@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildApp } from "./app.js";
+import { buildApp } from "./host/index.js";
 
 describe("ETAPI stored images", () => {
   let app: ReturnType<typeof buildApp>;
@@ -47,7 +47,7 @@ describe("ETAPI stored images", () => {
       expect((await app.inject({ method: "POST", url: `/etapi/notes/${note.id}/images`, headers, payload: { filename, dataBase64 } })).statusCode).toBe(status);
     }
     expect((await app.inject({ method: "POST", url: "/etapi/notes/missing/images", headers, payload: { filename: "a.png", dataBase64: png } })).statusCode).toBe(404);
-    expect((await app.inject({ method: "PATCH", url: `/api/v1/notes/${note.id}/protected`, headers: admin, payload: { protected: true, contentCiphertext: "v1.test-ciphertext" } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "PATCH", url: `/api/v1/notes/${note.id}/protected`, headers: admin, payload: { expectedVersion: note.version, protected: true, contentCiphertext: "v1.test-ciphertext" } })).statusCode).toBe(200);
     expect((await app.inject({ method: "POST", url: `/etapi/notes/${note.id}/images`, headers, payload: { filename: "a.png", dataBase64: png } })).statusCode).toBe(409);
   });
   it("enforces local access headers and the external-access switch", async () => {

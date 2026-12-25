@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { Editor } from "@tiptap/core";
-import type { NoteContent } from "@ygdria/shared";
+import type { NoteContent } from "@ygdria/document";
 import { YgdriaEditor } from "./YgdriaEditor.js";
 import { resetTableWidths } from "./table-actions.js";
 

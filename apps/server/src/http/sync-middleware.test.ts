@@ -1,8 +1,9 @@
+// REQ-036
 import Fastify from "fastify";
-import { afterEach, describe, expect, it } from "vitest";
-import { gzipSync, gunzipSync, brotliDecompressSync } from "node:zlib";
+import { brotliDecompressSync,gunzipSync,gzipSync } from "node:zlib";
+import { afterEach,describe,expect,it } from "vitest";
+import { buildApp } from "../host/index.js";
 import { registerSyncCodec } from "./sync-middleware.js";
-import { buildApp } from "../app.js";
 
 const mediaType = "application/vnd.ygdria.sync+json";
 const applications: Array<{ close(): Promise<void> }> = [];

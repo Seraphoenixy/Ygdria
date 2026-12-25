@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, ChevronDown, ChevronRight, X } from "lucide-react";
 import type { YgdriaClient } from "@ygdria/api-client";
-import { noteContentSchema } from "@ygdria/shared";
-import { t, type Locale } from "../../lib/i18n";
-import { DiffView } from "./DiffView";
+import { noteContentSchema, sameCustomProperties } from "@ygdria/contracts";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
+import { DiffView, summarizeDiff } from "./DiffView";
 import type { SnapshotProperties, SyncConflict } from "../../hooks/useSync";
 
 type SyncConflictsDialogProps = {
@@ -71,12 +71,18 @@ function SyncConflictCard({
   selected,
   onToggleSelect,
   batchResolving,
+  diffMode,
+  expanded,
+  onToggleExpand,
 }: Pick<SyncConflictsDialogProps, "client" | "remoteClient" | "locale" | "onResolve"> & {
   conflict: SyncConflict;
   selectable: boolean;
   selected: boolean;
   onToggleSelect: (noteId: string) => void;
   batchResolving: boolean;
+  diffMode: "unified" | "split";
+  expanded: boolean;
+  onToggleExpand: (noteId: string) => void;
 }) {
   // Prefer the snapshot captured when the conflict was detected: the remote's
   // live copy may already have been changed by a later sync. Records persisted
@@ -118,7 +124,7 @@ function SyncConflictCard({
         if (!cancelled)
           setLiveTheirs({
             version: note.version, content: note.content, title: note.title,
-            properties: { tags: note.tags ?? [], codeLanguage: note.codeLanguage },
+            properties: { tags: note.tags ?? [], codeLanguage: note.codeLanguage, customProperties: note.customProperties ?? {} },
           });
       })
       .catch(() => {
@@ -166,13 +172,22 @@ function SyncConflictCard({
   const mine = conflict.mineProperties;
   const remote = theirs?.properties;
   const tagsChanged = mine && remote && JSON.stringify(mine.tags) !== JSON.stringify(remote.tags);
+  const propertiesChanged = mine && remote &&
+    !sameCustomProperties(mine.customProperties, remote.customProperties);
   const languageChanged = mine && remote && mine.codeLanguage !== remote.codeLanguage;
   const theirsTitle = theirs?.title;
   const titleChanged =
     theirsTitle !== undefined && theirsTitle !== conflict.title && !conflict.isProtected;
+  const diffStats = useMemo(
+    () =>
+      !conflict.isProtected && theirs
+        ? summarizeDiff(theirs.content, conflict.mineContent)
+        : null,
+    [conflict.isProtected, conflict.mineContent, theirs],
+  );
 
   return (
-    <article className="sync-conflict-card">
+    <article className={`sync-conflict-card${expanded ? " expanded" : " collapsed"}`}>
       <h3 className="sync-conflict-title">
         {selectable ? (
           <input
@@ -184,78 +199,109 @@ function SyncConflictCard({
             onChange={() => onToggleSelect(conflict.noteId)}
           />
         ) : null}
-        {conflict.title || t(locale, "untitledNote")}
+        <button
+          type="button"
+          className="sync-conflict-expand-btn"
+          aria-expanded={expanded}
+          aria-label={expanded ? t(locale, "syncConflictCollapseCard") : t(locale, "syncConflictExpandCard")}
+          onClick={() => onToggleExpand(conflict.noteId)}
+        >
+          {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+          <span className="sync-conflict-name">{conflict.title || t(locale, "untitledNote")}</span>
+        </button>
+        <span className={`sync-conflict-direction ${conflict.direction}`}>
+          {t(
+            locale,
+            conflict.direction === "download"
+              ? "syncConflictDirectionDownload"
+              : "syncConflictDirectionUpload",
+          )}
+        </span>
         {conflict.noteType === "code" ? (
           <span className="sync-conflict-tag">{t(locale, "untitledCodeNote")}</span>
         ) : null}
+        {diffStats && (diffStats.added > 0 || diffStats.removed > 0) ? (
+          <span className="conflict-diff-stats">
+            {diffStats.added > 0 ? <span className="stat-added">+{diffStats.added}</span> : null}
+            {diffStats.removed > 0 ? <span className="stat-removed">−{diffStats.removed}</span> : null}
+          </span>
+        ) : null}
       </h3>
-      <div className="conflict-dialog-body">
-        {conflict.isProtected ? (
-          <p className="conflict-protected-note">{t(locale, "syncConflictProtectedNote")}</p>
-        ) : loadError ? (
-          <p className="revision-error">{t(locale, "conflictLoadFailed")}</p>
-        ) : !theirs ? (
-          <p>{t(locale, "loading")}</p>
-        ) : (
-          <>
-            {titleChanged ? (
-              <div className="revision-hunk conflict-title-diff">
-                <div className="revision-hunk-header">
-                  <span className="revision-hunk-range">{t(locale, "syncConflictTitleHeader")}</span>
+      {expanded ? (
+        <div className="conflict-dialog-body">
+          {conflict.isProtected ? (
+            <p className="conflict-protected-note">{t(locale, "syncConflictProtectedNote")}</p>
+          ) : loadError ? (
+            <p className="revision-error">{t(locale, "conflictLoadFailed")}</p>
+          ) : !theirs ? (
+            <p>{t(locale, "loading")}</p>
+          ) : (
+            <>
+              {titleChanged ? (
+                <div className="revision-hunk conflict-title-diff">
+                  <div className="revision-hunk-header">
+                    <span className="revision-hunk-range">{t(locale, "syncConflictTitleHeader")}</span>
+                  </div>
+                  <ol>
+                    <li className="removed">
+                      <span className="ln old" />
+                      <span className="ln new" />
+                      <span className="sign">−</span>
+                      <code>{theirsTitle || " "}</code>
+                    </li>
+                    <li className="added">
+                      <span className="ln old" />
+                      <span className="ln new" />
+                      <span className="sign">+</span>
+                      <code>{conflict.title || " "}</code>
+                    </li>
+                  </ol>
                 </div>
-                <ol>
-                  <li className="removed">
-                    <span className="ln old" />
-                    <span className="ln new" />
-                    <span className="sign">−</span>
-                    <code>{theirsTitle || " "}</code>
-                  </li>
-                  <li className="added">
-                    <span className="ln old" />
-                    <span className="ln new" />
-                    <span className="sign">+</span>
-                    <code>{conflict.title || " "}</code>
-                  </li>
-                </ol>
+              ) : null}
+              <div className="conflict-legend">
+                <span className="conflict-legend-pill remote">
+                  {t(
+                    locale,
+                    conflict.direction === "download"
+                      ? "syncConflictRemoteVersionOutdated"
+                      : "syncConflictRemoteVersion",
+                  )}
+                </span>
+                <span className="conflict-legend-pill local">
+                  {t(
+                    locale,
+                    conflict.direction === "download"
+                      ? "syncConflictMineVersionWinner"
+                      : "syncConflictMineVersion",
+                  )}
+                </span>
               </div>
-            ) : null}
-            <div className="conflict-legend">
-              <span className="conflict-legend-remote">
-                {t(
-                  locale,
-                  conflict.direction === "download"
-                    ? "syncConflictRemoteVersionOutdated"
-                    : "syncConflictRemoteVersion",
-                )}
-              </span>
-              <span className="conflict-legend-local">
-                {t(
-                  locale,
-                  conflict.direction === "download"
-                    ? "syncConflictMineVersionWinner"
-                    : "syncConflictMineVersion",
-                )}
-              </span>
-            </div>
-            {tagsChanged && <>
-              <h4>{t(locale, "syncConflictTags")}</h4>
-              <DiffView oldContent={remote.tags.join("\n")} newContent={mine.tags.join("\n")} locale={locale} />
-            </>}
-            {languageChanged && <>
-              <h4>{t(locale, "syncConflictLanguage")}</h4>
-              <DiffView oldContent={remote.codeLanguage ?? ""} newContent={mine.codeLanguage ?? ""} locale={locale} />
-            </>}
-            <div className="revision-diff">
-              <DiffView
-                oldContent={theirs.content}
-                newContent={conflict.mineContent}
-                locale={locale}
-                emptyHint={titleChanged || tagsChanged || languageChanged ? "" : t(locale, "conflictNoDiff")}
-              />
-            </div>
-          </>
-        )}
-      </div>
+              {tagsChanged && <>
+                <h4>{t(locale, "syncConflictTags")}</h4>
+                <DiffView oldContent={remote.tags.join("\n")} newContent={mine.tags.join("\n")} locale={locale} mode={diffMode} />
+              </>}
+              {propertiesChanged && <>
+                <h4>{t(locale, "customProperties")}</h4>
+                <DiffView oldContent={JSON.stringify(remote.customProperties ?? {}, null, 2)}
+                  newContent={JSON.stringify(mine.customProperties ?? {}, null, 2)} locale={locale} mode={diffMode} />
+              </>}
+              {languageChanged && <>
+                <h4>{t(locale, "syncConflictLanguage")}</h4>
+                <DiffView oldContent={remote.codeLanguage ?? ""} newContent={mine.codeLanguage ?? ""} locale={locale} mode={diffMode} />
+              </>}
+              <div className="revision-diff">
+                <DiffView
+                  oldContent={theirs.content}
+                  newContent={conflict.mineContent}
+                  locale={locale}
+                  mode={diffMode}
+                  emptyHint={titleChanged || tagsChanged || propertiesChanged || languageChanged ? "" : t(locale, "conflictNoDiff")}
+                />
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
       {localUnavailable ? (
         <p className="revision-diff-hint" role="status">
           {t(locale, "syncConflictOriginalUnavailable")}
@@ -338,6 +384,31 @@ export function SyncConflictsDialog({
   const [batchSummary, setBatchSummary] = useState<{ resolved: number; skipped: number } | null>(
     null,
   );
+  const [diffMode, setDiffMode] = useState<"unified" | "split">("unified");
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => {
+    if (conflicts.length <= 2) return new Set(conflicts.map((item) => item.noteId));
+    return new Set(conflicts[0] ? [conflicts[0].noteId] : []);
+  });
+
+  const allExpanded =
+    conflicts.length > 0 && conflicts.every((item) => expandedIds.has(item.noteId));
+
+  const toggleExpand = (noteId: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(noteId)) next.delete(noteId);
+      else next.add(noteId);
+      return next;
+    });
+  };
+
+  const toggleExpandAll = () => {
+    if (allExpanded) {
+      setExpandedIds(new Set());
+    } else {
+      setExpandedIds(new Set(conflicts.map((item) => item.noteId)));
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -400,7 +471,7 @@ export function SyncConflictsDialog({
               version: remote.version,
               content: remote.content,
               title: remote.title,
-              properties: { tags: remote.tags ?? [], codeLanguage: remote.codeLanguage },
+              properties: { tags: remote.tags ?? [], codeLanguage: remote.codeLanguage, customProperties: remote.customProperties ?? {} },
             };
           }
         }
@@ -425,7 +496,7 @@ export function SyncConflictsDialog({
   return (
     <div className="conflict-dialog-backdrop" role="presentation" onMouseDown={onClose}>
       <section
-        className="conflict-dialog sync-conflicts-dialog"
+        className={`conflict-dialog sync-conflicts-dialog${diffMode === "split" ? " split" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="sync-conflicts-title"
@@ -439,14 +510,27 @@ export function SyncConflictsDialog({
             </h2>
             <p>{t(locale, "syncConflictsHint")}</p>
           </div>
-          <button
-            type="button"
-            className="revision-dialog-close"
-            aria-label={t(locale, "close")}
-            onClick={onClose}
-          >
-            <X size={18} />
-          </button>
+          <div className="revision-dialog-actions">
+            {conflicts.length > 0 && (
+              <button
+                type="button"
+                className="revision-mode-btn"
+                onClick={() => setDiffMode((mode) => (mode === "unified" ? "split" : "unified"))}
+                aria-pressed={diffMode === "split"}
+                title={diffMode === "unified" ? t(locale, "diffModeSplit") : t(locale, "diffModeUnified")}
+              >
+                {diffMode === "unified" ? t(locale, "diffModeSplit") : t(locale, "diffModeUnified")}
+              </button>
+            )}
+            <button
+              type="button"
+              className="revision-dialog-close"
+              aria-label={t(locale, "close")}
+              onClick={onClose}
+            >
+              <X size={18} />
+            </button>
+          </div>
         </header>
         {conflicts.length > 1 ? (
           <div className="sync-conflicts-batch-bar">
@@ -464,6 +548,13 @@ export function SyncConflictsDialog({
               </span>
             </label>
             <div className="sync-conflicts-batch-actions">
+              <button
+                type="button"
+                className="conflict-dismiss-btn"
+                onClick={toggleExpandAll}
+              >
+                {allExpanded ? t(locale, "syncConflictCollapseAll") : t(locale, "syncConflictExpandAll")}
+              </button>
               <button
                 type="button"
                 className="conflict-keepmine-btn"
@@ -511,6 +602,9 @@ export function SyncConflictsDialog({
                 selected={effectiveSelectedIds.has(conflict.noteId)}
                 onToggleSelect={toggleSelect}
                 batchResolving={batchResolving !== null}
+                diffMode={diffMode}
+                expanded={conflicts.length === 1 || expandedIds.has(conflict.noteId)}
+                onToggleExpand={toggleExpand}
               />
             ))
           )}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { appendTiptapDocument, markdownToTiptap, plainText, tiptapToMarkdown } from "./markdown.js";
+import { appendTiptapDocument, markdownToTiptap, plainText, tiptapToMarkdown } from "@ygdria/document/markdown";
 describe("Markdown conversion", () => {
   it("keeps note references", () => {
     const d = markdownToTiptap("See [[note:abc|RAIM]]").document;

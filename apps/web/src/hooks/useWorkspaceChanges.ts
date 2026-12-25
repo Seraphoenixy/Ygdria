@@ -36,6 +36,7 @@ export function useWorkspaceChanges(
         void queryClient.invalidateQueries({ queryKey: ["tree"] });
       for (const key of [
         "archived",
+        "attachments",
         "history",
         "search",
         "tags",

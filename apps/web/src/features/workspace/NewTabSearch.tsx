@@ -2,10 +2,10 @@ import { ChevronRight, Code2, FileText, Folder, Plus, Search, X } from "lucide-r
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useTagStats } from "../../hooks/useTagStats";
 import { YgdriaClient } from "@ygdria/api-client";
-import { t, type Locale } from "../../lib/i18n";
-import { isPhoneLayout } from "../../lib/mobileLayout";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
+import { isPhoneLayout } from "../../platform/mobileLayout";
 import type { TreePlacement } from "../../types/workspace";
-import { focusedTree, treeIndex, matchingPaths } from "../../lib/tree-index";
+import { focusedTree, treeIndex, matchingPaths } from "@ygdria/client-core/tree";
 
 type NewTabSearchProps = {
   treeData: TreePlacement[] | undefined;

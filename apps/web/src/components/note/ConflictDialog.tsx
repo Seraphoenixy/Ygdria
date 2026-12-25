@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
+import type { NoteResponse } from "@ygdria/contracts";
 import type { YgdriaClient } from "@ygdria/api-client";
-import { t, type Locale } from "../../lib/i18n";
-import { DiffView } from "./DiffView";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
+import { DiffView, summarizeDiff } from "./DiffView";
 import type { SaveConflict } from "../../hooks/useNotes";
 
 type ConflictDialogProps = {
@@ -20,8 +21,9 @@ type ConflictDialogProps = {
  * choose how to resolve it.
  */
 export function ConflictDialog({ client, locale, conflict, onResolve, onClose }: ConflictDialogProps) {
-  const [serverNote, setServerNote] = useState<{ version: number; content: unknown; title: string; tags?: string[]; codeLanguage?: string } | null>(null);
+  const [serverNote, setServerNote] = useState<NoteResponse | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [diffMode, setDiffMode] = useState<"unified" | "split">("unified");
 
   useEffect(() => {
     let cancelled = false;
@@ -49,6 +51,13 @@ export function ConflictDialog({ client, locale, conflict, onResolve, onClose }:
     isCode && conflict.localContent && typeof conflict.localContent !== "string"
       ? conflict.localContent.code
       : conflict.localContent;
+  const diffStats = useMemo(
+    () =>
+      !conflict.isProtected && serverNote && localForDiff !== undefined
+        ? summarizeDiff(serverNote.content, localForDiff)
+        : null,
+    [conflict.isProtected, localForDiff, serverNote],
+  );
   const keepMine = () => {
     if (!serverNote) return;
     onResolve("keepMine", serverNote.version);
@@ -57,7 +66,7 @@ export function ConflictDialog({ client, locale, conflict, onResolve, onClose }:
   return (
     <div className="conflict-dialog-backdrop" role="presentation" onMouseDown={onClose}>
       <section
-        className="conflict-dialog"
+        className={`conflict-dialog${diffMode === "split" ? " split" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="conflict-dialog-title"
@@ -70,9 +79,22 @@ export function ConflictDialog({ client, locale, conflict, onResolve, onClose }:
             </h2>
             <p>{t(locale, "saveConflictHint")}</p>
           </div>
-          <button type="button" className="revision-dialog-close" aria-label={t(locale, "close")} onClick={onClose}>
-            <X size={18} />
-          </button>
+          <div className="revision-dialog-actions">
+            {!conflict.isProtected && (
+              <button
+                type="button"
+                className="revision-mode-btn"
+                onClick={() => setDiffMode((mode) => (mode === "unified" ? "split" : "unified"))}
+                aria-pressed={diffMode === "split"}
+                title={diffMode === "unified" ? t(locale, "diffModeSplit") : t(locale, "diffModeUnified")}
+              >
+                {diffMode === "unified" ? t(locale, "diffModeSplit") : t(locale, "diffModeUnified")}
+              </button>
+            )}
+            <button type="button" className="revision-dialog-close" aria-label={t(locale, "close")} onClick={onClose}>
+              <X size={18} />
+            </button>
+          </div>
         </header>
         <div className="conflict-dialog-body">
           {conflict.isProtected ? (
@@ -84,17 +106,29 @@ export function ConflictDialog({ client, locale, conflict, onResolve, onClose }:
           ) : (
             <>
               <div className="conflict-legend">
-                <span className="conflict-legend-remote">{t(locale, "conflictServerVersion")}</span>
-                <span className="conflict-legend-local">{t(locale, "conflictLocalVersion")}</span>
+                <span className="conflict-legend-pill remote">{t(locale, "conflictServerVersion")}</span>
+                <span className="conflict-legend-pill local">{t(locale, "conflictLocalVersion")}</span>
+                {diffStats && (diffStats.added > 0 || diffStats.removed > 0) ? (
+                  <span className="conflict-diff-stats">
+                    {diffStats.added > 0 ? <span className="stat-added">+{diffStats.added}</span> : null}
+                    {diffStats.removed > 0 ? <span className="stat-removed">−{diffStats.removed}</span> : null}
+                  </span>
+                ) : null}
               </div>
-              {conflict.localTitle !== undefined && <DiffView oldContent={serverNote.title} newContent={conflict.localTitle} locale={locale} />}
-              {conflict.localTags && <DiffView oldContent={serverNote.tags?.join(", ") ?? ""} newContent={conflict.localTags.join(", ")} locale={locale} />}
-              {conflict.localLanguage && <DiffView oldContent={serverNote.codeLanguage ?? ""} newContent={conflict.localLanguage} locale={locale} />}
+              {conflict.localTitle !== undefined && <DiffView oldContent={serverNote.title} newContent={conflict.localTitle} locale={locale} mode={diffMode} />}
+              {conflict.localTags && <DiffView oldContent={serverNote.tags?.join(", ") ?? ""} newContent={conflict.localTags.join(", ")} locale={locale} mode={diffMode} />}
+              {conflict.localProperties && <>
+                <h4>{t(locale, "customProperties")}</h4>
+                <DiffView oldContent={JSON.stringify(serverNote.customProperties ?? {}, null, 2)}
+                  newContent={JSON.stringify(conflict.localProperties, null, 2)} locale={locale} mode={diffMode} />
+              </>}
+              {conflict.localLanguage && <DiffView oldContent={serverNote.codeLanguage ?? ""} newContent={conflict.localLanguage} locale={locale} mode={diffMode} />}
               {localForDiff !== undefined && <div className="revision-diff">
                 <DiffView
                   oldContent={serverNote.content}
                   newContent={localForDiff}
                   locale={locale}
+                  mode={diffMode}
                   emptyHint={t(locale, "conflictNoDiff")}
                 />
               </div>}

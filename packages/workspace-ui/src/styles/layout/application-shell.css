@@ -1,0 +1,159 @@
+.window-controls {
+  display: flex;
+  position: absolute;
+  z-index: 12;
+  top: 0;
+  right: 0;
+  height: 42px;
+  -webkit-app-region: no-drag;
+}
+.window-controls button {
+  display: grid;
+  width: 46px;
+  place-items: center;
+  color: var(--color-fg-muted);
+  border-radius: 0;
+}
+main.desktop-window-content {
+  --window-controls-width: 138px;
+}
+main.desktop-window-content:has(.window-controls .focus-action) {
+  --window-controls-width: 184px;
+}
+main.desktop-window-content .note-tabs {
+  padding-right: var(--window-controls-width);
+}
+.window-controls button:hover {
+  background: var(--color-accent-soft);
+}
+.window-controls .window-close:hover {
+  color: #fff;
+  background: var(--color-danger);
+}
+.desktop-window-content {
+  min-height: 100vh;
+}
+main {
+  position: relative;
+  display: grid;
+  grid-template-columns: 48px var(--tree-panel-width, 240px) minmax(0, 1fr) var(--inspector-panel-width, 200px);
+  /* Dynamic viewport unit so mobile browser chrome (URL bar)伸缩 doesn't
+     leave a gap or clip content. Falls back to 100vh where dvh is unsupported. */
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.tree-panel-collapsed {
+  grid-template-columns: 48px minmax(0, 0) minmax(0, 1fr) var(--inspector-panel-width, 200px);
+}
+.inspector-panel-collapsed {
+  grid-template-columns: 48px var(--tree-panel-width, 240px) minmax(0, 1fr) 0;
+}
+.tree-panel-collapsed.inspector-panel-collapsed {
+  grid-template-columns: 48px minmax(0, 0) minmax(0, 1fr) 0;
+}
+.sidebar-resizer {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  bottom: 0;
+  left: calc(48px + var(--tree-panel-width, 240px) - 3px);
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.sidebar-resizer::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: transparent;
+  content: "";
+}
+.sidebar-resizer:is(:hover, :focus-visible, [data-dragging])::after {
+  background: var(--color-accent);
+}
+.inspector-resizer {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  right: calc(var(--inspector-panel-width, 200px) - 3px);
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.inspector-resizer::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: transparent;
+  content: "";
+}
+.inspector-resizer:is(:hover, :focus-visible, [data-dragging])::after {
+  background: var(--color-accent);
+}
+.inspector-panel-collapsed .note-inspector {
+  display: none;
+}
+.tree-panel-collapsed .note-tree-panel {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+}
+
+/* --- Connection banner (thin clients: mobile / browser form B) --- */
+.connection-banner {
+  position: fixed;
+  top: calc(8px + var(--sat, 0px));
+  left: 50%;
+  /* width: max-content keeps shrink-to-fit from being capped by the space
+   * right of `left: 50%` (which squeezed the pill into a tall sliver). */
+  width: max-content;
+  z-index: 90;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  max-width: min(480px, calc(100vw - 24px));
+  padding: 8px 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-warning-soft);
+  color: var(--color-fg);
+  font-size: var(--text-sm);
+  box-shadow: var(--elevation-2);
+  transform: translateX(-50%);
+}
+
+.connection-banner button {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-fg);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.connection-banner button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.connection-banner .spinning {
+  animation: connection-banner-spin 1s linear infinite;
+}
+
+@keyframes connection-banner-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

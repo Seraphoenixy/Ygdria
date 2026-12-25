@@ -2,7 +2,6 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import type { YgdriaEditor } from "@ygdria/editor";
 import { layoutBlocksForPixelRestore } from "@ygdria/editor/reading";
-import type { NoteWidth } from "./useNoteWidth";
 
 type Editor = Parameters<NonNullable<ComponentProps<typeof YgdriaEditor>["onEditorReady"]>>[0];
 export type FocusTarget = "body" | "title" | number;
@@ -79,8 +78,9 @@ export function useNotePosition(
   id: string | undefined,
   editing: boolean,
   snippet?: string,
-  width: NoteWidth = "auto",
+  serverUrl?: string,
 ) {
+  const positionKey = (serverUrl ? encodeURIComponent(serverUrl) + ":" : "") + (id ?? "");
   const documentScrollRef = useRef<HTMLDivElement>(null);
   const [activeEditor, setEditor] = useState<Editor | null>(null);
   const positions = useRef(new Map<string, Position>()).current;
@@ -117,7 +117,7 @@ export function useNotePosition(
       !area.contains(activeEditor.view.dom)
     )
       return;
-    const position = positions.get(id) ?? readPosition(id);
+    const position = positions.get(positionKey) ?? readPosition(positionKey);
     const dom = activeEditor.view.dom;
     let frame = 0;
     let stopAligning: (() => void) | undefined;
@@ -180,30 +180,33 @@ export function useNotePosition(
           remember();
         });
       } else restore();
+    } else if (!snippet) {
+      area.scrollTop = 0;
+      area.scrollLeft = 0;
     }
     const remember = () => {
       // Switching away before the first frame must preserve the old position.
       if (frame || !area.contains(dom)) return;
-      positions.set(id, {
-        ...positions.get(id),
+      positions.set(positionKey, {
+        ...positions.get(positionKey),
         top: area.scrollTop,
         left: area.scrollLeft,
         block: visibleBlock(area, dom),
       });
     };
     const rememberSelection = () => {
-      const saved = positions.get(id);
+      const saved = positions.get(positionKey);
       if (!saved || activeEditor.isDestroyed || !activeEditor.isEditable) return;
       const { from, to } = activeEditor.state.selection;
       saved.from = from;
       saved.to = to;
     };
     const persist = () => {
-      const saved = positions.get(id);
+      const saved = positions.get(positionKey);
       if (!saved) return;
       try {
         localStorage.setItem(
-          "ygdria.position." + id,
+          "ygdria.position." + positionKey,
           JSON.stringify({ top: saved.top, left: saved.left, block: saved.block }),
         );
       } catch {
@@ -245,7 +248,7 @@ export function useNotePosition(
       activeEditor.off("selectionUpdate", rememberSelection);
       window.removeEventListener("pagehide", leave);
     };
-  }, [id, activeEditor, positions]);
+  }, [id, activeEditor, positions, positionKey]);
 
   useLayoutEffect(() => {
     const area = documentScrollRef.current;
@@ -269,7 +272,7 @@ export function useNotePosition(
         area.scrollTop = 0;
         return;
       }
-      const saved = positions.get(id);
+      const saved = positions.get(positionKey);
       activeEditor.view.dom.focus({ preventScroll: true });
       if (typeof request.target === "number")
         activeEditor.commands.setTextSelection(request.target);
@@ -297,7 +300,7 @@ export function useNotePosition(
       }
       restore(false);
     });
-  }, [editing, activeEditor, id, positions, width]);
+  }, [editing, activeEditor, id, positions, positionKey]);
 
   return { documentScrollRef, activeEditor, focusRequest, backlinkRequest, capture, handleEditorReady };
 }

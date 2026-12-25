@@ -1,3 +1,4 @@
+// REQ-014
 import { describe, expect, it } from "vitest";
 import { buildHunks, lcsDiff, linesFromContent } from "./DiffView.js";
 

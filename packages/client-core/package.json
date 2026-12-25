@@ -1,0 +1,36 @@
+{
+  "name": "@ygdria/client-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./reader": "./src/reader/index.ts",
+    "./tabs": "./src/tabs.ts",
+    "./transfer/noteArchive": "./src/transfer/noteArchive.ts",
+    "./transfer/importNoteArchive": "./src/transfer/importNoteArchive.ts",
+    "./transfer/archiveAssets": "./src/transfer/archiveAssets.ts",
+    "./transfer/archiveReferences": "./src/transfer/archiveReferences.ts",
+    "./transfer/frontMatter": "./src/transfer/frontMatter.ts",
+    "./transfer/map-with-concurrency": "./src/transfer/map-with-concurrency.ts",
+    "./protection/client-crypto": "./src/protection/client-crypto.ts",
+    "./drafts": "./src/drafts/index.ts",
+    "./protection": "./src/protection/index.ts",
+    "./sync": "./src/sync/index.ts",
+    "./transfer": "./src/transfer/index.ts",
+    "./tree": "./src/tree/index.ts",
+    "./transfer/htmlExport": "./src/transfer/htmlExport.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ygdria/contracts": "workspace:*",
+    "@ygdria/document": "workspace:*",
+    "secure-remote-password": "^0.3.1",
+    "fflate": "^0.8.3"
+  },
+  "devDependencies": {
+    "@ygdria/api-client": "workspace:*"
+  }
+}

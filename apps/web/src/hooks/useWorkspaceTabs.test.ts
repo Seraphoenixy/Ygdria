@@ -1,6 +1,37 @@
-import { describe, expect, it } from "vitest";
-import { resolveTabEditing, updateNoteTabPlacement } from "./useWorkspaceTabs";
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vitest";
+import { resolveTabEditing, updateNoteTabPlacement, useWorkspaceTabs } from "./useWorkspaceTabs";
 import type { WorkspaceTab } from "../types/workspace";
+
+it("replaces unpinned notes, preserves pinned tabs and activates an existing clone", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  let workspace!: ReturnType<typeof useWorkspaceTabs>;
+  const onActivate = vi.fn();
+  function Workspace() {
+    workspace = useWorkspaceTabs({ onActivate });
+    return null;
+  }
+  const ids = () => workspace.tabs.map((item) => item.id);
+  try {
+    act(() => root.render(createElement(Workspace)));
+    act(() => workspace.openNote("a"));
+    act(() => workspace.openNote("b"));
+    expect(ids()).toEqual(["note:b:active"]);
+    act(() => workspace.togglePin("note:b:active"));
+    act(() => workspace.openNote("c"));
+    expect(ids()).toEqual(["note:b:active", "note:c:active"]);
+    act(() => workspace.openNote("d", false, false, true));
+    act(() => workspace.openNote("c", false, false, true, "clone"));
+    expect(ids()).toEqual(["note:b:active", "note:c:active", "note:d:active"]);
+    expect(workspace.activeTab).toMatchObject({ noteId: "c", placementId: "clone" });
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
 
 it("honors quick edit on a read-only tab and restores ordinary tab switches", () => {
   expect(resolveTabEditing(true, false, true)).toBe(true);

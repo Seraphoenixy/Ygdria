@@ -1,21 +1,21 @@
 import { useRef } from "react";
 import { unzipSync, zipSync } from "fflate";
 import type { YgdriaClient } from "@ygdria/api-client";
-import { SYSTEM_ROOT_PLACEMENT_ID, type NoteContent } from "@ygdria/shared";
-import { markdownToTiptap, tiptapToMarkdown } from "@ygdria/editor/markdown";
-import { t, type Locale } from "../lib/i18n";
-import { readSettings, type StoredSettings } from "../features/settings/settingsStore";
-import { parseFrontMatter } from "../lib/frontMatter";
-import { mapWithConcurrency } from "../lib/map-with-concurrency";
-import { treeIndex } from "../lib/tree-index";
+import { SYSTEM_ROOT_PLACEMENT_ID, type NoteContent } from "@ygdria/contracts";
+import { markdownToTiptap, tiptapToMarkdown } from "@ygdria/document/markdown";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
+import { readSettings, type StoredSettings } from "../settings/settingsStore";
+import { parseFrontMatter } from "@ygdria/client-core/transfer/frontMatter";
+import { mapWithConcurrency } from "@ygdria/client-core/transfer/map-with-concurrency";
+import { treeIndex } from "@ygdria/client-core/tree";
 import {
   buildHtmlExportArchive,
   buildSingleHtmlExportDocument,
   htmlDownloadFilename,
   type HtmlExportNote,
-} from "../lib/htmlExport";
+} from "@ygdria/client-core/transfer/htmlExport";
 import type { TreePlacement } from "../types/workspace";
-import type { ProtectedClientSession, ProtectedPayload } from "../lib/client-crypto";
+import type { ProtectedClientSession, ProtectedPayload } from "@ygdria/client-core/protection/client-crypto";
 
 export type ImportSummary = {
   notes: number;

@@ -1,13 +1,16 @@
+// REQ-022
 // @vitest-environment happy-dom
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, expect, it, vi } from "vitest";
-import type { YgdriaClient } from "@ygdria/api-client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { YgdriaClient } from "@ygdria/api-client";
 import { markdownToTiptap } from "@ygdria/editor";
 import { NoteContent } from "./NoteContent";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+});
 let root: Root;
 let query: QueryClient;
 afterEach(async () => {
@@ -16,6 +19,7 @@ afterEach(async () => {
   document.body.replaceChildren();
   localStorage.clear();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 async function mount(overrides: Partial<ComponentProps<typeof NoteContent>> = {}) {
@@ -66,6 +70,77 @@ async function mount(overrides: Partial<ComponentProps<typeof NoteContent>> = {}
       );
   return { host, hit, onEnterEdit, onSaveContent, doubleClick, render };
 }
+
+async function changeText(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+it("同一附件共用鉴权请求，离开笔记时取消未完成的下载", async () => {
+  vi.stubGlobal("IntersectionObserver", undefined);
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+    }),
+  );
+  const src = "/api/v1/attachments/example";
+  const content = { type: "doc", content: [1, 2].map(() => ({ type: "image", attrs: { src } })) };
+  const { host, onSaveContent } = await mount({
+    note: { id: "images", title: "Images", content },
+    client: new YgdriaClient("https://notes.example", undefined, "test-device"),
+  });
+  expect(host.querySelectorAll("img[data-ygdria-source]")).toHaveLength(2);
+  expect(host.querySelector("img[src]")).toBeNull();
+  expect(fetch).toHaveBeenCalledOnce();
+  const [url, init] = fetch.mock.calls[0];
+  expect(url).toBe("https://notes.example" + src);
+  expect(init?.headers).toEqual({ Authorization: "Bearer test-device" });
+  expect(init?.signal?.aborted).toBe(false);
+  await act(async () => root.render(null));
+  expect(init?.signal?.aborted).toBe(true);
+  expect(onSaveContent).not.toHaveBeenCalled();
+});
+
+it("自定义属性在阅读时显示，编辑时可新增、修改和删除", async () => {
+  const { host, render, onSaveContent } = await mount({
+    note: { id: "props", title: "Note", content: { type: "doc" }, customProperties: { author: "Ada" } },
+  });
+  expect(host.querySelector(".note-properties")?.textContent).toContain("Ada");
+  expect(host.querySelector(".note-properties input")).toBeNull();
+  await render(true);
+  const form = host.querySelector<HTMLFormElement>("form.note-property")!;
+  await changeText(form.querySelectorAll("input")[0], "year");
+  await changeText(form.querySelectorAll("input")[1], "2026");
+  await act(async () => form.querySelector("button")!.click());
+  expect(onSaveContent).toHaveBeenLastCalledWith({ customProperties: { author: "Ada", year: "2026" } });
+  await changeText(host.querySelector<HTMLInputElement>('input[aria-label="year"]')!, "2027");
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Remove property author"]')!.click());
+  expect(onSaveContent).toHaveBeenLastCalledWith({ customProperties: { year: "2027" } });
+});
+
+it("受保护笔记的属性只随密文提交", async () => {
+  const encrypt = vi.fn().mockResolvedValue("cipher");
+  const { host, render, onSaveContent } = await mount({
+    note: { id: "hidden", title: "", type: "code", content: null, isProtected: true, contentCiphertext: "old" },
+    session: {
+      isUnlocked: true,
+      decrypt: async () => ({
+        title: "secret", content: "code",
+        propertiesJson: JSON.stringify({ tags: ["keep"], customProperties: { owner: "Ada" } }),
+      }),
+      encrypt,
+    } as unknown as ComponentProps<typeof NoteContent>["session"],
+  });
+  await render(true);
+  await changeText(host.querySelector<HTMLInputElement>('input[aria-label="owner"]')!, "Mira");
+  expect(onSaveContent).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
+  await expect(onSaveContent.mock.calls[0][0]()).resolves.toBe("cipher");
+  expect(JSON.parse(encrypt.mock.calls[0][0].propertiesJson)).toEqual({
+    tags: ["keep"], customProperties: { owner: "Mira" },
+  });
+});
 
 it("maps the exact double-click to a position and excludes links and non-editable widgets", async () => {
   const { host, onEnterEdit, hit, doubleClick } = await mount();

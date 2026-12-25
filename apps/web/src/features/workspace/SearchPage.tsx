@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTagStats } from "../../hooks/useTagStats";
 import { ExternalLink, ScanSearch, Search, SlidersHorizontal, X } from "lucide-react";
-import { TAG_MAX_LENGTH, type NoteSearchQuery, type SearchResult } from "@ygdria/shared";
+import { TAG_MAX_LENGTH, type NoteSearchQuery, type SearchResult } from "@ygdria/contracts";
 import type { YgdriaClient } from "@ygdria/api-client";
 import type { SearchPreset } from "../../hooks/useWorkspaceTabs";
-import { t, type Locale } from "../../lib/i18n";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 import { ancestorChain } from "../../lib/tree-paths";
-import { focusedTree, treeIndex } from "../../lib/tree-index";
-import { isPhoneLayout } from "../../lib/mobileLayout";
+import { focusedTree, treeIndex } from "@ygdria/client-core/tree";
+import { isPhoneLayout } from "../../platform/mobileLayout";
 import type { TreePlacement } from "../../types/workspace";
 
 type Filters = SearchPreset & {

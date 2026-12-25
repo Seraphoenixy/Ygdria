@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Code2, FileText, Lock, Network, ListCollapse, ListTree } from "lucide-react";
 import type { YgdriaClient } from "@ygdria/api-client";
 import type { TreePlacement } from "../../types/workspace";
-import { groupPlacements } from "../../lib/tree-index";
-import { t, type Locale } from "../../lib/i18n";
+import { groupPlacements } from "@ygdria/client-core/tree";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 
 function groupBranches(placements: TreePlacement[]) {
   return groupPlacements(

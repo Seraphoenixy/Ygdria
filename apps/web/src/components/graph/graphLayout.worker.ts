@@ -9,11 +9,15 @@ self.onmessage = ({ data }: MessageEvent<LayoutInput>) => {
   const { points } = data;
   const sim = createSimulation(data).stop();
   let running = false;
+  let firstBatch = true;
   // Keep the same cooling sequence as the main thread. Publish a snapshot per
-  // time slice so multiple simulation steps can share one canvas paint.
+  // time slice so multiple simulation steps can share one canvas paint without
+  // flooding the main thread.
   function step() {
     const dragging = sim.alphaTarget() > 0;
-    const deadline = performance.now() + (dragging ? 0 : 30);
+    const budget = dragging ? 0 : firstBatch ? 36 : 18;
+    firstBatch = false;
+    const deadline = performance.now() + budget;
     do {
       sim.tick();
     } while (sim.alpha() >= sim.alphaMin() && performance.now() < deadline);
@@ -27,7 +31,7 @@ self.onmessage = ({ data }: MessageEvent<LayoutInput>) => {
       transfer: [positions.buffer],
     });
     running = !settled;
-    if (running) setTimeout(step, dragging ? 16 : 0);
+    if (running) setTimeout(step, dragging ? 16 : 20);
   }
   self.onmessage = ({ data: { index, x, y, fixed } }: MessageEvent<LayoutDrag>) => {
     const point = points[index];

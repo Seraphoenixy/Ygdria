@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <!-- I-beam halo -->
+    <path d="M4 4h4M6 4v14M4 18h4" stroke="#ffffff" stroke-width="2.8" />
+    <!-- I-beam -->
+    <path d="M4 4h4M6 4v14M4 18h4" stroke="#18181b" stroke-width="1.2" />
+  </g>
+  <g transform="rotate(45 16.5 15.5)" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Mini brush halo -->
+    <path
+      d="M15.3 9.5a1.2 1.2 0 0 1 2.4 0V13h1.5a.8.8 0 0 1 .8.8v6.4a.8.8 0 0 1-.8.8h-5.4a.8.8 0 0 1-.8-.8v-6.4a.8.8 0 0 1 .8-.8h1.5Z"
+      fill="#ffffff"
+      stroke="#ffffff"
+      stroke-width="2.4"
+    />
+    <!-- Handle -->
+    <path d="M15.3 9.5a1.2 1.2 0 0 1 2.4 0V13h-2.4Z" fill="#ffffff" stroke="#18181b" stroke-width="1.2" />
+    <!-- Ferrule -->
+    <rect x="13" y="13" width="7" height="2" rx="0.5" fill="#18181b" stroke="#18181b" stroke-width="1.2" />
+    <!-- Bristles -->
+    <path d="M13 15h7v5.2a.8.8 0 0 1-.8.8h-5.4a.8.8 0 0 1-.8-.8Z" fill="#ffffff" stroke="#18181b" stroke-width="1.2" />
+    <path d="M15.3 18.2V21M17.7 19V21" fill="none" stroke="#18181b" stroke-width="1.1" />
+  </g>
+</svg>

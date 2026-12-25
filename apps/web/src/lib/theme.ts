@@ -1,6 +1,6 @@
-import { readSettings, type ThemePreference } from "../features/settings/settingsStore";
+import { readSettings, type ThemePreference } from "../settings/settingsStore";
 
-export type { ThemePreference } from "../features/settings/settingsStore";
+export type { ThemePreference } from "../settings/settingsStore";
 export type ResolvedTheme = "light" | "dark";
 
 /** Resolve a user preference into the concrete theme the CSS should use. */

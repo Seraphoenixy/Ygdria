@@ -16,7 +16,7 @@ vi.mock("@capacitor/core", () => ({
   Capacitor: { isNativePlatform: () => true },
 }));
 
-import { handleNoteBack, registerAndroidBackHandler } from "./androidBack";
+import { handleNoteBack, registerAndroidBackHandler } from "../platform/androidBack";
 
 it("dismisses the keyboard before leaving edit mode, focus mode and the note", () => {
   const order: string[] = [];

@@ -2,31 +2,49 @@
   "name": "@ygdria/desktop",
   "version": "0.1.0",
   "type": "module",
-  "main": "out/main/main.cjs",
+  "main": "launch.cjs",
   "scripts": {
     "dev": "corepack pnpm --filter @ygdria/web dev:electron",
-    "build": "corepack pnpm --filter @ygdria/web build:electron",
+    "build": "corepack pnpm --filter @ygdria/reader build && corepack pnpm --filter @ygdria/web build:electron",
     "dist:win": "corepack pnpm --filter @ygdria/mcp build && corepack pnpm --filter @ygdria/desktop build && set \"PATH=%CD%\\scripts;%PATH%\" && electron-builder --win --publish never",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
-    "better-sqlite3": "^13.0.1"
+    "better-sqlite3": "^13.0.1",
+    "@ygdria/server": "workspace:*"
   },
   "devDependencies": {
     "electron": "^43.2.0",
-    "electron-builder": "^26.0.12"
+    "electron-builder": "^26.0.12",
+    "secure-remote-password": "0.3.1",
+    "vite": "^8.0.0",
+    "vite-plugin-electron": "^1.1.0"
   },
   "build": {
     "appId": "com.ygdria.app",
     "productName": "Ygdria",
+    "electronDist": "node_modules/electron/dist",
+    "afterPack": "./scripts/build-reader.cjs",
     "asar": true,
     "npmRebuild": false,
     "asarUnpack": [
       "**/node_modules/better-sqlite3/**"
     ],
     "files": [
-      "out/**"
+      "launch.cjs",
+      "out/main/**",
+      "out/preload/**",
+      {
+        "from": "../reader/out",
+        "to": "out/reader",
+        "filter": [
+          "main.cjs",
+          "preload.cjs",
+          "icon.png",
+          "ui/**"
+        ]
+      }
     ],
     "extraResources": [
       {
@@ -43,9 +61,16 @@
       {
         "from": "../../assets/icons/ygdria-forest.ico",
         "to": "icon.ico"
+      },
+      {
+        "from": "../../assets/icons/ygdria-reader.ico",
+        "to": "reader.ico"
       }
     ],
     "icon": "../../assets/icons/ygdria-forest.ico",
+    "nsis": {
+      "include": "scripts/reader.nsh"
+    },
     "win": {
       "target": [
         "nsis"

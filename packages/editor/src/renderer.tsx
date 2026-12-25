@@ -1,30 +1,20 @@
 import React, { useEffect, useRef } from "react";
-import type { NoteContent } from "@ygdria/shared";
+import type { NoteContent } from "@ygdria/document";
 import { StaticCodeBlock } from "./code-highlighting.js";
-import { YgdriaEditor } from "./YgdriaEditor.js";
-import katex from "katex";
+import { formulaClass, formulaMarkup } from "./formula.js";
 import { activateNoteReference } from "./NoteReference.js";
-import { orderedListType } from "./markdown-html.js";
+import { orderedListType } from "@ygdria/document/markdown";
+import { observeDocumentInteractions } from "./document-interactions.js";
+import { observeDocumentTables } from "./document-tables.js";
+import { FootnoteContent } from "./Footnote.js";
+import { useCodeBlockHost } from "./code-block-host.js";
 export function StaticDocument({ document, onNavigateNote }: { document: NoteContent; onNavigateNote?: (noteId: string) => void }) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const hideAll = () => rootRef.current?.querySelectorAll("[data-ygdria-redacted].is-revealed").forEach((element) => element.classList.remove("is-revealed"));
-
-  useEffect(() => {
-    const hideOnOutsidePointer = (event: PointerEvent) => {
-      if (!(event.target instanceof globalThis.Node) || rootRef.current?.contains(event.target)) return;
-      hideAll();
-    };
-    window.document.addEventListener("pointerdown", hideOnOutsidePointer);
-    return () => window.document.removeEventListener("pointerdown", hideOnOutsidePointer);
-  }, []);
-
+  useEffect(() => observeDocumentInteractions(rootRef.current!), []);
+  useEffect(() => observeDocumentTables(rootRef.current!), [document]);
   return (
     <div ref={rootRef} className="ygdria-document" onClick={(event) => {
-      if (activateNoteReference(event, onNavigateNote)) return;
-      const redacted = (event.target as HTMLElement).closest<HTMLElement>("[data-ygdria-redacted]");
-      const wasRevealed = redacted?.classList.contains("is-revealed");
-      hideAll();
-      if (redacted && !wasRevealed) redacted.classList.add("is-revealed");
+      activateNoteReference(event, onNavigateNote);
     }} onKeyDown={(event) => {
       if (event.key === "Enter") activateNoteReference(event, onNavigateNote);
     }}>
@@ -56,11 +46,25 @@ function Node({ node }: { node: any }): React.ReactNode {
       </ol>
     );
   if (node.type === "listItem") return <li>{c}</li>;
+  if (node.type === "footnoteRef") {
+    const id = String(node.attrs?.id ?? "1");
+    return <sup className="ygdria-footnote-ref" data-ygdria-footnote-ref="" data-footnote-id={id} role="link" tabIndex={0}>[{id}]</sup>;
+  }
+  if (node.type === "footnoteDef") {
+    const id = String(node.attrs?.id ?? "1");
+    return (
+      <div className="ygdria-footnote-def" data-ygdria-footnote-def="" data-footnote-id={id}>
+        <FootnoteContent id={id}>
+          <div className="ygdria-footnote-body">{c}</div>
+        </FootnoteContent>
+      </div>
+    );
+  }
   if (node.type === "taskItem")
     return (
       <li data-type="taskItem" data-checked={node.attrs?.checked ? "true" : "false"}>
         <label>
-          <input type="checkbox" checked={Boolean(node.attrs?.checked)} readOnly />
+          <input type="checkbox" checked={Boolean(node.attrs?.checked)} disabled />
           <span />
         </label>
         <div>{c}</div>
@@ -69,23 +73,15 @@ function Node({ node }: { node: any }): React.ReactNode {
   if (node.type === "taskList") return <ul data-type="taskList">{c}</ul>;
   if (node.type === "blockquote") return <blockquote>{c}</blockquote>;
   if (node.type === "codeBlock")
-    // Tiptap defers DOM creation during SSR. Browser clients use the exact
-    // same node view and decoration pipeline as editing; the static fallback
-    // keeps server-side previews safe and meaningful.
-    return typeof window === "undefined"
-      ? <StaticCodeBlock code={nodeText(node)} language={node.attrs?.language} />
-      : <YgdriaEditor
-      content={{ type: "doc", content: [node] }}
-      readOnly
-    />;
+    return <StaticCodeBlock code={nodeText(node)} language={node.attrs?.language} />;
   if (node.type === "noteReference")
     return <span className="note-reference" role="link" tabIndex={0} data-note-id={node.attrs?.noteId} data-note-title={node.attrs?.title}>{node.attrs?.title || node.attrs?.noteId}</span>;
   if (node.type === "image") return <img src={node.attrs.src} alt={node.attrs.alt || ""} />;
   if (node.type === "mathInline" || node.type === "mathBlock") {
     const displayMode = node.type === "mathBlock";
-    const html = katex.renderToString(node.attrs?.formula ?? "", { displayMode, throwOnError: false, trust: false });
+    const html = formulaMarkup(node.attrs?.formula ?? "", displayMode);
     const Tag = displayMode ? "div" : "span";
-    return <Tag className={`ygdria-math ${displayMode ? "ygdria-math-block" : "ygdria-math-inline"}`} dangerouslySetInnerHTML={{ __html: html }} />;
+    return <Tag className={formulaClass(displayMode)} dangerouslySetInnerHTML={{ __html: html }} />;
   }
   if (node.type === "table")
     return (
@@ -142,6 +138,15 @@ function tableColgroup(table: any): React.ReactNode {
   );
 }
 
+function RedactedText({ children }: { children: React.ReactNode }) {
+  const { tr } = useCodeBlockHost();
+  return (
+    <span className="ygdria-redacted" data-ygdria-redacted="" role="button" tabIndex={0} aria-label={tr("revealRedacted")}>
+      {children}
+    </span>
+  );
+}
+
 function renderText(node: any): React.ReactNode {
   let content: React.ReactNode = node.text;
   for (const mark of node.marks ?? []) {
@@ -185,7 +190,7 @@ function renderText(node: any): React.ReactNode {
         break;
       }
       case "redacted":
-        content = <span className="ygdria-redacted" data-ygdria-redacted="" role="button" tabIndex={0} aria-label="Reveal sensitive text">{content}</span>;
+        content = <RedactedText>{content}</RedactedText>;
         break;
     }
   }

@@ -1,16 +1,18 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { notebook } from "@ygdria/database";
+// REQ-001 REQ-002 REQ-003 REQ-004 REQ-029
+import { createNoteService } from "@ygdria/application";
+import {
+SYSTEM_ROOT_NOTE_ID,
+SYSTEM_ROOT_PLACEMENT_ID,
+SYSTEM_TRASH_NOTE_ID,
+} from "@ygdria/contracts";
+import { applyMigrations,createDatabase } from "@ygdria/database";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync,rmSync,writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildApp } from "./app.js";
-import { applyMigrations, createDatabase } from "@ygdria/database";
-import { NoteService } from "@ygdria/domain";
-import {
-  SYSTEM_ROOT_NOTE_ID,
-  SYSTEM_ROOT_PLACEMENT_ID,
-  SYSTEM_TRASH_NOTE_ID,
-} from "@ygdria/shared";
+import { afterAll,beforeAll,describe,expect,it } from "vitest";
+import { buildApp } from "./host/index.js";
 describe("ETAPI", () => {
   const file = ":memory:";
   let app: any;
@@ -19,6 +21,50 @@ describe("ETAPI", () => {
     await app.inject({method:"PATCH",url:"/api/v1/etapi/access",payload:{enabled:true}});
   });
   afterAll(() => app.close());
+  it("仅回收站笔记可永久删除，保存回收站笔记返回冲突", async () => {
+    const note = (await app.inject({
+      method: "POST", url: "/api/v1/notes", payload: { title: "待删除" },
+    })).json();
+    const url = "/api/v1/notes/" + note.id;
+    const save = () => app.inject({
+      method: "PATCH", url, payload: { expectedVersion: note.version, title: "改名" },
+    });
+    const purge = () => app.inject({ method: "DELETE", url: url + "/permanent" });
+    expect((await purge()).statusCode).toBe(409);
+    expect((await app.inject(url)).json().title).toBe(note.title);
+    expect((await app.inject({ method: "DELETE", url })).statusCode).toBe(200);
+    expect((await save()).statusCode).toBe(409);
+    expect((await app.inject("/api/v1/trash/" + note.id)).json().title).toBe(note.title);
+    expect((await purge()).statusCode).toBe(200);
+    expect((await save()).statusCode).toBe(404);
+  });
+
+  it.each(["text", "code"])("保存、清空及保护 %s 笔记属性时维持版本边界", async (type) => {
+    const customProperties = { 主题: "项目", tags: "自定义标签" };
+    const note = (await app.inject({
+      method: "POST", url: "/api/v1/notes",
+      payload: { type, title: "属性", tags: ["a", "b"], customProperties },
+    })).json();
+    const url = "/api/v1/notes/" + note.id;
+    const patch = (payload: object) => app.inject({ method: "PATCH", url,
+      payload: { expectedVersion: 1, ...payload } });
+    expect(note.customProperties).toEqual(customProperties);
+    const same = await patch({ tags: ["b", " a ", "a"], customProperties: { tags: "自定义标签", 主题: "项目" } });
+    expect(same.json().version).toBe(1);
+    for (const bad of [{ " ": "empty" }, { x: 2 }, ["invalid"]])
+      expect((await patch({ customProperties: bad })).statusCode).toBe(400);
+    const next = await patch({ customProperties: { x: "1" } });
+    expect(next.json()).toMatchObject({ version: 2, tags: ["a", "b"], customProperties: { x: "1" } });
+    expect((await patch({ customProperties: {} })).statusCode).toBe(409);
+    expect((await app.inject(url + "/revisions")).json()).toEqual([]);
+    expect((await patch({ expectedVersion: 2, customProperties: {} })).json().customProperties).toBeUndefined();
+    await patch({ expectedVersion: 3, customProperties });
+    const locked = await app.inject({
+      method: "PATCH", url: url + "/protected", payload: { expectedVersion: 4, protected: true, contentCiphertext: "cipher" },
+    });
+    expect(locked.json().isProtected).toBe(true);
+    expect((await app.inject(url)).json()).not.toHaveProperty("customProperties");
+  });
   it("writes and reads markdown", async () => {
     const n = (
       await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "Test" } })
@@ -115,7 +161,7 @@ describe("ETAPI", () => {
   it("does not touch note updated_at when only a placement moves", () => {
     const store = createDatabase(":memory:");
     applyMigrations(store.sqlite);
-    const notes = new NoteService(store);
+    const notes = createNoteService(notebook(store.sqlite));
     const note = notes.create({ title: "Placement timestamp" });
     const placement = store.sqlite
       .prepare("SELECT id FROM placements WHERE note_id=?")
@@ -480,7 +526,7 @@ describe("Sync deletion", () => {
   it("purges all deleted notes regardless of trash placement", async () => {
     const store = createDatabase(":memory:");
     applyMigrations(store.sqlite);
-    const notes = new NoteService(store);
+    const notes = createNoteService(notebook(store.sqlite));
     // Create a normal deleted note (has trash placement).
     const normal = notes.create({ title: "Normal delete" });
     notes.remove(normal.id);
@@ -501,14 +547,15 @@ describe("Sync deletion", () => {
   it("repairs ghost records during maintenance", async () => {
     const store = createDatabase(":memory:");
     applyMigrations(store.sqlite);
-    const notes = new NoteService(store);
+    const notes = createNoteService(notebook(store.sqlite));
     // Create a ghost record: deleted_at set but no trash placement.
     const note = notes.create({ title: "Ghost" });
     store.sqlite.prepare("UPDATE notes SET deleted_at=?,updated_at=? WHERE id=?").run(Date.now(), Date.now(), note.id);
     store.sqlite.prepare("DELETE FROM placements WHERE note_id=?").run(note.id);
     // Simulate maintenance repair by running the ghost-repair logic.
-    const { MaintenanceRunner } = await import("./maintenance.js");
-    const runner = new MaintenanceRunner(":memory:", store.sqlite);
+    const { MaintenanceRunner } = await import("@ygdria/application");
+    const {databaseTasks}=await import("@ygdria/database");
+    const runner = new MaintenanceRunner(databaseTasks(":memory:",store.sqlite));
     runner.start();
     // Poll for the async task to complete instead of a fixed timeout.
     const maxWait = 5000;

@@ -1,16 +1,18 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
 import { findChildren, type Editor } from "@tiptap/core";
 import { deferBlocks, whenNearby } from "./nearby-blocks.js";
+import { isDiagram, preloadDiagram } from "./diagram/index.js";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
-import { Check, Copy } from "lucide-react";
+import { useCodeBlockHost } from "./code-block-host.js";
 import {
   CODE_LANGUAGES,
   editorLowlight,
   highlightCode,
   isCodeTooLarge,
+  CodeBlockView,
   normalizeCodeLanguage,
 } from "./code-highlighting.js";
 
@@ -27,9 +29,11 @@ function flatten(nodes: HighlightNode[] | undefined, inherited: string[] = []): 
 }
 
 function blockDecorations(block: { pos: number; node: { textContent: string; attrs: { language?: string }; nodeSize: number } }) {
+  const { textContent, attrs } = block.node;
+  if (isDiagram(attrs.language ?? "", textContent)) return [];
   let from = block.pos + 1;
   const decorations: Decoration[] = [];
-  const highlighted = highlightCode(block.node.textContent, block.node.attrs.language);
+  const highlighted = highlightCode(textContent, attrs.language);
   for (const token of flatten(highlighted.tree.children)) {
     const to = from + token.text.length;
     if (token.classes.length && to > from) decorations.push(Decoration.inline(from, to, { class: token.classes.join(" ") }));
@@ -136,25 +140,32 @@ function debouncedHighlightPlugin() {
 }
 
 function CodeBlockNodeView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
-  const [active, setActive] = useState(() => !deferBlocks(editor.state.doc.childCount));
-  const [copied, setCopied] = useState(false);
-  const [lineTops, setLineTops] = useState<number[]>([]);
+  const code = node.textContent;
+  const language = normalizeCodeLanguage(node.attrs.language);
+  const diagram = isDiagram(language, code);
+  const { tr, initialDiagram, diagramMode } = useCodeBlockHost();
+  const [active, setActive] = useState(() => {
+    if (diagram && code === initialDiagram) return true;
+    const count = editor.state.doc.childCount;
+    const deferDiagram = diagram && count > 1 && !editor.isEditable;
+    return !deferBlocks(count) && !(deferDiagram && typeof IntersectionObserver !== "undefined");
+  });
   const [editable, setEditable] = useState(editor.isEditable);
   const codePreRef = useRef<HTMLPreElement>(null);
-  const code = node.textContent;
-  const tooLarge = isCodeTooLarge(code);
-  const language = normalizeCodeLanguage(node.attrs.language);
-  const lines = useMemo(() => active ? code.split("\n") : [], [code, active]);
   useLayoutEffect(() => {
     const pre = codePreRef.current;
     if (active || !pre) return;
+    const preview = diagramMode === "reader" && diagram && !editor.isEditable && !isCodeTooLarge(code);
+    if (preview) void preloadDiagram(code);
     return whenNearby(pre, () => {
       if (editor.isDestroyed) return;
-      const pos = getPos();
-      if (typeof pos === "number") highlightNearby(editor, pos);
+      if (!diagram) {
+        const pos = getPos();
+        if (typeof pos === "number") highlightNearby(editor, pos);
+      }
       setActive(true);
-    });
-  }, [active, editor, getPos]);
+    }, preview);
+  }, [active, editor, getPos, diagram, code, diagramMode]);
   useLayoutEffect(() => {
     if (!active) return;
     const syncEditable = () => setEditable(editor.isEditable);
@@ -167,136 +178,36 @@ function CodeBlockNodeView({ node, updateAttributes, editor, getPos }: NodeViewP
       observer.disconnect();
     };
   }, [active, editor]);
-  useLayoutEffect(() => {
-    const pre = codePreRef.current;
-    if (!pre || !active) return;
-    let frame = 0;
-    const updateLineTops = () => {
-      const content = pre.querySelector("[data-node-view-content]") ?? pre.firstElementChild;
-      if (!content) return;
-      const textNodes: Text[] = [];
-      const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
-      for (let current = walker.nextNode(); current; current = walker.nextNode()) textNodes.push(current as Text);
-      const starts = [0];
-      for (let index = code.indexOf("\n"); index !== -1; index = code.indexOf("\n", index + 1)) starts.push(index + 1);
-      const preTop = pre.getBoundingClientRect().top;
-      const computedStyle = getComputedStyle(pre);
-      const lineHeight = Number.parseFloat(computedStyle.lineHeight);
-      const fontSize = Number.parseFloat(computedStyle.fontSize);
-      // Range rectangles follow the rendered glyph area, while `top` on a
-      // gutter span positions its whole line box. Remove the line box's upper
-      // leading so both sets of glyphs share the same baseline.
-      const upperLeading = Number.isFinite(lineHeight) && Number.isFinite(fontSize)
-        ? Math.max(0, (lineHeight - fontSize) / 2)
-        : 0;
-      let nodeIndex = 0;
-      let consumed = 0;
-      const pointAt = (offset: number) => {
-        let index = nodeIndex;
-        let total = consumed;
-        while (index < textNodes.length - 1 && offset >= total + textNodes[index].data.length) {
-          total += textNodes[index].data.length;
-          index += 1;
-        }
-        const textNode = textNodes[index];
-        return textNode
-          ? { textNode, offset: Math.min(Math.max(0, offset - total), textNode.data.length) }
-          : undefined;
-      };
-      const tops = starts.map((start, lineIndex) => {
-        while (nodeIndex < textNodes.length - 1 && start >= consumed + textNodes[nodeIndex].data.length) {
-          consumed += textNodes[nodeIndex].data.length;
-          nodeIndex += 1;
-        }
-        const textNode = textNodes[nodeIndex];
-        if (!textNode) return lineIndex * 23.1;
-        const range = document.createRange();
-        const startPoint = pointAt(start);
-        if (!startPoint) return lineIndex * 23.1;
-        const lineEnd = code.indexOf("\n", start);
-        let measuredEmptyLine = false;
-        if (lineEnd === start && start < code.length) {
-          // A collapsed range at an empty line is ambiguously reported as an
-          // adjacent line by Chromium. Measure the line's own newline glyph.
-          const endPoint = pointAt(start + 1);
-          if (endPoint) {
-            range.setStart(startPoint.textNode, startPoint.offset);
-            range.setEnd(endPoint.textNode, endPoint.offset);
-            measuredEmptyLine = true;
-          }
-        }
-        if (!measuredEmptyLine) {
-          range.setStart(startPoint.textNode, startPoint.offset);
-          range.collapse(true);
-        }
-        const rect = range.getClientRects()[0];
-        return rect ? rect.top - preTop - upperLeading : lineIndex * 23.1;
-      });
-      setLineTops((previous) => previous.length === tops.length && previous.every((top, index) => Math.abs(top - tops[index]) < 0.5) ? previous : tops);
-    };
-    const scheduleUpdate = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(updateLineTops);
-    };
-    scheduleUpdate();
-    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(scheduleUpdate);
-    observer?.observe(pre);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer?.disconnect();
-    };
-  }, [active, code, editable]);
-  const copy = async () => {
-    try {
-      const storage = editor.storage as unknown as Record<string, unknown>;
-      const writeFn = storage.codeBlock
-        ? (storage.codeBlock as Record<string, unknown>).writeClipboardText as ((text: string) => Promise<void>) | undefined
-        : undefined;
-      if (writeFn) {
-        await writeFn(code);
-      } else {
-        await navigator.clipboard.writeText(code);
-      }
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // Clipboard access can be unavailable in insecure browser contexts.
-    }
-  };
-  return <NodeViewWrapper className={`ygdria-code-block${tooLarge ? " is-large-plain" : ""}`} data-language={language}>
-    {active && <div className="ygdria-code-block-toolbar" contentEditable={false}>
-      <select
-        value={language}
-        disabled={!editable}
-        onMouseDown={(event) => event.stopPropagation()}
-        onChange={(event) => updateAttributes({ language: event.target.value })}
-        aria-label="代码语言 / Code language"
-      >
-        {!CODE_LANGUAGES.some((item) => item.value === language) && (
-          <option value={language}>{language}</option>
-        )}
-        {CODE_LANGUAGES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-      </select>
-      <div className="ygdria-code-block-actions">
-        {tooLarge && <span>Plain</span>}
-        <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={copy} title={copied ? "已复制 / Copied" : "复制代码 / Copy code"} aria-label={copied ? "已复制 / Copied" : "复制代码 / Copy code"}>
-          {copied ? <Check size={14} /> : <Copy size={14} />}
-        </button>
-      </div>
-    </div>}
-    <div className="ygdria-code-block-body">
-      <div className={`ygdria-code-block-gutter${lineTops.length === lines.length ? " is-measured" : ""}`} aria-hidden="true" contentEditable={false}>
-        {active && lines.map((_, i) => <span key={i} style={lineTops.length === lines.length ? { top: `${lineTops[i]}px` } : undefined}>{i + 1}</span>)}
-      </div>
-      <pre ref={codePreRef}><NodeViewContent as={"code" as any} /></pre>
-    </div>
-  </NodeViewWrapper>;
+  const languagePicker = active && (
+    <select
+      value={language}
+      disabled={!editable}
+      onMouseDown={(event) => event.stopPropagation()}
+      onChange={(event) => updateAttributes({ language: event.target.value })}
+      aria-label={tr("codeLanguage")}
+    >
+      {!CODE_LANGUAGES.some((item) => item.value === language) && (
+        <option value={language}>{language}</option>
+      )}
+      {CODE_LANGUAGES.map((item) => (
+        <option key={item.value} value={item.value}>
+          {item.label}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <CodeBlockView
+      code={code}
+      language={language}
+      editor={{ active, editable, languagePicker, codePreRef, Wrapper: NodeViewWrapper }}
+    >
+      <NodeViewContent as={"code" as any} />
+    </CodeBlockView>
+  );
 }
 
 export const YgdriaCodeBlock = CodeBlockLowlight.extend({
-  addStorage() {
-    return { writeClipboardText: undefined as ((text: string) => Promise<void>) | undefined };
-  },
   addNodeView() { return ReactNodeViewRenderer(CodeBlockNodeView); },
   addProseMirrorPlugins() { return [debouncedHighlightPlugin()]; },
 }).configure({ lowlight: editorLowlight, defaultLanguage: "plaintext", enableTabIndentation: true, tabSize: 4 });

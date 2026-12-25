@@ -1,0 +1,4387 @@
+
+> ygdria@ review:impact D:\project\Ygdria
+> python -B .ariadra/cli/ariadra.py --root . impact
+
+{
+  "paths": [
+    ".ariadra/cli/ariadra.py",
+    ".ariadra/cli/catalog.py",
+    ".ariadra/cli/consistency.py",
+    ".ariadra/cli/coverage_rules.py",
+    ".ariadra/config.json",
+    "AGENTS.md",
+    "README.md",
+    "apps/desktop/scripts/reader.nsh",
+    "apps/reader/README.md",
+    "apps/reader/src/host/main.ts",
+    "apps/reader/src/host/picker.test.ts",
+    "apps/reader/src/host/picker.ts",
+    "apps/reader/src/ui/App.test.tsx",
+    "apps/reader/src/ui/App.tsx",
+    "apps/reader/src/ui/Document.test.tsx",
+    "apps/reader/src/ui/Document.tsx",
+    "apps/reader/src/ui/markdown.test.ts",
+    "apps/reader/src/ui/markdown.ts",
+    "docs/design/01-架构设计/1.3-工程结构与部署.md",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md",
+    "docs/design/03-专项设计/3.3-配置设计.md",
+    "docs/design/design.md",
+    "docs/requirements/01-Windows端.md",
+    "impact.err",
+    "impact.json",
+    "package.json",
+    "packages/editor/src/CodeBlock.tsx",
+    "packages/editor/src/YgdriaEditor.tsx",
+    "packages/editor/src/code-block-host.tsx",
+    "packages/editor/src/diagram/Diagram.test.tsx",
+    "packages/editor/src/diagram/Diagram.tsx",
+    "packages/editor/src/diagram/index.ts",
+    "packages/editor/src/diagram/priority.test.ts",
+    "packages/editor/src/diagram/renderDiagram.test.ts",
+    "packages/editor/src/diagram/renderDiagram.ts",
+    "packages/editor/src/external-document.ts",
+    "packages/editor/src/nearby-blocks.ts",
+    "scripts/quality/consistency/persistence.mjs",
+    "scripts/quality/consistency/persistence.test.mjs"
+  ],
+  "direct": [
+    "REQ-001",
+    "REQ-002",
+    "REQ-003",
+    "REQ-004",
+    "REQ-005",
+    "REQ-006",
+    "REQ-007",
+    "REQ-008",
+    "REQ-009",
+    "REQ-010",
+    "REQ-011",
+    "REQ-012",
+    "REQ-013",
+    "REQ-014",
+    "REQ-015",
+    "REQ-016",
+    "REQ-017",
+    "REQ-018",
+    "REQ-019",
+    "REQ-020",
+    "REQ-021",
+    "REQ-022",
+    "REQ-023",
+    "REQ-024",
+    "REQ-026",
+    "REQ-027",
+    "REQ-028",
+    "REQ-033",
+    "REQ-034",
+    "REQ-040",
+    "REQ-041",
+    "REQ-042",
+    "REQ-043",
+    "REQ-045",
+    "REQ-046",
+    "REQ-047",
+    "REQ-048",
+    "REQ-049",
+    "REQ-051",
+    "REQ-054",
+    "REQ-055",
+    "REQ-057",
+    "REQ-058",
+    "REQ-059",
+    "REQ-060",
+    "REQ-061",
+    "REQ-062",
+    "REQ-063",
+    "REQ-067",
+    "REQ-068",
+    "REQ-069",
+    "REQ-070",
+    "REQ-071",
+    "REQ-072",
+    "REQ-073",
+    "REQ-074",
+    "REQ-075",
+    "REQ-076",
+    "REQ-077",
+    "REQ-079",
+    "REQ-080",
+    "REQ-081",
+    "REQ-083",
+    "REQ-084",
+    "REQ-085",
+    "REQ-086",
+    "REQ-087",
+    "REQ-088",
+    "REQ-089",
+    "REQ-090",
+    "REQ-091",
+    "REQ-092",
+    "REQ-093",
+    "REQ-094",
+    "REQ-114",
+    "REQ-115",
+    "REQ-116",
+    "REQ-117",
+    "REQ-118",
+    "REQ-119",
+    "REQ-120",
+    "REQ-121",
+    "REQ-122",
+    "REQ-123",
+    "REQ-124",
+    "REQ-125",
+    "REQ-126",
+    "REQ-127",
+    "REQ-128",
+    "REQ-129",
+    "REQ-130",
+    "REQ-131",
+    "REQ-132",
+    "REQ-133",
+    "REQ-134",
+    "REQ-135",
+    "REQ-136",
+    "REQ-137",
+    "REQ-138",
+    "REQ-139",
+    "REQ-140",
+    "REQ-141",
+    "REQ-142",
+    "REQ-143",
+    "REQ-144",
+    "REQ-148",
+    "REQ-149",
+    "REQ-150",
+    "REQ-151",
+    "REQ-152",
+    "REQ-153",
+    "REQ-167",
+    "REQ-200",
+    "REQ-201",
+    "REQ-202",
+    "REQ-203",
+    "REQ-204",
+    "REQ-205",
+    "REQ-206",
+    "REQ-207",
+    "REQ-208",
+    "REQ-209",
+    "REQ-210",
+    "REQ-211",
+    "REQ-212",
+    "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#侧栏与正文宽度",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#导航",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#授权",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#文件树与标题大纲",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#输出",
+    "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置",
+    "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+    "docs/design/03-专项设计/3.3-配置设计.md#进程与部署参数"
+  ],
+  "related": [
+    "REQ-064",
+    "REQ-082",
+    "REQ-104",
+    "REQ-108",
+    "REQ-160",
+    "REQ-162",
+    "REQ-165",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/桌面运行入口模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/移动设备入口模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/外部工具入口模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/服务请求入口模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/知识库存储与索引模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/本地文件访问与输出模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#工程支撑/构建与质量检查模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/客户端解锁与加密模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/目录浏览模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/桌面同步与迁移模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/笔记交换模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记查询与关系模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/身份与保护模块/保护配置与改密模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/共享布局与导航模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/笔记工作区模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/设置与偏好模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块"
+  ],
+  "project_rules": [
+    ".ariadra/config.json",
+    "AGENTS.md"
+  ],
+  "unmapped": [
+    "apps/desktop/scripts/reader.nsh",
+    "impact.err",
+    "impact.json"
+  ],
+  "locations": {
+    "REQ-001": "docs/requirements/01-Windows端.md:29",
+    "REQ-002": "docs/requirements/01-Windows端.md:31",
+    "REQ-003": "docs/requirements/01-Windows端.md:41",
+    "REQ-004": "docs/requirements/01-Windows端.md:49",
+    "REQ-005": "docs/requirements/01-Windows端.md:85",
+    "REQ-006": "docs/requirements/01-Windows端.md:87",
+    "REQ-007": "docs/requirements/01-Windows端.md:89",
+    "REQ-008": "docs/requirements/01-Windows端.md:121",
+    "REQ-009": "docs/requirements/01-Windows端.md:123",
+    "REQ-010": "docs/requirements/01-Windows端.md:125",
+    "REQ-011": "docs/requirements/01-Windows端.md:127",
+    "REQ-012": "docs/requirements/01-Windows端.md:129",
+    "REQ-013": "docs/requirements/01-Windows端.md:137",
+    "REQ-014": "docs/requirements/01-Windows端.md:143",
+    "REQ-015": "docs/requirements/01-Windows端.md:99",
+    "REQ-016": "docs/requirements/01-Windows端.md:101",
+    "REQ-017": "docs/requirements/01-Windows端.md:131",
+    "REQ-018": "docs/requirements/01-Windows端.md:53",
+    "REQ-019": "docs/requirements/01-Windows端.md:73",
+    "REQ-020": "docs/requirements/01-Windows端.md:57",
+    "REQ-021": "docs/requirements/01-Windows端.md:79",
+    "REQ-022": "docs/requirements/01-Windows端.md:47",
+    "REQ-023": "docs/requirements/01-Windows端.md:93",
+    "REQ-024": "docs/requirements/01-Windows端.md:95",
+    "REQ-026": "docs/requirements/01-Windows端.md:107",
+    "REQ-027": "docs/requirements/01-Windows端.md:109",
+    "REQ-028": "docs/requirements/01-Windows端.md:113",
+    "REQ-033": "docs/requirements/01-Windows端.md:161",
+    "REQ-034": "docs/requirements/01-Windows端.md:163",
+    "REQ-040": "docs/requirements/01-Windows端.md:305",
+    "REQ-041": "docs/requirements/01-Windows端.md:253",
+    "REQ-042": "docs/requirements/01-Windows端.md:239",
+    "REQ-043": "docs/requirements/01-Windows端.md:13",
+    "REQ-045": "docs/requirements/01-Windows端.md:17",
+    "REQ-046": "docs/requirements/01-Windows端.md:195",
+    "REQ-047": "docs/requirements/01-Windows端.md:197",
+    "REQ-048": "docs/requirements/01-Windows端.md:67",
+    "REQ-049": "docs/requirements/01-Windows端.md:255",
+    "REQ-051": "docs/requirements/01-Windows端.md:177",
+    "REQ-054": "docs/requirements/01-Windows端.md:15",
+    "REQ-055": "docs/requirements/01-Windows端.md:141",
+    "REQ-057": "docs/requirements/01-Windows端.md:155",
+    "REQ-058": "docs/requirements/01-Windows端.md:165",
+    "REQ-059": "docs/requirements/01-Windows端.md:185",
+    "REQ-060": "docs/requirements/01-Windows端.md:175",
+    "REQ-061": "docs/requirements/01-Windows端.md:203",
+    "REQ-062": "docs/requirements/01-Windows端.md:233",
+    "REQ-063": "docs/requirements/01-Windows端.md:361",
+    "REQ-064": "docs/requirements/02-移动端.md:13",
+    "REQ-067": "docs/requirements/01-Windows端.md:257",
+    "REQ-068": "docs/requirements/01-Windows端.md:259",
+    "REQ-069": "docs/requirements/01-Windows端.md:261",
+    "REQ-070": "docs/requirements/01-Windows端.md:263",
+    "REQ-071": "docs/requirements/01-Windows端.md:265",
+    "REQ-072": "docs/requirements/01-Windows端.md:267",
+    "REQ-073": "docs/requirements/01-Windows端.md:241",
+    "REQ-074": "docs/requirements/01-Windows端.md:243",
+    "REQ-075": "docs/requirements/01-Windows端.md:245",
+    "REQ-076": "docs/requirements/01-Windows端.md:247",
+    "REQ-077": "docs/requirements/01-Windows端.md:249",
+    "REQ-079": "docs/requirements/01-Windows端.md:482",
+    "REQ-080": "docs/requirements/01-Windows端.md:201",
+    "REQ-081": "docs/requirements/01-Windows端.md:223",
+    "REQ-082": "docs/requirements/03-Linux端.md:13",
+    "REQ-083": "docs/requirements/01-Windows端.md:217",
+    "REQ-084": "docs/requirements/01-Windows端.md:219",
+    "REQ-085": "docs/requirements/01-Windows端.md:19",
+    "REQ-086": "docs/requirements/01-Windows端.md:43",
+    "REQ-087": "docs/requirements/01-Windows端.md:169",
+    "REQ-088": "docs/requirements/01-Windows端.md:235",
+    "REQ-089": "docs/requirements/01-Windows端.md:301",
+    "REQ-090": "docs/requirements/01-Windows端.md:133",
+    "REQ-091": "docs/requirements/01-Windows端.md:227",
+    "REQ-092": "docs/requirements/01-Windows端.md:33",
+    "REQ-093": "docs/requirements/01-Windows端.md:69",
+    "REQ-094": "docs/requirements/01-Windows端.md:281",
+    "REQ-104": "docs/requirements/03-Linux端.md:133",
+    "REQ-108": "docs/requirements/03-Linux端.md:252",
+    "REQ-114": "docs/requirements/01-Windows端.md:273",
+    "REQ-115": "docs/requirements/01-Windows端.md:465",
+    "REQ-116": "docs/requirements/01-Windows端.md:453",
+    "REQ-117": "docs/requirements/01-Windows端.md:441",
+    "REQ-118": "docs/requirements/01-Windows端.md:495",
+    "REQ-119": "docs/requirements/01-Windows端.md:333",
+    "REQ-120": "docs/requirements/01-Windows端.md:478",
+    "REQ-121": "docs/requirements/01-Windows端.md:506",
+    "REQ-122": "docs/requirements/01-Windows端.md:21",
+    "REQ-123": "docs/requirements/01-Windows端.md:23",
+    "REQ-124": "docs/requirements/01-Windows端.md:45",
+    "REQ-125": "docs/requirements/01-Windows端.md:55",
+    "REQ-126": "docs/requirements/01-Windows端.md:77",
+    "REQ-127": "docs/requirements/01-Windows端.md:115",
+    "REQ-128": "docs/requirements/01-Windows端.md:117",
+    "REQ-129": "docs/requirements/01-Windows端.md:139",
+    "REQ-130": "docs/requirements/01-Windows端.md:151",
+    "REQ-131": "docs/requirements/01-Windows端.md:157",
+    "REQ-132": "docs/requirements/01-Windows端.md:159",
+    "REQ-133": "docs/requirements/01-Windows端.md:171",
+    "REQ-134": "docs/requirements/01-Windows端.md:173",
+    "REQ-135": "docs/requirements/01-Windows端.md:187",
+    "REQ-136": "docs/requirements/01-Windows端.md:207",
+    "REQ-137": "docs/requirements/01-Windows端.md:209",
+    "REQ-138": "docs/requirements/01-Windows端.md:211",
+    "REQ-139": "docs/requirements/01-Windows端.md:213",
+    "REQ-140": "docs/requirements/01-Windows端.md:221",
+    "REQ-141": "docs/requirements/01-Windows端.md:225",
+    "REQ-142": "docs/requirements/01-Windows端.md:189",
+    "REQ-143": "docs/requirements/01-Windows端.md:491",
+    "REQ-144": "docs/requirements/01-Windows端.md:493",
+    "REQ-148": "docs/requirements/01-Windows端.md:307",
+    "REQ-149": "docs/requirements/01-Windows端.md:309",
+    "REQ-150": "docs/requirements/01-Windows端.md:59",
+    "REQ-151": "docs/requirements/01-Windows端.md:61",
+    "REQ-152": "docs/requirements/01-Windows端.md:63",
+    "REQ-153": "docs/requirements/01-Windows端.md:65",
+    "REQ-160": "docs/requirements/02-移动端.md:125",
+    "REQ-162": "docs/requirements/03-Linux端.md:15",
+    "REQ-165": "docs/requirements/03-Linux端.md:279",
+    "REQ-167": "docs/requirements/01-Windows端.md:111",
+    "REQ-200": "docs/requirements/01-Windows端.md:363",
+    "REQ-201": "docs/requirements/01-Windows端.md:365",
+    "REQ-202": "docs/requirements/01-Windows端.md:369",
+    "REQ-203": "docs/requirements/01-Windows端.md:371",
+    "REQ-204": "docs/requirements/01-Windows端.md:381",
+    "REQ-205": "docs/requirements/01-Windows端.md:385",
+    "REQ-206": "docs/requirements/01-Windows端.md:395",
+    "REQ-207": "docs/requirements/01-Windows端.md:397",
+    "REQ-208": "docs/requirements/01-Windows端.md:409",
+    "REQ-209": "docs/requirements/01-Windows端.md:411",
+    "REQ-210": "docs/requirements/01-Windows端.md:415",
+    "REQ-211": "docs/requirements/01-Windows端.md:425",
+    "REQ-212": "docs/requirements/01-Windows端.md:205",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/桌面运行入口模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:216",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/移动设备入口模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:217",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/外部工具入口模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:219",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/服务请求入口模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:218",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:221",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/知识库存储与索引模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:209",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:211",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/本地文件访问与输出模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:215",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:213",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#工程支撑/构建与质量检查模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:223",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:202",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/客户端解锁与加密模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:191",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:192",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/目录浏览模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:189",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:190",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/桌面同步与迁移模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:194",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/笔记交换模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:193",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:196",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:195",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记查询与关系模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:197",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:198",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/身份与保护模块/保护配置与改密模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:200",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/共享布局与导航模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:187",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:188",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:186",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/笔记工作区模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:184",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/设置与偏好模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:185",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:205",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:204",
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块": "docs/design/01-架构设计/1.2-模块划分与协作.md:206",
+    "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录": "docs/design/01-架构设计/1.3-工程结构与部署.md:472",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表": "docs/design/02-详细设计/2.2-工作区与阅读.md:342",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#侧栏与正文宽度": "docs/design/02-详细设计/2.2-工作区与阅读.md:111",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#导航": "docs/design/02-详细设计/2.2-工作区与阅读.md:556",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#授权": "docs/design/02-详细设计/2.2-工作区与阅读.md:522",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#接收": "docs/design/02-详细设计/2.2-工作区与阅读.md:512",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#文件树与标题大纲": "docs/design/02-详细设计/2.2-工作区与阅读.md:58",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#显示": "docs/design/02-详细设计/2.2-工作区与阅读.md:534",
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#输出": "docs/design/02-详细设计/2.2-工作区与阅读.md:572",
+    "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置": "docs/design/03-专项设计/3.3-配置设计.md:49",
+    "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据": "docs/design/03-专项设计/3.3-配置设计.md:28",
+    "docs/design/03-专项设计/3.3-配置设计.md#进程与部署参数": "docs/design/03-专项设计/3.3-配置设计.md:9"
+  },
+  "files": {
+    "REQ-001": {
+      "source": []
+    },
+    "REQ-002": {
+      "source": []
+    },
+    "REQ-003": {
+      "source": []
+    },
+    "REQ-004": {
+      "source": []
+    },
+    "REQ-005": {
+      "source": []
+    },
+    "REQ-006": {
+      "source": []
+    },
+    "REQ-007": {
+      "source": []
+    },
+    "REQ-008": {
+      "source": []
+    },
+    "REQ-009": {
+      "source": []
+    },
+    "REQ-010": {
+      "source": []
+    },
+    "REQ-011": {
+      "source": []
+    },
+    "REQ-012": {
+      "source": []
+    },
+    "REQ-013": {
+      "source": []
+    },
+    "REQ-014": {
+      "source": []
+    },
+    "REQ-015": {
+      "source": []
+    },
+    "REQ-016": {
+      "source": []
+    },
+    "REQ-017": {
+      "source": []
+    },
+    "REQ-018": {
+      "source": []
+    },
+    "REQ-019": {
+      "source": []
+    },
+    "REQ-020": {
+      "source": []
+    },
+    "REQ-021": {
+      "source": []
+    },
+    "REQ-022": {
+      "source": []
+    },
+    "REQ-023": {
+      "source": []
+    },
+    "REQ-024": {
+      "source": []
+    },
+    "REQ-026": {
+      "source": []
+    },
+    "REQ-027": {
+      "source": []
+    },
+    "REQ-028": {
+      "source": []
+    },
+    "REQ-033": {
+      "source": []
+    },
+    "REQ-034": {
+      "source": []
+    },
+    "REQ-040": {
+      "source": []
+    },
+    "REQ-041": {
+      "source": []
+    },
+    "REQ-042": {
+      "source": []
+    },
+    "REQ-043": {
+      "source": []
+    },
+    "REQ-045": {
+      "source": []
+    },
+    "REQ-046": {
+      "source": []
+    },
+    "REQ-047": {
+      "source": []
+    },
+    "REQ-048": {
+      "source": []
+    },
+    "REQ-049": {
+      "source": []
+    },
+    "REQ-051": {
+      "source": []
+    },
+    "REQ-054": {
+      "source": []
+    },
+    "REQ-055": {
+      "source": []
+    },
+    "REQ-057": {
+      "source": []
+    },
+    "REQ-058": {
+      "source": []
+    },
+    "REQ-059": {
+      "source": []
+    },
+    "REQ-060": {
+      "source": []
+    },
+    "REQ-061": {
+      "source": []
+    },
+    "REQ-062": {
+      "source": []
+    },
+    "REQ-063": {
+      "source": []
+    },
+    "REQ-064": {
+      "source": []
+    },
+    "REQ-067": {
+      "source": []
+    },
+    "REQ-068": {
+      "source": []
+    },
+    "REQ-069": {
+      "source": []
+    },
+    "REQ-070": {
+      "source": []
+    },
+    "REQ-071": {
+      "source": []
+    },
+    "REQ-072": {
+      "source": []
+    },
+    "REQ-073": {
+      "source": []
+    },
+    "REQ-074": {
+      "source": []
+    },
+    "REQ-075": {
+      "source": []
+    },
+    "REQ-076": {
+      "source": []
+    },
+    "REQ-077": {
+      "source": []
+    },
+    "REQ-079": {
+      "source": []
+    },
+    "REQ-080": {
+      "source": []
+    },
+    "REQ-081": {
+      "source": []
+    },
+    "REQ-082": {
+      "source": []
+    },
+    "REQ-083": {
+      "source": []
+    },
+    "REQ-084": {
+      "source": []
+    },
+    "REQ-085": {
+      "source": []
+    },
+    "REQ-086": {
+      "source": []
+    },
+    "REQ-087": {
+      "source": []
+    },
+    "REQ-088": {
+      "source": []
+    },
+    "REQ-089": {
+      "source": []
+    },
+    "REQ-090": {
+      "source": []
+    },
+    "REQ-091": {
+      "source": []
+    },
+    "REQ-092": {
+      "source": []
+    },
+    "REQ-093": {
+      "source": []
+    },
+    "REQ-094": {
+      "source": []
+    },
+    "REQ-104": {
+      "source": []
+    },
+    "REQ-108": {
+      "source": []
+    },
+    "REQ-114": {
+      "source": []
+    },
+    "REQ-115": {
+      "source": []
+    },
+    "REQ-116": {
+      "source": []
+    },
+    "REQ-117": {
+      "source": []
+    },
+    "REQ-118": {
+      "source": []
+    },
+    "REQ-119": {
+      "source": []
+    },
+    "REQ-120": {
+      "source": []
+    },
+    "REQ-121": {
+      "source": []
+    },
+    "REQ-122": {
+      "source": []
+    },
+    "REQ-123": {
+      "source": []
+    },
+    "REQ-124": {
+      "source": []
+    },
+    "REQ-125": {
+      "source": []
+    },
+    "REQ-126": {
+      "source": []
+    },
+    "REQ-127": {
+      "source": []
+    },
+    "REQ-128": {
+      "source": []
+    },
+    "REQ-129": {
+      "source": []
+    },
+    "REQ-130": {
+      "source": []
+    },
+    "REQ-131": {
+      "source": []
+    },
+    "REQ-132": {
+      "source": []
+    },
+    "REQ-133": {
+      "source": []
+    },
+    "REQ-134": {
+      "source": []
+    },
+    "REQ-135": {
+      "source": []
+    },
+    "REQ-136": {
+      "source": []
+    },
+    "REQ-137": {
+      "source": []
+    },
+    "REQ-138": {
+      "source": []
+    },
+    "REQ-139": {
+      "source": []
+    },
+    "REQ-140": {
+      "source": []
+    },
+    "REQ-141": {
+      "source": []
+    },
+    "REQ-142": {
+      "source": []
+    },
+    "REQ-143": {
+      "source": []
+    },
+    "REQ-144": {
+      "source": []
+    },
+    "REQ-148": {
+      "source": []
+    },
+    "REQ-149": {
+      "source": []
+    },
+    "REQ-150": {
+      "source": []
+    },
+    "REQ-151": {
+      "source": []
+    },
+    "REQ-152": {
+      "source": []
+    },
+    "REQ-153": {
+      "source": []
+    },
+    "REQ-160": {
+      "source": []
+    },
+    "REQ-162": {
+      "source": []
+    },
+    "REQ-165": {
+      "source": []
+    },
+    "REQ-167": {
+      "source": []
+    },
+    "REQ-200": {
+      "source": []
+    },
+    "REQ-201": {
+      "source": []
+    },
+    "REQ-202": {
+      "source": []
+    },
+    "REQ-203": {
+      "source": []
+    },
+    "REQ-204": {
+      "source": []
+    },
+    "REQ-205": {
+      "source": []
+    },
+    "REQ-206": {
+      "source": []
+    },
+    "REQ-207": {
+      "source": []
+    },
+    "REQ-208": {
+      "source": []
+    },
+    "REQ-209": {
+      "source": []
+    },
+    "REQ-210": {
+      "source": []
+    },
+    "REQ-211": {
+      "source": []
+    },
+    "REQ-212": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/桌面运行入口模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/移动设备入口模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/外部工具入口模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/服务请求入口模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/知识库存储与索引模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/本地文件访问与输出模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#工程支撑/构建与质量检查模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/客户端解锁与加密模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/目录浏览模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/桌面同步与迁移模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/笔记交换模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记查询与关系模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/身份与保护模块/保护配置与改密模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/共享布局与导航模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/笔记工作区模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/设置与偏好模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块": {
+      "source": []
+    },
+    "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录": {
+      "source": [
+        "scripts/quality/consistency/persistence.mjs",
+        "scripts/quality/consistency/persistence.test.mjs",
+        "package.json",
+        "README.md",
+        "docs/design/design.md",
+        ".ariadra/cli/ariadra.py",
+        ".ariadra/cli/catalog.py",
+        ".ariadra/cli/consistency.py",
+        ".ariadra/cli/coverage_rules.py",
+        ".ariadra/config.json"
+      ]
+    },
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表": {
+      "source": [
+        "packages/editor/src/CodeBlock.tsx",
+        "packages/editor/src/code-block-host.tsx",
+        "packages/editor/src/code-highlighting.tsx",
+        "packages/editor/src/CodeNoteEditor.tsx",
+        "packages/editor/src/formula.ts",
+        "packages/editor/src/nearby-blocks.ts",
+        "packages/editor/src/nearby-blocks.test.tsx",
+        "packages/editor/src/diagram/index.ts",
+        "packages/editor/src/diagram/Diagram.tsx",
+        "packages/editor/src/diagram/renderDiagram.ts",
+        "packages/editor/src/diagram/CopyCodeButton.tsx",
+        "packages/editor/src/diagram/Diagram.test.tsx",
+        "packages/editor/src/diagram/renderDiagram.test.ts",
+        "packages/editor/src/diagram/priority.test.ts",
+        "packages/editor/src/diagram/decision.ts",
+        "packages/editor/src/diagram/flowLayout.ts",
+        "packages/editor/src/diagram/flowRoutes.ts",
+        "packages/editor/src/diagram/straighten.ts",
+        "packages/editor/src/diagram/decision.test.ts",
+        "packages/editor/src/diagram/flowLayout.test.ts",
+        "packages/editor/src/diagram/flowRoutes.test.ts",
+        "packages/editor/src/diagram/straighten.test.ts",
+        "apps/reader/src/ui/Document.tsx"
+      ]
+    },
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#侧栏与正文宽度": {
+      "source": [
+        "packages/workspace-ui/src/WorkspaceFrame.tsx",
+        "packages/workspace-ui/src/panelLayout.ts",
+        "apps/reader/src/ui/App.tsx",
+        "apps/reader/src/ui/Sidebar.test.tsx",
+        "packages/workspace-ui/src/styles/foundation/tokens.css"
+      ]
+    },
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#导航": {
+      "source": [
+        "packages/client-core/src/reader/index.ts",
+        "apps/reader/src/ui/App.tsx",
+        "apps/reader/src/ui/navigation.test.ts",
+        "apps/reader/src/ui/App.test.tsx"
+      ]
+    },
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#授权": {
+      "source": [
+        "apps/reader/src/host/files.ts",
+        "apps/reader/src/host/files.test.ts",
+        "apps/reader/src/format.ts"
+      ]
+    },
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#接收": {
+      "source": [
+        "apps/reader/src/host/main.ts",
+        "apps/reader/src/host/preload.ts",
+        "apps/reader/src/host/picker.ts",
+        "apps/reader/src/host/picker.test.ts",
+        "apps/reader/src/api.ts",
+        "apps/reader/src/ui/App.tsx",
+        "apps/reader/src/ui/App.test.tsx",
+        "apps/reader/README.md"
+      ]
+    },
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#文件树与标题大纲": {
+      "source": [
+        "apps/reader/src/ui/Sidebar.tsx",
+        "apps/reader/src/ui/Sidebar.test.tsx",
+        "packages/workspace-ui/src/WorkspaceFrame.tsx"
+      ]
+    },
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#显示": {
+      "source": [
+        "apps/reader/src/ui/Settings.tsx",
+        "apps/reader/src/ui/Document.tsx",
+        "apps/reader/src/ui/Document.test.tsx",
+        "apps/reader/src/ui/markdown.ts",
+        "apps/reader/src/ui/markdown.test.ts",
+        "apps/reader/src/ui/language.ts",
+        "apps/reader/src/ui/Find.tsx",
+        "packages/editor/src/YgdriaEditor.tsx",
+        "packages/editor/src/YgdriaEditor.test.tsx",
+        "packages/editor/src/external-document.ts",
+        "apps/reader/src/ui/index.tsx",
+        "apps/reader/src/ui/i18n.ts",
+        "apps/reader/src/ui/reader.css"
+      ]
+    },
+    "docs/design/02-详细设计/2.2-工作区与阅读.md#输出": {
+      "source": [
+        "apps/reader/src/host/main.ts",
+        "apps/reader/src/ui/App.tsx",
+        "packages/editor/src/nearby-blocks.ts",
+        "packages/editor/src/diagram/priority.test.ts"
+      ]
+    },
+    "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置": {
+      "source": [
+        "apps/reader/src/host/main.ts",
+        "apps/reader/src/host/picker.ts",
+        "apps/reader/src/host/picker.test.ts",
+        "apps/reader/src/ui/App.tsx",
+        "apps/reader/src/ui/Settings.tsx",
+        "packages/workspace-ui/src/WorkspaceFrame.tsx"
+      ]
+    },
+    "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据": {
+      "source": [
+        "apps/web/src/settings/settingsStore.ts",
+        "apps/web/src/settings/SettingsPage.tsx",
+        "apps/web/src/main.tsx",
+        "apps/web/src/app/App.tsx",
+        "apps/mobile/src/config.ts",
+        "apps/web/src/platform/credentialStorage.ts",
+        "apps/web/src/platform/syncIdentity.ts",
+        "apps/web/src/hooks/useProtectedSession.ts",
+        "apps/web/src/hooks/useSync.ts",
+        "apps/web/src/hooks/useNotePosition.ts",
+        "apps/web/src/hooks/useSync.test.ts",
+        "apps/web/src/hooks/useNotePosition.test.tsx"
+      ]
+    },
+    "docs/design/03-专项设计/3.3-配置设计.md#进程与部署参数": {
+      "source": [
+        "apps/desktop/src/main/main.ts",
+        "apps/server/src/config.ts",
+        "packages/database/src/storage-config.ts",
+        "apps/mcp/src/config.ts",
+        "apps/mcp/src/config.test.ts"
+      ]
+    }
+  },
+  "evidence": [
+    {
+      "id": "REQ-045",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:21"
+    },
+    {
+      "id": "REQ-054",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:21"
+    },
+    {
+      "id": "REQ-019",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:43"
+    },
+    {
+      "id": "REQ-020",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:43"
+    },
+    {
+      "id": "REQ-021",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:43"
+    },
+    {
+      "id": "REQ-048",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:43"
+    },
+    {
+      "id": "REQ-086",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:43"
+    },
+    {
+      "id": "REQ-093",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:43"
+    },
+    {
+      "id": "REQ-125",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:43"
+    },
+    {
+      "id": "REQ-126",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:43"
+    },
+    {
+      "id": "REQ-150",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:43"
+    },
+    {
+      "id": "REQ-151",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:43"
+    },
+    {
+      "id": "REQ-152",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:43"
+    },
+    {
+      "id": "REQ-153",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:43"
+    },
+    {
+      "id": "REQ-005",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:47"
+    },
+    {
+      "id": "REQ-015",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:47"
+    },
+    {
+      "id": "REQ-016",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:47"
+    },
+    {
+      "id": "REQ-023",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:47"
+    },
+    {
+      "id": "REQ-024",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:47"
+    },
+    {
+      "id": "REQ-009",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:71"
+    },
+    {
+      "id": "REQ-055",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:71"
+    },
+    {
+      "id": "REQ-130",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:71"
+    },
+    {
+      "id": "REQ-131",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:83"
+    },
+    {
+      "id": "REQ-132",
+      "field": "applicability",
+      "target": "移动端",
+      "location": "docs/requirements/02-移动端.md:83"
+    },
+    {
+      "id": "REQ-045",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:17"
+    },
+    {
+      "id": "REQ-054",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:17"
+    },
+    {
+      "id": "REQ-122",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:17"
+    },
+    {
+      "id": "REQ-123",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:17"
+    },
+    {
+      "id": "REQ-001",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-003",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-004",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-018",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-019",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-020",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-021",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-048",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-086",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-093",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-125",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-126",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-150",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-151",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-152",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-153",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:35"
+    },
+    {
+      "id": "REQ-005",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:39"
+    },
+    {
+      "id": "REQ-006",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:39"
+    },
+    {
+      "id": "REQ-007",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:39"
+    },
+    {
+      "id": "REQ-015",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:39"
+    },
+    {
+      "id": "REQ-016",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:39"
+    },
+    {
+      "id": "REQ-023",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:39"
+    },
+    {
+      "id": "REQ-024",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:39"
+    },
+    {
+      "id": "REQ-008",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:49"
+    },
+    {
+      "id": "REQ-009",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:49"
+    },
+    {
+      "id": "REQ-010",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:49"
+    },
+    {
+      "id": "REQ-011",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:49"
+    },
+    {
+      "id": "REQ-013",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:49"
+    },
+    {
+      "id": "REQ-017",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:49"
+    },
+    {
+      "id": "REQ-026",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:49"
+    },
+    {
+      "id": "REQ-055",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:49"
+    },
+    {
+      "id": "REQ-129",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:49"
+    },
+    {
+      "id": "REQ-130",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:49"
+    },
+    {
+      "id": "REQ-033",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:59"
+    },
+    {
+      "id": "REQ-131",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:59"
+    },
+    {
+      "id": "REQ-132",
+      "field": "applicability",
+      "target": "Linux 端",
+      "location": "docs/requirements/03-Linux端.md:59"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录",
+      "field": "links",
+      "target": "REQ-079",
+      "location": "docs/design/01-架构设计/1.3-工程结构与部署.md:474"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录",
+      "field": "links",
+      "target": "REQ-061",
+      "location": "docs/design/01-架构设计/1.3-工程结构与部署.md:474"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录",
+      "field": "source",
+      "target": "scripts/quality/consistency/persistence.mjs",
+      "location": "docs/design/01-架构设计/1.3-工程结构与部署.md:476"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录",
+      "field": "source",
+      "target": "scripts/quality/consistency/persistence.test.mjs",
+      "location": "docs/design/01-架构设计/1.3-工程结构与部署.md:476"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录",
+      "field": "source",
+      "target": "package.json",
+      "location": "docs/design/01-架构设计/1.3-工程结构与部署.md:476"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录",
+      "field": "source",
+      "target": "README.md",
+      "location": "docs/design/01-架构设计/1.3-工程结构与部署.md:476"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录",
+      "field": "source",
+      "target": "docs/design/design.md",
+      "location": "docs/design/01-架构设计/1.3-工程结构与部署.md:476"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录",
+      "field": "source",
+      "target": ".ariadra/cli/ariadra.py",
+      "location": "docs/design/01-架构设计/1.3-工程结构与部署.md:478"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录",
+      "field": "source",
+      "target": ".ariadra/cli/catalog.py",
+      "location": "docs/design/01-架构设计/1.3-工程结构与部署.md:478"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录",
+      "field": "source",
+      "target": ".ariadra/cli/consistency.py",
+      "location": "docs/design/01-架构设计/1.3-工程结构与部署.md:478"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录",
+      "field": "source",
+      "target": ".ariadra/cli/coverage_rules.py",
+      "location": "docs/design/01-架构设计/1.3-工程结构与部署.md:478"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.3-工程结构与部署.md#维护影响映射与配置记录",
+      "field": "source",
+      "target": ".ariadra/config.json",
+      "location": "docs/design/01-架构设计/1.3-工程结构与部署.md:480"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#文件树与标题大纲",
+      "field": "links",
+      "target": "REQ-083",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:60"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#文件树与标题大纲",
+      "field": "links",
+      "target": "REQ-084",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:60"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#文件树与标题大纲",
+      "field": "links",
+      "target": "REQ-140",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:60"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#文件树与标题大纲",
+      "field": "source",
+      "target": "apps/reader/src/ui/Sidebar.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:62"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#文件树与标题大纲",
+      "field": "source",
+      "target": "apps/reader/src/ui/Sidebar.test.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:62"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#文件树与标题大纲",
+      "field": "source",
+      "target": "packages/workspace-ui/src/WorkspaceFrame.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:64"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#侧栏与正文宽度",
+      "field": "links",
+      "target": "REQ-085",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:113"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#侧栏与正文宽度",
+      "field": "links",
+      "target": "REQ-140",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:113"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#侧栏与正文宽度",
+      "field": "links",
+      "target": "REQ-162",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:113"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#侧栏与正文宽度",
+      "field": "source",
+      "target": "packages/workspace-ui/src/WorkspaceFrame.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:115"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#侧栏与正文宽度",
+      "field": "source",
+      "target": "packages/workspace-ui/src/panelLayout.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:115"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#侧栏与正文宽度",
+      "field": "source",
+      "target": "apps/reader/src/ui/App.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:115"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#侧栏与正文宽度",
+      "field": "source",
+      "target": "apps/reader/src/ui/Sidebar.test.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:115"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#侧栏与正文宽度",
+      "field": "source",
+      "target": "packages/workspace-ui/src/panelLayout.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:117"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#侧栏与正文宽度",
+      "field": "source",
+      "target": "packages/workspace-ui/src/styles/foundation/tokens.css",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:123"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "links",
+      "target": "REQ-019",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:344"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "links",
+      "target": "REQ-048",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:344"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "links",
+      "target": "REQ-061",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:344"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "links",
+      "target": "REQ-091",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:344"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "links",
+      "target": "REQ-093",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:344"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "links",
+      "target": "REQ-141",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:344"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "links",
+      "target": "REQ-212",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:344"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/CodeBlock.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:346"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/code-block-host.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:346"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/code-highlighting.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:346"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/CodeNoteEditor.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:346"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/formula.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:346"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/nearby-blocks.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:346"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/nearby-blocks.test.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:346"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/index.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:348"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/Diagram.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:348"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/renderDiagram.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:348"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/CopyCodeButton.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:348"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/Diagram.test.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:348"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/renderDiagram.test.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:348"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/priority.test.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:348"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/decision.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:350"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/flowLayout.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:350"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/flowRoutes.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:350"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/straighten.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:350"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/decision.test.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:350"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/flowLayout.test.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:350"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/flowRoutes.test.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:350"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/straighten.test.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:350"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/decision.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:354"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/flowRoutes.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:356"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/flowLayout.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:361"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/straighten.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:367"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/code-highlighting.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:375"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/nearby-blocks.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:379"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "apps/reader/src/ui/Document.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:383"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/CodeBlock.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:385"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#代码、公式和图表",
+      "field": "source",
+      "target": "packages/editor/src/diagram/renderDiagram.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:387"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+      "field": "links",
+      "target": "REQ-046",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:514"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+      "field": "links",
+      "target": "REQ-047",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:514"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+      "field": "links",
+      "target": "REQ-079",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:514"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+      "field": "source",
+      "target": "apps/reader/src/host/main.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:516"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+      "field": "source",
+      "target": "apps/reader/src/host/preload.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:516"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+      "field": "source",
+      "target": "apps/reader/src/host/picker.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:516"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+      "field": "source",
+      "target": "apps/reader/src/host/picker.test.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:516"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+      "field": "source",
+      "target": "apps/reader/src/api.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:516"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+      "field": "source",
+      "target": "apps/reader/src/ui/App.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:516"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+      "field": "source",
+      "target": "apps/reader/src/ui/App.test.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:516"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+      "field": "source",
+      "target": "apps/reader/README.md",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:516"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+      "field": "source",
+      "target": "apps/reader/src/host/picker.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:520"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+      "field": "links",
+      "target": "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:520"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#授权",
+      "field": "links",
+      "target": "REQ-079",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:524"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#授权",
+      "field": "links",
+      "target": "REQ-080",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:524"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#授权",
+      "field": "links",
+      "target": "REQ-143",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:524"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#授权",
+      "field": "source",
+      "target": "apps/reader/src/host/files.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:526"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#授权",
+      "field": "source",
+      "target": "apps/reader/src/host/files.test.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:526"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#授权",
+      "field": "source",
+      "target": "apps/reader/src/format.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:526"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "links",
+      "target": "REQ-061",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:536"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "links",
+      "target": "REQ-081",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:536"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "links",
+      "target": "REQ-118",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:536"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "links",
+      "target": "REQ-136",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:536"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "links",
+      "target": "REQ-137",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:536"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "links",
+      "target": "REQ-138",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:536"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "links",
+      "target": "REQ-139",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:536"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "links",
+      "target": "REQ-144",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:536"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "links",
+      "target": "REQ-212",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:536"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "source",
+      "target": "apps/reader/src/ui/Settings.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:538"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "source",
+      "target": "apps/reader/src/ui/Document.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:540"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "source",
+      "target": "apps/reader/src/ui/Document.test.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:540"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "source",
+      "target": "apps/reader/src/ui/markdown.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:540"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "source",
+      "target": "apps/reader/src/ui/markdown.test.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:540"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "source",
+      "target": "apps/reader/src/ui/language.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:540"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "source",
+      "target": "apps/reader/src/ui/Find.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:540"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "source",
+      "target": "packages/editor/src/YgdriaEditor.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:542"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "source",
+      "target": "packages/editor/src/YgdriaEditor.test.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:542"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "source",
+      "target": "packages/editor/src/external-document.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:542"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "source",
+      "target": "apps/reader/src/ui/index.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:542"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "source",
+      "target": "apps/reader/src/ui/i18n.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:542"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "source",
+      "target": "apps/reader/src/ui/reader.css",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:542"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#显示",
+      "field": "source",
+      "target": "apps/reader/src/ui/language.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:552"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#导航",
+      "field": "links",
+      "target": "REQ-047",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:558"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#导航",
+      "field": "links",
+      "target": "REQ-079",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:558"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#导航",
+      "field": "links",
+      "target": "REQ-080",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:558"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#导航",
+      "field": "links",
+      "target": "REQ-143",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:558"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#导航",
+      "field": "source",
+      "target": "packages/client-core/src/reader/index.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:560"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#导航",
+      "field": "source",
+      "target": "apps/reader/src/ui/App.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:560"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#导航",
+      "field": "source",
+      "target": "apps/reader/src/ui/navigation.test.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:560"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#导航",
+      "field": "source",
+      "target": "apps/reader/src/ui/App.test.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:560"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#输出",
+      "field": "links",
+      "target": "REQ-091",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:574"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#输出",
+      "field": "links",
+      "target": "REQ-141",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:574"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#输出",
+      "field": "source",
+      "target": "apps/reader/src/host/main.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:576"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#输出",
+      "field": "source",
+      "target": "apps/reader/src/ui/App.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:576"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#输出",
+      "field": "source",
+      "target": "packages/editor/src/nearby-blocks.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:576"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#输出",
+      "field": "source",
+      "target": "packages/editor/src/diagram/priority.test.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:576"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#输出",
+      "field": "source",
+      "target": "apps/reader/src/ui/App.tsx",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:597"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#输出",
+      "field": "source",
+      "target": "packages/editor/src/nearby-blocks.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:597"
+    },
+    {
+      "id": "docs/design/02-详细设计/2.2-工作区与阅读.md#输出",
+      "field": "source",
+      "target": "apps/reader/src/host/main.ts",
+      "location": "docs/design/02-详细设计/2.2-工作区与阅读.md:597"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#进程与部署参数",
+      "field": "links",
+      "target": "REQ-040",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:11"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#进程与部署参数",
+      "field": "links",
+      "target": "REQ-042",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:11"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#进程与部署参数",
+      "field": "links",
+      "target": "REQ-062",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:11"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#进程与部署参数",
+      "field": "links",
+      "target": "REQ-082",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:11"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#进程与部署参数",
+      "field": "links",
+      "target": "REQ-201",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:11"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#进程与部署参数",
+      "field": "source",
+      "target": "apps/desktop/src/main/main.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:13"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#进程与部署参数",
+      "field": "source",
+      "target": "apps/server/src/config.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:13"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#进程与部署参数",
+      "field": "source",
+      "target": "packages/database/src/storage-config.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:13"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#进程与部署参数",
+      "field": "source",
+      "target": "apps/mcp/src/config.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:13"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#进程与部署参数",
+      "field": "source",
+      "target": "apps/mcp/src/config.test.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:13"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "links",
+      "target": "REQ-064",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:30"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "links",
+      "target": "REQ-087",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:30"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "links",
+      "target": "REQ-108",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:30"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "links",
+      "target": "REQ-115",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:30"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "links",
+      "target": "REQ-121",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:30"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "links",
+      "target": "REQ-124",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:30"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "links",
+      "target": "REQ-133",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:30"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "links",
+      "target": "REQ-160",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:30"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "links",
+      "target": "REQ-165",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:30"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "links",
+      "target": "REQ-207",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:30"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "source",
+      "target": "apps/web/src/settings/settingsStore.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:32"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "source",
+      "target": "apps/web/src/settings/SettingsPage.tsx",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:32"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "source",
+      "target": "apps/web/src/main.tsx",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:32"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "source",
+      "target": "apps/web/src/app/App.tsx",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:32"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "source",
+      "target": "apps/mobile/src/config.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:32"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "source",
+      "target": "apps/web/src/platform/credentialStorage.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:34"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "source",
+      "target": "apps/web/src/platform/syncIdentity.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:34"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "source",
+      "target": "apps/web/src/hooks/useProtectedSession.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:34"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "source",
+      "target": "apps/web/src/hooks/useSync.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:34"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "source",
+      "target": "apps/web/src/hooks/useNotePosition.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:34"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "source",
+      "target": "apps/web/src/hooks/useSync.test.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:34"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#客户端与凭据",
+      "field": "source",
+      "target": "apps/web/src/hooks/useNotePosition.test.tsx",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:34"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置",
+      "field": "links",
+      "target": "REQ-079",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:51"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置",
+      "field": "links",
+      "target": "REQ-085",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:51"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置",
+      "field": "links",
+      "target": "REQ-140",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:51"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置",
+      "field": "links",
+      "target": "REQ-144",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:51"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置",
+      "field": "source",
+      "target": "apps/reader/src/host/main.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:53"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置",
+      "field": "source",
+      "target": "apps/reader/src/host/picker.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:53"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置",
+      "field": "source",
+      "target": "apps/reader/src/host/picker.test.ts",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:53"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置",
+      "field": "source",
+      "target": "apps/reader/src/ui/App.tsx",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:53"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置",
+      "field": "source",
+      "target": "apps/reader/src/ui/Settings.tsx",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:53"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置",
+      "field": "source",
+      "target": "packages/workspace-ui/src/WorkspaceFrame.tsx",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:53"
+    },
+    {
+      "id": "docs/design/03-专项设计/3.3-配置设计.md#Reader 本机配置",
+      "field": "links",
+      "target": "docs/design/02-详细设计/2.2-工作区与阅读.md#接收",
+      "location": "docs/design/03-专项设计/3.3-配置设计.md:55"
+    },
+    {
+      "id": "REQ-092",
+      "field": "links",
+      "target": "REQ-051",
+      "location": "docs/requirements/01-Windows端.md:33"
+    },
+    {
+      "id": "REQ-092",
+      "field": "links",
+      "target": "REQ-124",
+      "location": "docs/requirements/01-Windows端.md:39"
+    },
+    {
+      "id": "REQ-019",
+      "field": "links",
+      "target": "REQ-055",
+      "location": "docs/requirements/01-Windows端.md:73"
+    },
+    {
+      "id": "REQ-023",
+      "field": "links",
+      "target": "REQ-009",
+      "location": "docs/requirements/01-Windows端.md:93"
+    },
+    {
+      "id": "REQ-013",
+      "field": "links",
+      "target": "REQ-003",
+      "location": "docs/requirements/01-Windows端.md:137"
+    },
+    {
+      "id": "REQ-061",
+      "field": "links",
+      "target": "REQ-048",
+      "location": "docs/requirements/01-Windows端.md:203"
+    },
+    {
+      "id": "REQ-212",
+      "field": "links",
+      "target": "REQ-048",
+      "location": "docs/requirements/01-Windows端.md:205"
+    },
+    {
+      "id": "REQ-076",
+      "field": "links",
+      "target": "REQ-069",
+      "location": "docs/requirements/01-Windows端.md:247"
+    },
+    {
+      "id": "REQ-069",
+      "field": "links",
+      "target": "REQ-010",
+      "location": "docs/requirements/01-Windows端.md:261"
+    },
+    {
+      "id": "REQ-040",
+      "field": "links",
+      "target": "REQ-148",
+      "location": "docs/requirements/01-Windows端.md:305"
+    },
+    {
+      "id": "REQ-040",
+      "field": "links",
+      "target": "REQ-149",
+      "location": "docs/requirements/01-Windows端.md:305"
+    },
+    {
+      "id": "REQ-149",
+      "field": "links",
+      "target": "REQ-094",
+      "location": "docs/requirements/01-Windows端.md:326"
+    },
+    {
+      "id": "REQ-203",
+      "field": "links",
+      "target": "REQ-201",
+      "location": "docs/requirements/01-Windows端.md:379"
+    },
+    {
+      "id": "REQ-207",
+      "field": "links",
+      "target": "REQ-208",
+      "location": "docs/requirements/01-Windows端.md:406"
+    },
+    {
+      "id": "REQ-209",
+      "field": "links",
+      "target": "REQ-059",
+      "location": "docs/requirements/01-Windows端.md:411"
+    },
+    {
+      "id": "REQ-209",
+      "field": "links",
+      "target": "REQ-135",
+      "location": "docs/requirements/01-Windows端.md:411"
+    },
+    {
+      "id": "REQ-211",
+      "field": "links",
+      "target": "REQ-060",
+      "location": "docs/requirements/01-Windows端.md:432"
+    },
+    {
+      "id": "REQ-117",
+      "field": "links",
+      "target": "REQ-017",
+      "location": "docs/requirements/01-Windows端.md:449"
+    },
+    {
+      "id": "REQ-116",
+      "field": "links",
+      "target": "REQ-051",
+      "location": "docs/requirements/01-Windows端.md:461"
+    },
+    {
+      "id": "REQ-104",
+      "field": "links",
+      "target": "REQ-142",
+      "location": "docs/requirements/03-Linux端.md:141"
+    },
+    {
+      "id": "REQ-104",
+      "field": "links",
+      "target": "REQ-200",
+      "location": "docs/requirements/03-Linux端.md:141"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/笔记工作区模块",
+      "field": "links",
+      "target": "REQ-117",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:184"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/笔记工作区模块",
+      "field": "links",
+      "target": "REQ-116",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:184"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/笔记工作区模块",
+      "field": "links",
+      "target": "REQ-043",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:184"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/笔记工作区模块",
+      "field": "links",
+      "target": "REQ-054",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:184"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/笔记工作区模块",
+      "field": "links",
+      "target": "REQ-045",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:184"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/笔记工作区模块",
+      "field": "links",
+      "target": "REQ-085",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:184"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/笔记工作区模块",
+      "field": "links",
+      "target": "REQ-122",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:184"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/笔记工作区模块",
+      "field": "links",
+      "target": "REQ-123",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:184"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/设置与偏好模块",
+      "field": "links",
+      "target": "REQ-115",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:185"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/设置与偏好模块",
+      "field": "links",
+      "target": "REQ-120",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:185"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/设置与偏好模块",
+      "field": "links",
+      "target": "REQ-160",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:185"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/设置与偏好模块",
+      "field": "links",
+      "target": "REQ-165",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:185"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-046",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-047",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-080",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-061",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-212",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-136",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-137",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-138",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-139",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-083",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-084",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-140",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-081",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-141",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-091",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-079",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-143",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-144",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/工作区交互模块/Reader 阅读窗口模块",
+      "field": "links",
+      "target": "REQ-118",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:186"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/共享布局与导航模块",
+      "field": "links",
+      "target": "REQ-117",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:187"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/共享布局与导航模块",
+      "field": "links",
+      "target": "REQ-116",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:187"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/共享布局与导航模块",
+      "field": "links",
+      "target": "REQ-079",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:187"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/共享布局与导航模块",
+      "field": "links",
+      "target": "REQ-143",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:187"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/共享布局与导航模块",
+      "field": "links",
+      "target": "REQ-144",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:187"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/共享布局与导航模块",
+      "field": "links",
+      "target": "REQ-118",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:187"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块",
+      "field": "links",
+      "target": "REQ-018",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:188"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块",
+      "field": "links",
+      "target": "REQ-125",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:188"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块",
+      "field": "links",
+      "target": "REQ-020",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:188"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块",
+      "field": "links",
+      "target": "REQ-150",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:188"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块",
+      "field": "links",
+      "target": "REQ-151",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:188"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块",
+      "field": "links",
+      "target": "REQ-152",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:188"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块",
+      "field": "links",
+      "target": "REQ-153",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:188"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块",
+      "field": "links",
+      "target": "REQ-048",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:188"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块",
+      "field": "links",
+      "target": "REQ-093",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:188"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块",
+      "field": "links",
+      "target": "REQ-019",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:188"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块",
+      "field": "links",
+      "target": "REQ-126",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:188"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#表现层/共享呈现模块/正文编辑与阅读模块",
+      "field": "links",
+      "target": "REQ-021",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:188"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/目录浏览模块",
+      "field": "links",
+      "target": "REQ-054",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:189"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/目录浏览模块",
+      "field": "links",
+      "target": "REQ-005",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:189"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/目录浏览模块",
+      "field": "links",
+      "target": "REQ-006",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:189"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/目录浏览模块",
+      "field": "links",
+      "target": "REQ-007",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:189"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-001",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-002",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-092",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-003",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-086",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-124",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-022",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-004",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-019",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-020",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-021",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-048",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-093",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-125",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-126",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-150",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-151",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-152",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-153",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/草稿管理模块",
+      "field": "links",
+      "target": "REQ-018",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:190"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/客户端解锁与加密模块",
+      "field": "links",
+      "target": "REQ-057",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:191"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/客户端解锁与加密模块",
+      "field": "links",
+      "target": "REQ-131",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:191"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/客户端解锁与加密模块",
+      "field": "links",
+      "target": "REQ-132",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:191"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/客户端解锁与加密模块",
+      "field": "links",
+      "target": "REQ-033",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:191"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/客户端解锁与加密模块",
+      "field": "links",
+      "target": "REQ-034",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:191"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/客户端解锁与加密模块",
+      "field": "links",
+      "target": "REQ-058",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:191"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-046",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-047",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-080",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-061",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-212",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-136",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-137",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-138",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-139",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-083",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-084",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-140",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-081",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-141",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-091",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-079",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-143",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-144",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端会话模块/文件阅读会话模块",
+      "field": "links",
+      "target": "REQ-118",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:192"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/笔记交换模块",
+      "field": "links",
+      "target": "REQ-008",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:193"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/笔记交换模块",
+      "field": "links",
+      "target": "REQ-009",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:193"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/笔记交换模块",
+      "field": "links",
+      "target": "REQ-010",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:193"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/笔记交换模块",
+      "field": "links",
+      "target": "REQ-011",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:193"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/笔记交换模块",
+      "field": "links",
+      "target": "REQ-012",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:193"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/笔记交换模块",
+      "field": "links",
+      "target": "REQ-017",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:193"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/笔记交换模块",
+      "field": "links",
+      "target": "REQ-090",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:193"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/桌面同步与迁移模块",
+      "field": "links",
+      "target": "REQ-087",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:194"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/桌面同步与迁移模块",
+      "field": "links",
+      "target": "REQ-133",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:194"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/桌面同步与迁移模块",
+      "field": "links",
+      "target": "REQ-134",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:194"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/桌面同步与迁移模块",
+      "field": "links",
+      "target": "REQ-060",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:194"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/桌面同步与迁移模块",
+      "field": "links",
+      "target": "REQ-051",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:194"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/桌面同步与迁移模块",
+      "field": "links",
+      "target": "REQ-059",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:194"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/桌面同步与迁移模块",
+      "field": "links",
+      "target": "REQ-135",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:194"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/客户端数据交换模块/桌面同步与迁移模块",
+      "field": "links",
+      "target": "REQ-142",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:194"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块",
+      "field": "links",
+      "target": "REQ-001",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:195"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块",
+      "field": "links",
+      "target": "REQ-002",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:195"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块",
+      "field": "links",
+      "target": "REQ-092",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:195"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块",
+      "field": "links",
+      "target": "REQ-003",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:195"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块",
+      "field": "links",
+      "target": "REQ-086",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:195"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块",
+      "field": "links",
+      "target": "REQ-124",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:195"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块",
+      "field": "links",
+      "target": "REQ-022",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:195"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块",
+      "field": "links",
+      "target": "REQ-004",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:195"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块",
+      "field": "links",
+      "target": "REQ-013",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:195"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块",
+      "field": "links",
+      "target": "REQ-129",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:195"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块",
+      "field": "links",
+      "target": "REQ-055",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:195"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块",
+      "field": "links",
+      "target": "REQ-014",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:195"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记写入与修订模块",
+      "field": "links",
+      "target": "REQ-130",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:195"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块",
+      "field": "links",
+      "target": "REQ-005",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:196"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块",
+      "field": "links",
+      "target": "REQ-006",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:196"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块",
+      "field": "links",
+      "target": "REQ-007",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:196"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块",
+      "field": "links",
+      "target": "REQ-008",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:196"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块",
+      "field": "links",
+      "target": "REQ-009",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:196"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块",
+      "field": "links",
+      "target": "REQ-010",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:196"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块",
+      "field": "links",
+      "target": "REQ-011",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:196"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块",
+      "field": "links",
+      "target": "REQ-012",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:196"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块",
+      "field": "links",
+      "target": "REQ-017",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:196"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块",
+      "field": "links",
+      "target": "REQ-090",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:196"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块",
+      "field": "links",
+      "target": "REQ-055",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:196"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/目录变更与回收站模块",
+      "field": "links",
+      "target": "REQ-130",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:196"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记查询与关系模块",
+      "field": "links",
+      "target": "REQ-023",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:197"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记查询与关系模块",
+      "field": "links",
+      "target": "REQ-024",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:197"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记查询与关系模块",
+      "field": "links",
+      "target": "REQ-015",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:197"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记查询与关系模块",
+      "field": "links",
+      "target": "REQ-016",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:197"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记查询与关系模块",
+      "field": "links",
+      "target": "REQ-005",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:197"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记查询与关系模块",
+      "field": "links",
+      "target": "REQ-006",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:197"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/笔记查询与关系模块",
+      "field": "links",
+      "target": "REQ-007",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:197"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-026",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-027",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-167",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-028",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-127",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-128",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-008",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-009",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-010",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-011",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-013",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-017",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-055",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-129",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/知识库管理模块/附件管理模块",
+      "field": "links",
+      "target": "REQ-130",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:198"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/身份与保护模块/保护配置与改密模块",
+      "field": "links",
+      "target": "REQ-033",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:200"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/身份与保护模块/保护配置与改密模块",
+      "field": "links",
+      "target": "REQ-131",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:200"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/身份与保护模块/保护配置与改密模块",
+      "field": "links",
+      "target": "REQ-132",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:200"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+      "field": "links",
+      "target": "REQ-062",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:202"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+      "field": "links",
+      "target": "REQ-088",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:202"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+      "field": "links",
+      "target": "REQ-041",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:202"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+      "field": "links",
+      "target": "REQ-049",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:202"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+      "field": "links",
+      "target": "REQ-067",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:202"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+      "field": "links",
+      "target": "REQ-068",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:202"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+      "field": "links",
+      "target": "REQ-069",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:202"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+      "field": "links",
+      "target": "REQ-070",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:202"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+      "field": "links",
+      "target": "REQ-071",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:202"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+      "field": "links",
+      "target": "REQ-072",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:202"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+      "field": "links",
+      "target": "REQ-040",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:202"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+      "field": "links",
+      "target": "REQ-148",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:202"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+      "field": "links",
+      "target": "REQ-149",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:202"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#应用层/外部笔记操作模块",
+      "field": "links",
+      "target": "REQ-119",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:202"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块",
+      "field": "links",
+      "target": "REQ-001",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:204"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块",
+      "field": "links",
+      "target": "REQ-002",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:204"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块",
+      "field": "links",
+      "target": "REQ-092",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:204"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块",
+      "field": "links",
+      "target": "REQ-003",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:204"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块",
+      "field": "links",
+      "target": "REQ-086",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:204"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块",
+      "field": "links",
+      "target": "REQ-124",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:204"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块",
+      "field": "links",
+      "target": "REQ-022",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:204"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块",
+      "field": "links",
+      "target": "REQ-004",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:204"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块",
+      "field": "links",
+      "target": "REQ-013",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:204"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块",
+      "field": "links",
+      "target": "REQ-129",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:204"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块",
+      "field": "links",
+      "target": "REQ-055",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:204"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块",
+      "field": "links",
+      "target": "REQ-014",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:204"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/笔记变更规则模块",
+      "field": "links",
+      "target": "REQ-130",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:204"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块",
+      "field": "links",
+      "target": "REQ-005",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:205"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块",
+      "field": "links",
+      "target": "REQ-006",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:205"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块",
+      "field": "links",
+      "target": "REQ-007",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:205"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块",
+      "field": "links",
+      "target": "REQ-008",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:205"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块",
+      "field": "links",
+      "target": "REQ-009",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:205"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块",
+      "field": "links",
+      "target": "REQ-010",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:205"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块",
+      "field": "links",
+      "target": "REQ-011",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:205"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块",
+      "field": "links",
+      "target": "REQ-012",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:205"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块",
+      "field": "links",
+      "target": "REQ-017",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:205"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块",
+      "field": "links",
+      "target": "REQ-090",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:205"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块",
+      "field": "links",
+      "target": "REQ-055",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:205"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/位置与删除规则模块",
+      "field": "links",
+      "target": "REQ-130",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:205"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-026",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-027",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-167",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-028",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-127",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-128",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-008",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-009",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-010",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-011",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-013",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-017",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-055",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-129",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#领域层/内容与目录规则模块/附件引用规则模块",
+      "field": "links",
+      "target": "REQ-130",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:206"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/知识库存储与索引模块",
+      "field": "links",
+      "target": "REQ-013",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:209"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/知识库存储与索引模块",
+      "field": "links",
+      "target": "REQ-129",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:209"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/知识库存储与索引模块",
+      "field": "links",
+      "target": "REQ-055",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:209"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/知识库存储与索引模块",
+      "field": "links",
+      "target": "REQ-014",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:209"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/知识库存储与索引模块",
+      "field": "links",
+      "target": "REQ-130",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:209"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/知识库存储与索引模块",
+      "field": "links",
+      "target": "REQ-023",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:209"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/知识库存储与索引模块",
+      "field": "links",
+      "target": "REQ-024",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:209"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-026",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-027",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-167",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-028",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-127",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-128",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-008",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-009",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-010",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-011",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-013",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-017",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-055",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-129",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/数据持久化模块/附件文件存储模块",
+      "field": "links",
+      "target": "REQ-130",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:211"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块",
+      "field": "links",
+      "target": "REQ-063",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:213"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块",
+      "field": "links",
+      "target": "REQ-200",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:213"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块",
+      "field": "links",
+      "target": "REQ-201",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:213"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块",
+      "field": "links",
+      "target": "REQ-202",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:213"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块",
+      "field": "links",
+      "target": "REQ-203",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:213"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块",
+      "field": "links",
+      "target": "REQ-204",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:213"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块",
+      "field": "links",
+      "target": "REQ-205",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:213"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块",
+      "field": "links",
+      "target": "REQ-206",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:213"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块",
+      "field": "links",
+      "target": "REQ-207",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:213"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块",
+      "field": "links",
+      "target": "REQ-208",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:213"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块",
+      "field": "links",
+      "target": "REQ-209",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:213"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块",
+      "field": "links",
+      "target": "REQ-210",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:213"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/请求与会话模块/桌面站点连接模块",
+      "field": "links",
+      "target": "REQ-211",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:213"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/本地文件访问与输出模块",
+      "field": "links",
+      "target": "REQ-046",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:215"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/本地文件访问与输出模块",
+      "field": "links",
+      "target": "REQ-047",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:215"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/本地文件访问与输出模块",
+      "field": "links",
+      "target": "REQ-080",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:215"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/本地文件访问与输出模块",
+      "field": "links",
+      "target": "REQ-061",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:215"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/本地文件访问与输出模块",
+      "field": "links",
+      "target": "REQ-212",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:215"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/本地文件访问与输出模块",
+      "field": "links",
+      "target": "REQ-136",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:215"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/本地文件访问与输出模块",
+      "field": "links",
+      "target": "REQ-137",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:215"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/本地文件访问与输出模块",
+      "field": "links",
+      "target": "REQ-138",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:215"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#基础设施层/本地文件访问与输出模块",
+      "field": "links",
+      "target": "REQ-139",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:215"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/桌面运行入口模块",
+      "field": "links",
+      "target": "REQ-040",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:216"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/桌面运行入口模块",
+      "field": "links",
+      "target": "REQ-148",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:216"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/桌面运行入口模块",
+      "field": "links",
+      "target": "REQ-043",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:216"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/桌面运行入口模块",
+      "field": "links",
+      "target": "REQ-054",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:216"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/桌面运行入口模块",
+      "field": "links",
+      "target": "REQ-045",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:216"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/桌面运行入口模块",
+      "field": "links",
+      "target": "REQ-085",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:216"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/桌面运行入口模块",
+      "field": "links",
+      "target": "REQ-122",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:216"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/桌面运行入口模块",
+      "field": "links",
+      "target": "REQ-123",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:216"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/桌面运行入口模块",
+      "field": "links",
+      "target": "REQ-121",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:216"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/移动设备入口模块",
+      "field": "links",
+      "target": "REQ-064",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:217"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/移动设备入口模块",
+      "field": "links",
+      "target": "REQ-045",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:217"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/客户端入口模块/移动设备入口模块",
+      "field": "links",
+      "target": "REQ-054",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:217"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/服务请求入口模块",
+      "field": "links",
+      "target": "REQ-082",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:218"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/服务请求入口模块",
+      "field": "links",
+      "target": "REQ-162",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:218"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/服务请求入口模块",
+      "field": "links",
+      "target": "REQ-045",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:218"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/服务请求入口模块",
+      "field": "links",
+      "target": "REQ-054",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:218"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/服务请求入口模块",
+      "field": "links",
+      "target": "REQ-122",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:218"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/服务请求入口模块",
+      "field": "links",
+      "target": "REQ-123",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:218"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/服务请求入口模块",
+      "field": "links",
+      "target": "REQ-104",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:218"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/外部工具入口模块",
+      "field": "links",
+      "target": "REQ-042",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:219"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/外部工具入口模块",
+      "field": "links",
+      "target": "REQ-073",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:219"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/外部工具入口模块",
+      "field": "links",
+      "target": "REQ-074",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:219"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/外部工具入口模块",
+      "field": "links",
+      "target": "REQ-075",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:219"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/外部工具入口模块",
+      "field": "links",
+      "target": "REQ-076",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:219"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/外部工具入口模块",
+      "field": "links",
+      "target": "REQ-077",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:219"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/外部工具入口模块",
+      "field": "links",
+      "target": "REQ-094",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:219"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#入口适配器/服务与工具入口模块/外部工具入口模块",
+      "field": "links",
+      "target": "REQ-089",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:219"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-018",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-125",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-020",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-150",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-151",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-152",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-153",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-048",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-093",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-080",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-061",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-212",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-136",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-137",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-138",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#公共库/正文模型与转换模块",
+      "field": "links",
+      "target": "REQ-139",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:221"
+    },
+    {
+      "id": "docs/design/01-架构设计/1.2-模块划分与协作.md#工程支撑/构建与质量检查模块",
+      "field": "links",
+      "target": "REQ-114",
+      "location": "docs/design/01-架构设计/1.2-模块划分与协作.md:223"
+    }
+  ],
+  "missing_inputs": []
+}

@@ -1,4 +1,4 @@
-import type { GraphData, GraphEdge } from "@ygdria/shared";
+import type { GraphData, GraphEdge } from "@ygdria/contracts";
 
 export type GraphNodeView = {
   id: string;

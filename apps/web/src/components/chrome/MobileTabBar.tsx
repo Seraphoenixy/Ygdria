@@ -13,7 +13,7 @@ import {
   Search,
   Settings,
 } from "lucide-react";
-import { t, type Locale, type TranslationKey } from "../../lib/i18n";
+import { t, type Locale, type TranslationKey } from "@ygdria/workspace-ui/i18n";
 import { MobileSheet } from "./MobileSheet";
 
 type MobileTabBarProps = {

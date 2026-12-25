@@ -2,11 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { YgdriaClient } from "@ygdria/api-client";
-import type { TreeIndex } from "../../lib/tree-index";
+import type { TreeIndex } from "@ygdria/client-core/tree";
 import { ancestorChain } from "../../lib/tree-paths";
 import { clipboardAdapter } from "../../lib/clipboard";
-import type { ProtectedClientSession, ProtectedPayload } from "../../lib/client-crypto";
-import { t, type Locale } from "../../lib/i18n";
+import type { ProtectedClientSession, ProtectedPayload } from "@ygdria/client-core/protection/client-crypto";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 
 type Props = {
   article: RefObject<HTMLElement | null>;

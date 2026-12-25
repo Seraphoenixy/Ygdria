@@ -1,0 +1,30 @@
+{
+  "name": "@ygdria/workspace-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./styles/*": "./src/styles/*",
+    "./i18n": "./src/i18n.ts",
+    "./panelLayout": "./src/panelLayout.ts",
+    "./NoteOutline": "./src/NoteOutline.tsx",
+    "./QuickBar": "./src/QuickBar.tsx",
+    "./DesktopTabs": "./src/DesktopTabs.tsx",
+    "./WorkspaceToolbar": "./src/WorkspaceToolbar.tsx",
+    "./WindowControls": "./src/WindowControls.tsx",
+    "./FocusModeButton": "./src/FocusModeButton.tsx",
+    "./TreeFilter": "./src/TreeFilter.tsx",
+    "./TreeBranch": "./src/TreeBranch.tsx",
+    "./WorkspaceFrame": "./src/WorkspaceFrame.tsx",
+    "./InspectorPanel": "./src/InspectorPanel.tsx"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ygdria/editor": "workspace:*",
+    "react": "^19.1.0",
+    "@types/react": "^19.1.8",
+    "lucide-react": "^0.525.0"
+  }
+}

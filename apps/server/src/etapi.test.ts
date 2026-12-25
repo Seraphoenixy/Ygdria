@@ -1,5 +1,6 @@
+// REQ-041
 import { afterAll,beforeAll,describe,expect,it } from "vitest";
-import { buildApp } from "./app.js";
+import { buildApp } from "./host/index.js";
 
 describe("switch-controlled local ETAPI",()=>{
   let app:ReturnType<typeof buildApp>;
@@ -275,7 +276,7 @@ describe("switch-controlled local ETAPI",()=>{
   });
   it("keeps protected notes redacted and refuses protected reads and writes",async()=>{
     const note=(await app.inject({method:"POST",url:"/etapi/notes",headers,payload:{title:"private",content:"secret"}})).json();
-    const protectedResult=await app.inject({method:"PATCH",url:`/api/v1/notes/${note.id}/protected`,headers:{authorization:`Bearer ${deviceToken}`},payload:{protected:true,contentCiphertext:"v1.test-ciphertext"}});
+    const protectedResult=await app.inject({method:"PATCH",url:`/api/v1/notes/${note.id}/protected`,headers:{authorization:`Bearer ${deviceToken}`},payload: { expectedVersion: note.version, protected: true,contentCiphertext:"v1.test-ciphertext"}});
     expect(protectedResult.statusCode).toBe(200);
     const node=(await app.inject({url:`/etapi/tree/nodes/${note.placements[0].placementId}`,headers})).json();
     expect(node).toMatchObject({title:"",isProtected:true});

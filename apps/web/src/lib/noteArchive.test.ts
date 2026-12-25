@@ -1,8 +1,9 @@
+// REQ-017
 import { describe, it, expect, vi } from "vitest";
 import { createHash } from "node:crypto";
 import type { YgdriaClient } from "@ygdria/api-client";
-import { archivePath, exportNoteArchive } from "./noteArchive";
-import { importNoteArchive } from "./importNoteArchive";
+import { archivePath, exportNoteArchive } from "@ygdria/client-core/transfer/noteArchive";
+import { importNoteArchive } from "@ygdria/client-core/transfer/importNoteArchive";
 
 function setup() {
   let seq = 0;

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { NoteRelations } from "@ygdria/shared";
+import type { NoteRelations } from "@ygdria/contracts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";

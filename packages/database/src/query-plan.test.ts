@@ -9,8 +9,8 @@
 
 import { describe, it, expect, beforeAll } from "vitest";
 import Database from "better-sqlite3";
-import { applyMigrations } from "./migrations.js";
-import { SYSTEM_ROOT_NOTE_ID, SYSTEM_TRASH_NOTE_ID, CALENDAR_NOTE_ID, SYSTEM_ROOT_PLACEMENT_ID } from "@ygdria/shared";
+import { applyMigrations } from "./migrations/index.js";
+import { SYSTEM_ROOT_NOTE_ID, SYSTEM_TRASH_NOTE_ID, CALENDAR_NOTE_ID, SYSTEM_ROOT_PLACEMENT_ID } from "@ygdria/contracts";
 
 let sqlite: Database.Database;
 

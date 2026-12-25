@@ -6,7 +6,7 @@ import {
   verifyArchiveAssets,
   uploadArchiveAssets,
   remapArchiveAssets,
-} from "./archiveAssets";
+} from "@ygdria/client-core/transfer/archiveAssets";
 
 const id = "78af664a-8539-42d9-be68-d72ab6cca8eb";
 const src = "/api/v1/attachments/" + id;

@@ -114,6 +114,42 @@ describe("editor clipboard handling", () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  it("uses current clipboard and upload handlers after the workspace changes", async () => {
+    const oldUpload = vi.fn();
+    const oldRead = vi.fn().mockResolvedValue("old");
+    const upload = vi.fn().mockResolvedValue("/api/v1/attachments/new-image");
+    const read = vi.fn().mockResolvedValue("updated");
+    const write = vi.fn().mockResolvedValue(undefined);
+    const content = { type: "doc", content: [{ type: "paragraph" }] };
+    await mount({ content, onUploadImage: oldUpload, readClipboardText: oldRead });
+    await act(async () =>
+      root!.render(
+        <YgdriaEditor
+          locale="en"
+          content={content}
+          onUploadImage={upload}
+          readClipboardText={read}
+          writeClipboardText={write}
+        />,
+      ),
+    );
+    await act(async () => {
+      editor.commands.keyboardShortcut("Mod-Shift-v");
+    });
+    expect(editor.getText()).toBe("updated");
+    await paste({ image: true });
+    expect(upload).toHaveBeenCalledOnce();
+    expect(oldUpload).not.toHaveBeenCalled();
+    expect(oldRead).not.toHaveBeenCalled();
+    await act(async () => {
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === "image") editor.commands.setNodeSelection(pos);
+      });
+      editor.view.dom.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true }));
+    });
+    expect(write).toHaveBeenCalledWith("![](/api/v1/attachments/new-image)");
+  });
+
   it("still uploads a standalone screenshot", async () => {
     const upload = vi.fn().mockResolvedValue("/api/v1/attachments/test-image");
     await mount({ onUploadImage: upload });

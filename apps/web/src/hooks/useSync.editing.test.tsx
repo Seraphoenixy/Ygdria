@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+// REQ-038
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { YgdriaClient } from "@ygdria/api-client";
 import { act } from "react";
@@ -6,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { useSync } from "./useSync";
 
-vi.mock("../lib/credentialStorage", () => ({ loadRemoteCredential: async () => null }));
+vi.mock("../platform/credentialStorage", () => ({ loadRemoteCredential: async () => null }));
 
 afterEach(() => {
   vi.restoreAllMocks();

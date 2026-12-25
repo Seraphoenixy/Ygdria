@@ -3,8 +3,8 @@ import {
   Archive, Calendar, FilePlus2, History, Network, Paperclip, Search, Settings,
 } from "lucide-react";
 import { YgdriaClient } from "@ygdria/api-client";
-import type { SearchResult } from "@ygdria/shared";
-import { t, type Locale } from "../../lib/i18n";
+import type { SearchResult } from "@ygdria/contracts";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 import type { TreePlacement } from "../../types/workspace";
 
 /** Max FTS results shown in the notes section. */

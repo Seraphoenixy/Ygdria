@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { isPhoneLayout } from "../lib/mobileLayout";
+import { isPhoneLayout } from "../platform/mobileLayout";
 
 function subscribe(onChange: () => void) {
   window.addEventListener("resize", onChange);

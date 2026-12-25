@@ -1,4 +1,4 @@
-import { orderSyncChanges } from "@ygdria/shared";
+import { orderSyncChanges } from "@ygdria/contracts";
 
 /** Split hydrated requests, including the JSON envelope, before compression.
  * Keep order and only return success after every sub-batch has been accepted. */

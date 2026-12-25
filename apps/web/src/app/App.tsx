@@ -8,32 +8,42 @@ import React, {
   useState,
 } from "react";
 import { YgdriaClient } from "@ygdria/api-client";
+import { CodeBlockProvider } from "@ygdria/editor/code-block-host";
 import { useQueryClient } from "@tanstack/react-query";
 import { Capacitor } from "@capacitor/core";
 import { useNotePosition, type FocusTarget } from "../hooks/useNotePosition";
-import { useNoteWidth } from "../hooks/useNoteWidth";
 import { Keyboard } from "@capacitor/keyboard";
-import { SYSTEM_ROOT_NOTE_ID } from "@ygdria/shared";
+import { SYSTEM_ROOT_NOTE_ID } from "@ygdria/contracts";
 import { create } from "zustand";
-import { t, type Locale } from "../lib/i18n";
-import { readSettings } from "../features/settings/settingsStore";
+import { t, type Locale, type TranslationKey } from "@ygdria/workspace-ui/i18n";
+import { readSettings } from "../settings/settingsStore";
 import { NoteInspector, type InspectorTab } from "../features/note/NoteInspector";
 import { TreePanel } from "../components/navigation/TreePanel";
 import { TreeContextMenu } from "../components/navigation/TreeContextMenu";
-import { DeleteNotesDialog } from "../components/navigation/DeleteNotesDialog";
+const DeleteNotesDialog = lazy(() =>
+  import("../components/navigation/DeleteNotesDialog").then((m) => ({
+    default: m.DeleteNotesDialog,
+  })),
+);
 import { TabContextMenu } from "../components/chrome/TabContextMenu";
 import { ConfirmationDialog } from "../components/chrome/ConfirmationDialog";
-import { PasswordDialog } from "../components/chrome/PasswordDialog";
-import { MigrationToServerDialog } from "../components/chrome/MigrationToServerDialog";
+const PasswordDialog = lazy(() =>
+  import("../components/chrome/PasswordDialog").then((m) => ({ default: m.PasswordDialog })),
+);
+const MigrationToServerDialog = lazy(() =>
+  import("../components/chrome/MigrationToServerDialog").then((m) => ({
+    default: m.MigrationToServerDialog,
+  })),
+);
 import { DeviceAccessGate } from "../components/chrome/DeviceAccessGate";
-import { FocusModeButton } from "../components/chrome/FocusModeButton";
-import { WindowControls } from "../components/chrome/WindowControls";
+import { FocusModeButton } from "@ygdria/workspace-ui/FocusModeButton";
+import { WindowControls } from "@ygdria/workspace-ui/WindowControls";
 import { MobileTabBar } from "../components/chrome/MobileTabBar";
 import { ConnectionBanner } from "../components/chrome/ConnectionBanner";
 import { CommandPalette } from "../components/chrome/CommandPalette";
 import { useConnectionState } from "../hooks/useConnectionState";
 import { usePullToRefresh, PULL_TRIGGER_PX } from "../hooks/usePullToRefresh";
-import { WorkspaceLayout } from "../components/workspace/WorkspaceLayout";
+import { WorkspaceLayout } from "../workspace/WorkspaceLayout";
 import {
   assertAuthConfigSupported,
   deriveAccessSecret,
@@ -42,18 +52,28 @@ import {
   srpDeriveClientSession,
   srpRegister,
   srpVerifyServer,
-} from "../lib/client-crypto";
+} from "@ygdria/client-core/protection/client-crypto";
 import { ChildNoteMenu } from "../components/note/ChildNoteMenu";
 // Load the workspace after authentication and the editor when opening a note.
 const WorkspaceContent = lazy(() =>
-  import("../components/workspace/WorkspaceContent").then((m) => ({ default: m.WorkspaceContent })),
+  import("../workspace/WorkspaceContent").then((m) => ({ default: m.WorkspaceContent })),
 );
 const SettingsOutline = lazy(() =>
-  import("../features/settings/SettingsPage").then((m) => ({ default: m.SettingsOutline })),
+  import("../settings/SettingsPage").then((m) => ({ default: m.SettingsOutline })),
 );
-import { RevisionHistoryDialog } from "../components/note/RevisionHistoryDialog";
-import { ConflictDialog } from "../components/note/ConflictDialog";
-import { SyncConflictsDialog } from "../components/note/SyncConflictsDialog";
+const RevisionHistoryDialog = lazy(() =>
+  import("../components/note/RevisionHistoryDialog").then((m) => ({
+    default: m.RevisionHistoryDialog,
+  })),
+);
+const ConflictDialog = lazy(() =>
+  import("../components/note/ConflictDialog").then((m) => ({ default: m.ConflictDialog })),
+);
+const SyncConflictsDialog = lazy(() =>
+  import("../components/note/SyncConflictsDialog").then((m) => ({
+    default: m.SyncConflictsDialog,
+  })),
+);
 import type {
   ContextMenuState,
   TabMenuState,
@@ -68,72 +88,26 @@ import { resolveTabEditing, useWorkspaceTabs } from "../hooks/useWorkspaceTabs";
 import { useMaintenance } from "../hooks/useMaintenance";
 import { useMobileGestures } from "../hooks/useMobileGestures";
 import { applyTheme } from "../lib/theme";
-import { saveRemoteCredential, clearRemoteCredential } from "../lib/credentialStorage";
-import { isPhoneLayout } from "../lib/mobileLayout";
+import { saveRemoteCredential, clearRemoteCredential } from "../platform/credentialStorage";
+import { isPhoneLayout } from "../platform/mobileLayout";
 import { usePhoneLayout } from "../hooks/usePhoneLayout";
-import { handleNoteBack, registerAndroidBackHandler } from "../lib/androidBack";
-import { readClipboardText } from "../lib/clipboard";
-import { configureShareReceiver } from "../lib/shareReceiver";
+import { handleNoteBack, registerAndroidBackHandler } from "../platform/androidBack";
+import { readClipboardText, writeClipboardText } from "../lib/clipboard";
+import { configureShareReceiver } from "../platform/shareReceiver";
 
 // Local development uses Vite's same-origin proxy; deployments can set VITE_API_URL.
 const SESSION_DEVICE_TOKEN_KEY = "ygdria.device-token";
 const DESKTOP_ONBOARDING_COMPLETE_KEY = "ygdria.desktop-onboarding-complete";
-const TREE_PANEL_MIN_WIDTH = 220;
-const TREE_PANEL_MAX_WIDTH = 420;
-const TREE_PANEL_VIEWPORT_RATIO = 0.2;
 
-function defaultTreePanelWidth(viewportWidth: number) {
-  return Math.min(
-    TREE_PANEL_MAX_WIDTH,
-    Math.max(TREE_PANEL_MIN_WIDTH, Math.round(viewportWidth * TREE_PANEL_VIEWPORT_RATIO)),
-  );
-}
-
-function trackPanelResize(pointerId: number, setWidthAt: (x: number) => void) {
-  let frame: number | undefined;
-  let x = 0;
-  const update = () => {
-    frame = undefined;
-    setWidthAt(x);
-  };
-  const move = (event: PointerEvent) => {
-    if (event.pointerId !== pointerId) return;
-    x = event.clientX;
-    frame ??= requestAnimationFrame(update);
-  };
-  const finish = (event: PointerEvent) => {
-    if (event.pointerId !== pointerId) return;
-    cancel();
-    if (event.type === "pointerup") setWidthAt(event.clientX);
-  };
-  const cancel = () => {
-    if (frame !== undefined) cancelAnimationFrame(frame);
-    window.removeEventListener("blur", cancel);
-    document.removeEventListener("pointermove", move);
-    document.removeEventListener("pointerup", finish);
-    document.removeEventListener("pointercancel", finish);
-  };
-  window.addEventListener("blur", cancel);
-  document.addEventListener("pointermove", move);
-  document.addEventListener("pointerup", finish);
-  document.addEventListener("pointercancel", finish);
-  return cancel;
-}
-
-/** Persist the freshly issued device token to every location a later launch
- *  might read from. `sessionStorage` is enough for the same-tab refresh path
- *  used by browsers; the OS-secure-store copy is what survives a cold start of
- *  the native WebView, which is exactly when the user should NOT be prompted
- *  for their master password again. */
-function persistDeviceToken(client: YgdriaClient, deviceToken: string) {
-  client.setDeviceToken(deviceToken);
-  window.sessionStorage.setItem(SESSION_DEVICE_TOKEN_KEY, deviceToken);
+/** 移动端只恢复与站点绑定的安全存储凭据，浏览器在当前会话保留凭据。 */
+async function persistDeviceToken(client: YgdriaClient, deviceToken: string) {
   if (Capacitor.isNativePlatform()) {
-    const serverUrl = client.getServerUrl();
-    if (serverUrl) {
-      void saveRemoteCredential({ serverUrl, deviceToken, lastVerifiedAt: Date.now() });
-    }
+    window.sessionStorage.removeItem(SESSION_DEVICE_TOKEN_KEY);
+    await saveRemoteCredential({ serverUrl: client.getServerUrl(), deviceToken, lastVerifiedAt: Date.now() });
+  } else {
+    window.sessionStorage.setItem(SESSION_DEVICE_TOKEN_KEY, deviceToken);
   }
+  client.setDeviceToken(deviceToken);
 }
 
 /** Drop every cached copy of the device token. Used when the server rejects
@@ -169,7 +143,7 @@ const useUi = create<{
   set: (x) => set(x),
 }));
 
-import { RemoteProxyClient } from "./RemoteProxyClient";
+import { loginToRemote, RemoteProxyClient } from "../platform/RemoteProxyClient";
 
 const isEditingNote = () => useUi.getState().editing;
 
@@ -181,18 +155,14 @@ export function App({
   hasCachedStartupAuth?: boolean;
 }) {
   const { selected, selectedTrashed, editing: editRequested, locale, set } = useUi();
+  const translateCode = useCallback((key: TranslationKey) => t(locale, key), [locale]);
   const [applyingSnapshot, setApplyingSnapshot] = useState(false);
   const editing = editRequested && !applyingSnapshot;
   const phone = usePhoneLayout();
   const [treeCollapsed, setTreeCollapsed] = useState(phone);
-  const [treePanelWidth, setTreePanelWidth] = useState(() => defaultTreePanelWidth(window.innerWidth));
-  const cancelPanelResizeRef = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => () => cancelPanelResizeRef.current?.(), []);
-  const treePanelManuallyResizedRef = useRef(false);
   const [inspectorCollapsed, setInspectorCollapsed] = useState(
     () => phone || window.matchMedia("(max-width: 900px)").matches,
   );
-  const [inspectorPanelWidth, setInspectorPanelWidth] = useState(200);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("outline");
   const [readingMode, setReadingMode] = useState(false);
   useEffect(() => {
@@ -238,27 +208,6 @@ export function App({
     }
   }, [phone]);
 
-  // Keep the desktop tree at a viewport-relative default while the window is
-  // being resized. Once the user drags the separator, their explicit choice
-  // takes precedence for the rest of the session. Phone layouts use their own
-  // drawer width and are intentionally unaffected by this desktop default.
-  useEffect(() => {
-    let frame: number | undefined;
-    const applyDefaultWidth = () => {
-      frame = undefined;
-      if (treePanelManuallyResizedRef.current || isPhoneLayout()) return;
-      setTreePanelWidth(defaultTreePanelWidth(window.innerWidth));
-    };
-    const schedule = () => {
-      frame ??= requestAnimationFrame(applyDefaultWidth);
-    };
-    window.addEventListener("resize", schedule);
-    return () => {
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      window.removeEventListener("resize", schedule);
-    };
-  }, []);
-
   // Entering the compact layout closes the inspector before it overlays the document.
   useEffect(() => {
     const compact = window.matchMedia("(max-width: 900px)");
@@ -295,9 +244,8 @@ export function App({
   const [selectionParentId, setSelectionParentId] = useState<string | null | undefined>();
   const [selectionAnchorId, setSelectionAnchorId] = useState<string | undefined>();
   const [searchSnippet, setSearchSnippet] = useState<string>();
-  const noteWidth = useNoteWidth(selected);
   const { activeEditor, handleEditorReady, documentScrollRef, capture, focusRequest, backlinkRequest } =
-    useNotePosition(selected, editing, searchSnippet, noteWidth.value);
+    useNotePosition(selected, editing, searchSnippet, client.getServerUrl?.());
   const [markdownView, setMarkdownView] = useState(false);
   const [toastMessage, setToastMessage] = useState<string>();
   const toastTimerRef = useRef<number | undefined>(undefined);
@@ -341,7 +289,7 @@ export function App({
         showToast(t(locale, "clipboardEmpty"));
         return;
       }
-      const { markdownToTiptap } = await import("@ygdria/editor/markdown");
+      const { markdownToTiptap } = await import("@ygdria/document/markdown");
       const { document, warnings } = markdownToTiptap(text);
       if (activeEditor && !activeEditor.isDestroyed) {
         const nodes = document.content ?? [];
@@ -430,6 +378,8 @@ export function App({
   const [bootEpoch, setBootEpoch] = useState(0);
   const [requiresDeviceAuth, setRequiresDeviceAuth] = useState(false);
   const isDesktopApp = Boolean(window.ygdria?.remote);
+  const settingsPlatform = isDesktopApp ? "desktop" : Capacitor.isNativePlatform() ? "mobile" : "web";
+  const allowTransfer = settingsPlatform !== "mobile";
   const [migrationDialogOpen, setMigrationDialogOpen] = useState(false);
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const tabMenuRef = useRef<HTMLDivElement>(null);
@@ -739,13 +689,9 @@ export function App({
     setBootError(undefined);
     void (async () => {
       try {
-        // Token sources, in order of authority:
-        //   1. The client constructor may already have been given a token
-        //      (native shells hydrate it from the OS secure store in main.tsx
-        //      so cold launches skip the master-password prompt).
-        //   2. The sessionStorage copy covers the browser/desktop refresh
-        //      path; native shells lose it on every cold start.
-        const storedToken = window.sessionStorage.getItem(SESSION_DEVICE_TOKEN_KEY) ?? undefined;
+        const storedToken = Capacitor.isNativePlatform()
+          ? undefined
+          : window.sessionStorage.getItem(SESSION_DEVICE_TOKEN_KEY) ?? undefined;
         const candidate = client.getDeviceToken() ?? storedToken;
         // Install a session-restored token before validating it so
         // `currentDevice` includes it in the Authorization header. A failed
@@ -849,14 +795,8 @@ export function App({
   // Retry the startup auth probe after a connection failure (bumps `bootEpoch`,
   // which the startup effect depends on).
   const retryBoot = useCallback(() => {
-    // On mobile, reconnect to the target server address from settings rather
-    // than the address captured at startup.
-    if (Capacitor.isNativePlatform()) {
-      const target = readSettings().syncServerUrl?.trim();
-      if (target && target !== client.getServerUrl()) client.setServerUrl(target);
-    }
     setBootEpoch((epoch) => epoch + 1);
-  }, [client]);
+  }, []);
 
   const showImportComplete = useCallback(
     (summary: ImportSummary) => {
@@ -971,22 +911,6 @@ export function App({
       cancelled = true;
     };
   }, [isDesktopApp, bootEpoch, remoteClient, remoteReauthRequired]);
-
-  const resizeTreePanel = (event: React.PointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    treePanelManuallyResizedRef.current = true;
-    const startX = event.clientX;
-    const startWidth = treePanelWidth;
-    cancelPanelResizeRef.current?.();
-    cancelPanelResizeRef.current = trackPanelResize(event.pointerId, (x) => {
-      setTreePanelWidth(
-        Math.min(
-          TREE_PANEL_MAX_WIDTH,
-          Math.max(TREE_PANEL_MIN_WIDTH, startWidth + x - startX),
-        ),
-      );
-    });
-  };
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -1162,16 +1086,6 @@ export function App({
     window.addEventListener("wheel", zoomWithWheel, { passive: false });
     return () => window.removeEventListener("wheel", zoomWithWheel);
   }, []);
-
-  const resizeInspectorPanel = (event: React.PointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    const startX = event.clientX;
-    const startWidth = inspectorPanelWidth;
-    cancelPanelResizeRef.current?.();
-    cancelPanelResizeRef.current = trackPanelResize(event.pointerId, (x) => {
-      setInspectorPanelWidth(Math.min(420, Math.max(200, startWidth + startX - x)));
-    });
-  };
 
   // `showInspector` drives both the inspector column and the drawer-scrim.
   // These declarations/hooks MUST run unconditionally — they sit before every
@@ -1406,6 +1320,12 @@ export function App({
       <DeviceAccessGate
         initializing={desktopMigration || deviceAccess === "initialize"}
         remoteRequiresHttps={desktopMigration}
+        onPair={Capacitor.isNativePlatform() && deviceAccess === "login" ? async (token, label) => {
+          const credential = await client.pair(token, label);
+          await persistDeviceToken(client, credential.deviceToken);
+          setDeviceAccess("ready");
+          refreshTree();
+        } : undefined}
         locale={locale}
         onSubmit={async (password, label) => {
           if (desktopMigration) {
@@ -1434,7 +1354,7 @@ export function App({
               session.verifier!,
               label,
             );
-            persistDeviceToken(client, credential.deviceToken);
+            await persistDeviceToken(client, credential.deviceToken);
             setProtectedSession((current) => ({ ...current, configured: true, unlocked: true }));
           } else {
             // Login: PAKE challenge-response. No password or static hash is
@@ -1460,7 +1380,7 @@ export function App({
             );
             // Verify the server's proof; a forged/MITM response fails here.
             srpVerifyServer(clientEphemeral, clientSession, result.serverSessionProof);
-            persistDeviceToken(client, result.deviceToken);
+            await persistDeviceToken(client, result.deviceToken);
           }
           setDeviceAccess("ready");
           refreshTree();
@@ -1471,48 +1391,14 @@ export function App({
                 // Desktop: main process holds the token; renderer uses IPC proxy.
                 // Browser: direct YgdriaClient with token in sessionStorage.
                 const normalizedServerUrl = isDesktopApp ? new URL(serverUrl).origin : serverUrl;
-                if (isDesktopApp) await window.ygdria!.remote!.configure(normalizedServerUrl);
+                if (isDesktopApp) await window.ygdria!.remote!.configure(serverUrl);
                 const remote = isDesktopApp
                   ? new RemoteProxyClient(normalizedServerUrl, locale)
                   : new YgdriaClient(normalizedServerUrl);
+                const remoteToken = await loginToRemote(
+                  remote, password, label, t(locale, "targetServerNotInitialized"),
+                );
                 if (desktopMigration) {
-                  // A first-run desktop client attaches to an existing remote
-                  // knowledge base, then pulls it into its empty local store.
-                  const remoteConfig = await remote.authConfig();
-                  assertAuthConfigSupported(remoteConfig);
-                  if (
-                    !remoteConfig.initialized ||
-                    !remoteConfig.accessSalt ||
-                    !remoteConfig.srpSalt
-                  )
-                    throw new Error(t(locale, "targetServerNotInitialized"));
-                  const accessSecret = await deriveAccessSecret(password, remoteConfig.accessSalt);
-                  const clientEphemeral = srpBeginLogin();
-                  const challenge = await remote.srpLoginChallenge(clientEphemeral.public);
-                  const clientSession = srpDeriveClientSession(
-                    clientEphemeral,
-                    challenge.serverPublicEphemeral,
-                    challenge.srpSalt,
-                    accessSecret,
-                  );
-                  const remoteCredential = await remote.srpLoginVerify(
-                    challenge.challengeId,
-                    clientEphemeral.public,
-                    clientSession.proof,
-                    label,
-                  );
-                  srpVerifyServer(
-                    clientEphemeral,
-                    clientSession,
-                    remoteCredential.serverSessionProof,
-                  );
-                  if (remoteCredential.deviceToken) {
-                    (remote as YgdriaClient).setDeviceToken(remoteCredential.deviceToken);
-                    void saveRemoteCredential({
-                      serverUrl,
-                      deviceToken: remoteCredential.deviceToken,
-                    });
-                  }
                   await session.setup(password);
                   await client.setupProtectedSession(
                     session.salt!,
@@ -1530,34 +1416,6 @@ export function App({
                   setSyncAfterBootstrap(true);
                   return;
                 }
-                const config = await remote.authConfig();
-                assertAuthConfigSupported(config);
-                if (!config.initialized || !config.accessSalt || !config.srpSalt)
-                  throw new Error(t(locale, "targetServerNotInitialized"));
-                const accessSecret = await deriveAccessSecret(password, config.accessSalt);
-                const clientEphemeral = srpBeginLogin();
-                const challenge = await remote.srpLoginChallenge(clientEphemeral.public);
-                const clientSession = srpDeriveClientSession(
-                  clientEphemeral,
-                  challenge.serverPublicEphemeral,
-                  challenge.srpSalt,
-                  accessSecret,
-                );
-                const remoteCredential = await remote.srpLoginVerify(
-                  challenge.challengeId,
-                  clientEphemeral.public,
-                  clientSession.proof,
-                  label,
-                );
-                srpVerifyServer(
-                  clientEphemeral,
-                  clientSession,
-                  remoteCredential.serverSessionProof,
-                );
-                if (remoteCredential.deviceToken) {
-                  (remote as YgdriaClient).setDeviceToken(remoteCredential.deviceToken);
-                }
-
                 const localAccessSalt = generateSaltB64();
                 const localAccessSecret = await deriveAccessSecret(password, localAccessSalt);
                 const registration = srpRegister(localAccessSecret);
@@ -1570,14 +1428,14 @@ export function App({
                   session.verifier!,
                   label,
                 );
-                persistDeviceToken(client, localCredential.deviceToken);
+                await persistDeviceToken(client, localCredential.deviceToken);
                 // The remote client (used for sync) needs its own token copy. On
                 // desktop the main process already holds it; on native shells
                 // the secure store is the source of truth for both clients.
-                if (!isDesktopApp && remoteCredential.deviceToken) {
+                if (!isDesktopApp && remoteToken) {
                   void saveRemoteCredential({
                     serverUrl,
-                    deviceToken: remoteCredential.deviceToken,
+                    deviceToken: remoteToken,
                   });
                 }
                 setRemoteClient(remote);
@@ -1609,15 +1467,14 @@ export function App({
   const toggleReadingMode = note.data ? () => setReadingMode((value) => !value) : undefined;
 
   return (
-    <>
+    <CodeBlockProvider tr={translateCode} writeText={writeClipboardText}>
       <WorkspaceLayout
         treeCollapsed={treeCollapsed}
         showInspector={showInspector}
         inspectorCollapsed={inspectorCollapsed}
         hasWindowControls={hasWindowControls}
-        treePanelWidth={treePanelWidth}
-        inspectorPanelWidth={inspectorPanelWidth}
-        importInputRef={importInputRef}
+        locale={locale}
+        importInputRef={allowTransfer ? importInputRef : undefined}
         importAccept=".zip,.json,.md,.markdown,application/zip,text/markdown,application/json"
         onImport={(event) => {
           void importNotes(event).catch((error) => {
@@ -1630,10 +1487,11 @@ export function App({
         // the user has opened the navigation panel. Keep its phase/progress
         // visible in the global status toast instead of hiding it in the sync
         // button tooltip.
-        toastMessage={
+        toastMessage={toastMessage}
+        syncStatusMessage={
           syncing
             ? `${t(locale, "syncInProgress")} · ${syncProgress ?? t(locale, "syncPreparing")}`
-            : toastMessage
+            : undefined
         }
         onDismissContextMenus={() => {
           setContextMenu(null);
@@ -1661,7 +1519,6 @@ export function App({
           onMovePlacement={(placementIds, parentPlacementId, position) => {
             void client.movePlacements(placementIds, parentPlacementId, position).then(refreshTree);
           }}
-          onResizePanel={resizeTreePanel}
           onToggleCollapse={toggleTree}
           onOpenHistory={openHistory}
           onCloseHistory={() => closeTab("history")}
@@ -1690,15 +1547,6 @@ export function App({
           onFocusPlacement={setFocusedPlacementId}
           decryptedTitles={decryptedTitles}
         />
-        {showInspector && !inspectorCollapsed && (
-          <div
-            className="inspector-resizer"
-            role="separator"
-            aria-label="Resize note information panel"
-            aria-orientation="vertical"
-            onPointerDown={resizeInspectorPanel}
-          />
-        )}
         <Suspense fallback={<div className="empty">{t(locale, "loading")}</div>}>
           <WorkspaceContent
             phone={phone}
@@ -1724,14 +1572,6 @@ export function App({
             noteBreadCrumb={noteBreadCrumb}
             selectedTrashed={Boolean(selectedTrashed)}
             noteData={note.data}
-            noteWidth={{
-              value: noteWidth.value,
-              onChange: (next) => {
-                if (next === noteWidth.value) return;
-                capture();
-                noteWidth.setWidth(next);
-              },
-            }}
             restoreNote={restoreNote}
             showInspector={showInspector}
             inspectorCollapsed={inspectorCollapsed}
@@ -1751,7 +1591,7 @@ export function App({
             activeEditor={activeEditor}
             editing={editing}
             onToggleEditing={toggleEditing}
-            importMarkdown={importMarkdown}
+            importMarkdown={allowTransfer ? importMarkdown : undefined}
             client={client}
             openSearchResult={openSearchResult}
             searchSnippet={searchSnippet}
@@ -1775,7 +1615,7 @@ export function App({
             databaseMaintenanceMessage={databaseMaintenanceMessage}
             databaseMaintenanceMessageTarget={databaseMaintenanceMessageTarget}
             protectedSessionTimeoutMinutes={Math.floor(protectedSession.timeoutMs / 60_000)}
-            canChangeProtectedPassword={protectedSession.configured}
+            canChangeProtectedPassword={protectedSession.configured && !desktopRemoteServerUrl && !remoteClient}
             onChangeProtectedPassword={() => setPasswordDialog("change")}
             testingSyncConnection={testingSyncConnection}
             syncConnectionMessage={syncConnectionMessage}
@@ -1787,9 +1627,8 @@ export function App({
               void window.ygdria?.openDevTools?.();
             }}
             syncRunsAutomatically={isDesktopApp}
-            canEditSyncServerUrl={Capacitor.isNativePlatform()}
+            settingsPlatform={settingsPlatform}
             syncServerDisplayUrl={isDesktopApp ? desktopRemoteServerUrl : undefined}
-            etapiAccessAvailable={isDesktopApp}
             onProtectedSessionTimeoutChange={handleProtectedSessionTimeoutChange}
             onMaintainDatabase={maintainDatabase}
             noteIsLoading={note.isLoading}
@@ -1837,7 +1676,7 @@ export function App({
         {showInspector &&
           (settingsOpen ? (
             <Suspense fallback={null}>
-              <SettingsOutline locale={locale} />
+              <SettingsOutline locale={locale} platform={settingsPlatform} />
             </Suspense>
           ) : (
             note.data && (
@@ -1882,7 +1721,7 @@ export function App({
           {t(locale, "unresolvedDraft")}
         </button>}
         {hasWindowControls && (
-          <WindowControls>
+          <WindowControls locale={locale} onControl={window.ygdria!.windowControl!}>
             {toggleReadingMode && (
               <FocusModeButton locale={locale} active={readingMode} onToggle={toggleReadingMode} />
             )}
@@ -1903,8 +1742,8 @@ export function App({
               onSetClipboard={setTreeClipboard}
               onDelete={setDeleteConfirmation}
               onPaste={pastePlacements}
-              onExport={exportPlacements}
-              onImport={openImportDialog}
+              onExport={allowTransfer ? exportPlacements : undefined}
+              onImport={allowTransfer ? openImportDialog : undefined}
               onOpenInNewTab={(placement) => {
                 if (isPhoneLayout()) setTreeCollapsed(true);
                 openNote(
@@ -1958,33 +1797,35 @@ export function App({
           </div>
         )}
         {deleteConfirmation && (
-          <DeleteNotesDialog
-            placements={deleteConfirmation}
-            locale={locale}
-            onCancel={() => setDeleteConfirmation(null)}
-            onConfirm={async () => {
-              const placements = deleteConfirmation;
-              setDeleteConfirmation(null);
-              if (!(await flushAll())) return;
-              void Promise.all(placements.map((item) => client.deletePlacement(item.placementId)))
-                .then(() => {
-                  const deletedNoteIds = new Set(placements.map((item) => item.noteId));
-                  // A deleted note must not remain open in a workspace tab. Use
-                  // force mode so a pinned tab cannot keep a stale document.
-                  closeTabs(
-                    tabs
-                      .filter((tab) => tab.kind === "note" && deletedNoteIds.has(tab.noteId))
-                      .map((tab) => tab.id),
-                    true,
-                  );
-                  if (placements.some((item) => item.placementId === selectedPlacementId))
-                    setSelectedPlacementId(undefined);
-                  setSelectedPlacementIds(new Set());
-                  refreshTree();
-                })
-                .catch((error) => console.error("Unable to delete notes", error));
-            }}
-          />
+          <Suspense fallback={null}>
+            <DeleteNotesDialog
+              placements={deleteConfirmation}
+              locale={locale}
+              onCancel={() => setDeleteConfirmation(null)}
+              onConfirm={async () => {
+                const placements = deleteConfirmation;
+                setDeleteConfirmation(null);
+                if (!(await flushAll())) return;
+                void Promise.all(placements.map((item) => client.deletePlacement(item.placementId)))
+                  .then(() => {
+                    const deletedNoteIds = new Set(placements.map((item) => item.noteId));
+                    // A deleted note must not remain open in a workspace tab. Use
+                    // force mode so a pinned tab cannot keep a stale document.
+                    closeTabs(
+                      tabs
+                        .filter((tab) => tab.kind === "note" && deletedNoteIds.has(tab.noteId))
+                        .map((tab) => tab.id),
+                      true,
+                    );
+                    if (placements.some((item) => item.placementId === selectedPlacementId))
+                      setSelectedPlacementId(undefined);
+                    setSelectedPlacementIds(new Set());
+                    refreshTree();
+                  })
+                  .catch((error) => console.error("Unable to delete notes", error));
+              }}
+            />
+          </Suspense>
         )}
         {purgeTrashConfirmation && (
           <ConfirmationDialog
@@ -2012,24 +1853,26 @@ export function App({
             }}
           />
         )}
-        {revisionHistoryOpen && note.data && (
-          <RevisionHistoryDialog
-            client={client}
-            locale={locale}
-            note={note.data}
-            queryClient={queryClient}
-            onClose={() => setRevisionHistoryOpen(false)}
-          />
-        )}
-        {conflict && (
-          <ConflictDialog
-            client={client}
-            locale={locale}
-            conflict={conflict}
-            onResolve={resolveConflict}
-            onClose={() => resolveConflict("dismiss")}
-          />
-        )}
+        <Suspense fallback={null}>
+          {revisionHistoryOpen && note.data && (
+            <RevisionHistoryDialog
+              client={client}
+              locale={locale}
+              note={note.data}
+              queryClient={queryClient}
+              onClose={() => setRevisionHistoryOpen(false)}
+            />
+          )}
+          {conflict && (
+            <ConflictDialog
+              client={client}
+              locale={locale}
+              conflict={conflict}
+              onResolve={resolveConflict}
+              onClose={() => resolveConflict("dismiss")}
+            />
+          )}
+        </Suspense>
         {!isDesktopApp && deviceAccess === "ready" && connection.state === "offline" && (
           <ConnectionBanner locale={locale} retry={connection.retry} />
         )}
@@ -2069,48 +1912,50 @@ export function App({
             </span>
           </div>
         )}
-        {showSyncConflicts && syncConflicts.length > 0 && remoteClient && (
-          <SyncConflictsDialog
-            conflicts={syncConflicts}
-            client={client}
-            remoteClient={remoteClient}
-            locale={locale}
-            onResolve={(noteId, resolution) => {
-              removeSyncConflict(noteId, resolution);
-              void queryClient.invalidateQueries({ queryKey: ["note", noteId] });
-              void queryClient.invalidateQueries({ queryKey: ["tree"] });
-              void queryClient.invalidateQueries({ queryKey: ["history"] });
-              showToast(t(locale, "syncConflictResolved"));
-            }}
-            onClose={() => setShowSyncConflicts(false)}
-          />
-        )}
-        {remoteReauthRequired && !passwordDialog && (
-          <PasswordDialog
-            mode="reauth"
-            locale={locale}
-            onCancel={() => {
-              remoteReauthInProgressRef.current = false;
-              setRemoteReauthRequired(false);
-            }}
-            onSubmit={reauthenticateRemote}
-          />
-        )}
-        {passwordDialog && (
-          <PasswordDialog
-            mode={passwordDialog}
-            locale={locale}
-            onCancel={() => setPasswordDialog(null)}
-            onSubmit={handlePasswordSubmit}
-          />
-        )}
-        {migrationDialogOpen && (
-          <MigrationToServerDialog
-            locale={locale}
-            onCancel={() => setMigrationDialogOpen(false)}
-            onSubmit={migrateToEmptyServer}
-          />
-        )}
+        <Suspense fallback={null}>
+          {showSyncConflicts && syncConflicts.length > 0 && remoteClient && (
+            <SyncConflictsDialog
+              conflicts={syncConflicts}
+              client={client}
+              remoteClient={remoteClient}
+              locale={locale}
+              onResolve={(noteId, resolution) => {
+                removeSyncConflict(noteId, resolution);
+                void queryClient.invalidateQueries({ queryKey: ["note", noteId] });
+                void queryClient.invalidateQueries({ queryKey: ["tree"] });
+                void queryClient.invalidateQueries({ queryKey: ["history"] });
+                showToast(t(locale, "syncConflictResolved"));
+              }}
+              onClose={() => setShowSyncConflicts(false)}
+            />
+          )}
+          {remoteReauthRequired && !passwordDialog && (
+            <PasswordDialog
+              mode="reauth"
+              locale={locale}
+              onCancel={() => {
+                remoteReauthInProgressRef.current = false;
+                setRemoteReauthRequired(false);
+              }}
+              onSubmit={reauthenticateRemote}
+            />
+          )}
+          {passwordDialog && (
+            <PasswordDialog
+              mode={passwordDialog}
+              locale={locale}
+              onCancel={() => setPasswordDialog(null)}
+              onSubmit={handlePasswordSubmit}
+            />
+          )}
+          {migrationDialogOpen && (
+            <MigrationToServerDialog
+              locale={locale}
+              onCancel={() => setMigrationDialogOpen(false)}
+              onSubmit={migrateToEmptyServer}
+            />
+          )}
+        </Suspense>
         <div
           className="tree-drawer-scrim"
           aria-hidden="true"
@@ -2124,6 +1969,6 @@ export function App({
           />
         )}
       </WorkspaceLayout>
-    </>
+    </CodeBlockProvider>
   );
 }

@@ -1,4 +1,4 @@
-export * from "./markdown.js";
+export * from "@ygdria/document/markdown";
 export * from "./clipboard.js";
 export * from "./renderer.js";
 export * from "./code-highlighting.js";

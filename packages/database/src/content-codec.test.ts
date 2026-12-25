@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodeStoredContent, encodeDocumentContent } from "./content-codec.js";
-import { readAttachmentIds, readNoteLinkTargets } from "./note-links.js";
+import { readAttachmentIds, readNoteLinkTargets } from "./projections/note-links.js";
 
 it("scans byte ranges and escaped node types for both plain and compressed content", () => {
   const id = "11111111-1111-4111-8111-111111111111";

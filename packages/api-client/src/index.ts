@@ -1,6 +1,7 @@
 import { pushSyncBatches } from "./sync-batches.js";
 export { pushSyncBatches } from "./sync-batches.js";
 import type {
+  CustomProperties,
   GraphData,
   ImportedDates,
   NoteContent,
@@ -11,7 +12,7 @@ import type {
   NoteSearchPage,
   SyncMaintenanceStats,
   TreePlacement,
-} from "@ygdria/shared";
+} from "@ygdria/contracts";
 
 /** A sync change the server rejected because last-write-wins kept a newer
  * local version. Surfaced so clients can flag a divergence to the user. */
@@ -50,9 +51,9 @@ export class YgdriaClient {
     });
   }
   retentionPolicy() {
-    return this.request<{ revisionLimit: number; trashRetentionMs: number; attachmentRetentionMs: number }>("/api/v1/maintenance/retention");
+    return this.request<{ revisionLimit: number; trashRetentionMs: number }>("/api/v1/maintenance/retention");
   }
-  setRetentionPolicy(policy: { revisionLimit: number; trashRetentionMs: number; attachmentRetentionMs: number }) {
+  setRetentionPolicy(policy: { revisionLimit: number; trashRetentionMs: number }) {
     return this.request<typeof policy>("/api/v1/maintenance/retention", {
       method: "PUT", body: JSON.stringify(policy),
       headers: { "Content-Type": "application/json" },
@@ -116,7 +117,7 @@ export class YgdriaClient {
     const signal = init?.signal ?? createTimeoutSignal(timeoutMs);
     let r: Response;
     try {
-      r = await fetch(this.baseUrl + path, { ...init, headers, ...(signal ? { signal } : {}) });
+      r = await fetch(this.baseUrl + path, { ...init, redirect: "error", headers, ...(signal ? { signal } : {}) });
       // Any response — even 4xx/5xx — proves the server is reachable.
       this.observe(true);
     } catch (error) {
@@ -149,11 +150,11 @@ export class YgdriaClient {
     }
     return r.json();
   }
-  private async requestBinary(path: string): Promise<Response> {
+  private async requestBinary(path: string, signal?: AbortSignal): Promise<Response> {
     const headers: Record<string, string> = {};
     if (this.token) headers["X-Ygdria-Local-Token"] = this.token;
     if (this.deviceToken) headers["Authorization"] = `Bearer ${this.deviceToken}`;
-    return fetch(this.baseUrl + path, { headers });
+    return fetch(this.baseUrl + path, { headers, redirect: "error", signal });
   }
   workspaceVersion() {
     return this.request<{version:number}>("/api/v1/tree/version");
@@ -202,6 +203,7 @@ export class YgdriaClient {
     code?: string;
     codeLanguage?: string;
     tags?: string[];
+    customProperties?: CustomProperties;
   }) {
     return this.request<NoteResponse>("/api/v1/notes", {
       method: "POST",
@@ -348,8 +350,11 @@ export class YgdriaClient {
     });
   }
   /** Download an attachment addressed by its stable document URL. */
-  async downloadAttachment(id: string): Promise<Blob> {
-    const response = await this.requestBinary(`/api/v1/attachments/${encodeURIComponent(id)}`);
+  async downloadAttachment(id: string, signal?: AbortSignal): Promise<Blob> {
+    const response = await this.requestBinary(
+      `/api/v1/attachments/${encodeURIComponent(id)}`,
+      signal,
+    );
     if (!response.ok) throw new Error(`Failed to download attachment: ${response.statusText}`);
     return response.blob();
   }
@@ -397,6 +402,7 @@ export class YgdriaClient {
       code?: string;
       codeLanguage?: string;
       tags?: string[];
+      customProperties?: CustomProperties;
       contentCiphertext?: string;
       revisionIntervalMs?: number;
       expectedVersion: number;
@@ -577,11 +583,8 @@ export class YgdriaClient {
       unusedCount: number;
     }>("/api/v1/attachments");
   }
-  clearUnusedAttachments(before?: number, scanOrphans = true) {
-    const params = new URLSearchParams();
-    if (before !== undefined) params.set("before", String(before));
-    if (!scanOrphans) params.set("scanOrphans", "0");
-    const query = params.size ? `?${params}` : "";
+  clearUnusedAttachments(scanOrphans = true) {
+    const query = scanOrphans ? "" : "?scanOrphans=0";
     return this.request<{ count: number; attachmentStorageKeys: string[] }>(
       `/api/v1/attachments/unused${query}`,
       {
@@ -592,8 +595,8 @@ export class YgdriaClient {
   setProtected(
     id: string,
     payload:
-      | { protected: true; contentCiphertext: string }
-      | { protected: false; title: string; content: any; propertiesJson?: string },
+      | { expectedVersion: number; protected: true; contentCiphertext: string }
+      | { expectedVersion: number; protected: false; title: string; content: any; propertiesJson?: string },
   ) {
     return this.request<any>(`/api/v1/notes/${id}/protected`, {
       method: "PATCH",
@@ -675,7 +678,7 @@ export class YgdriaClient {
     });
   }
   revisionContent(id: string, revisionId: string) {
-    return this.request<{ content: NoteContent | string }>(
+    return this.request<{ content: NoteContent | string; missingAttachments: number; codeLanguage: string }>(
       `/api/v1/notes/${id}/revisions/${revisionId}`,
     );
   }

@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import type { YgdriaClient } from "@ygdria/api-client";
-import type { Locale } from "../lib/i18n";
-import { t } from "../lib/i18n";
+import type { Locale } from "@ygdria/workspace-ui/i18n";
+import { t } from "@ygdria/workspace-ui/i18n";
 function formatBytes(bytes: number, locale: Locale) {
   if (bytes < 1024) return `${bytes} B`;
   const units = ["KB", "MB", "GB", "TB"];
@@ -134,7 +134,7 @@ export function useMaintenance({
           Math.max(1, timeoutSeconds) * 1_000,
         );
         try {
-          const response = await fetch(target.toString(), { signal: controller.signal });
+          const response = await fetch(target.toString(), { signal: controller.signal, redirect: "error" });
           if (!response.ok) throw new Error(t(locale, "httpError", { status: String(response.status) }));
           await response.json();
           setSyncConnectionMessage(

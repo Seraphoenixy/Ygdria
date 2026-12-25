@@ -1,14 +1,34 @@
-import React, { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { TreeFilter } from "@ygdria/workspace-ui/TreeFilter";
+import { QuickBar, QuickButton } from "@ygdria/workspace-ui/QuickBar";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Search, ChevronsLeft, FilePlus2, History, Settings, Archive, Calendar, Lock, Unlock, RefreshCw, CloudCheck, CloudUpload, CloudAlert, AlertTriangle, Paperclip, Home, Network } from "lucide-react";
-import { t, type Locale } from "../../lib/i18n";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 import type { TreePlacement, WorkspaceTab } from "../../types/workspace";
 import { NoteTree } from "./NoteTree";
 import { ancestorChain, computeAutoExpansion } from "../../lib/tree-paths";
-import { focusedTree, matchingPaths, treeIndex } from "../../lib/tree-index";
+import { focusedTree, matchingPaths, treeIndex } from "@ygdria/client-core/tree";
 
 /** Number of deliberate tree operations elsewhere before a stale auto-expanded
  * branch is reclaimed by auto-collapse. */
-const AUTO_COLLAPSE_OPERATIONS = 5;
+const AUTO_COLLAPSE_OPERATIONS = 12;
+
+// 仅在移除失效位置或新增展开路径时复制集合。
+function reconcileExpanded(
+  current: Set<string>,
+  byId: ReadonlyMap<string, TreePlacement>,
+  required?: ReadonlySet<string>,
+) {
+  let next: Set<string> | undefined;
+  for (const id of current) {
+    if (!byId.has(id)) (next ??= new Set(current)).delete(id);
+  }
+  if (required) {
+    for (const id of required) {
+      if (!current.has(id)) (next ??= new Set(current)).add(id);
+    }
+  }
+  return next ?? current;
+}
 
 /** Compact, locale-aware "3 minutes ago" style label for a timestamp. */
 function formatRelativeTime(timestamp: number, locale: Locale): string {
@@ -20,17 +40,6 @@ function formatRelativeTime(timestamp: number, locale: Locale): string {
   if (Math.abs(hours) < 24) return rtf.format(-hours, "hour");
   const days = Math.round(hours / 24);
   return rtf.format(-days, "day");
-}
-
-function QuickButton({ label, active = false, className = "", disabled = false, onClick, children }: {
-  label: string;
-  active?: boolean;
-  className?: string;
-  disabled?: boolean;
-  onClick?: () => void;
-  children: ReactNode;
-}) {
-  return <button className={`quickbar-button ${active ? "active" : ""} ${className}`} aria-label={label} title={label} disabled={disabled} onClick={onClick}>{children}</button>;
 }
 
 type TreePanelProps = {
@@ -49,7 +58,6 @@ type TreePanelProps = {
   onSelectPlacement: (placement: TreePlacement, event: React.MouseEvent<HTMLElement>) => void;
   onContextMenu: (placement: TreePlacement, x: number, y: number) => void;
   onMovePlacement: (placementIds: string[], parentPlacementId: string, position: number) => void;
-  onResizePanel: (event: React.PointerEvent<HTMLDivElement>) => void;
   onToggleCollapse: () => void;
   onOpenHistory: () => void;
   onCloseHistory: () => void;
@@ -86,7 +94,7 @@ export function TreePanel({
   locale, tree, tabs, selected, selectedPlacementId, selectedPlacementIds,
   activeTabId, settingsOpen,
   collapsed, creatingNote, onCreateNote, onSelectPlacement,
-  onContextMenu, onMovePlacement, onResizePanel, onToggleCollapse,
+  onContextMenu, onMovePlacement, onToggleCollapse,
   onOpenHistory, onCloseHistory, onOpenSettings, onOpenSearch, onCloseSearch, onCloseSettings, onOpenArchive,
   onOpenGraph, onCloseGraph,
   onOpenAttachments, onCloseAttachments,
@@ -106,7 +114,7 @@ export function TreePanel({
   const suppressNextMoveAutoExpandRef = useRef(false);
   const previousTreeRef = useRef(tree);
 
-  const { byId, byNoteId, childrenByParent, rootIds } = treeIndex(tree);
+  const { byId, byNoteId, childrenByParent, rootIds } = useMemo(() => treeIndex(tree), [tree]);
 
   // ── Focused subtree (hoisting) ─────────────────────────────────────
   // While focused, the tree shows only the focused placement's subtree; the
@@ -132,7 +140,9 @@ export function TreePanel({
   // Reveal the focused subtree root's children as soon as focus engages.
   useEffect(() => {
     if (!focusedPlacementId) return;
-    setExpanded((current) => new Set(current).add(focusedPlacementId));
+    setExpanded((current) =>
+      current.has(focusedPlacementId) ? current : new Set(current).add(focusedPlacementId),
+    );
   }, [focusedPlacementId]);
 
   const titleFor = (placement: TreePlacement) =>
@@ -194,7 +204,7 @@ export function TreePanel({
       suppressNextMoveAutoExpandRef.current = false;
       // Keep existing disclosure choices, only discarding ids no longer in the
       // refreshed tree. In particular, do not add the moved note's new path.
-      setExpanded((current) => new Set([...current].filter((id) => byId.has(id))));
+      setExpanded((current) => reconcileExpanded(current, byId));
       return;
     }
 
@@ -210,11 +220,7 @@ export function TreePanel({
     for (const id of candidateIds) pendingAutoCollapsesRef.current.set(id, 0);
     for (const id of autoSet) pendingAutoCollapsesRef.current.delete(id);
     autoExpandedRef.current = autoSet;
-    setExpanded((current) => {
-      const next = new Set([...current].filter((id) => byId.has(id)));
-      for (const id of autoSet) next.add(id);
-      return next;
-    });
+    setExpanded((current) => reconcileExpanded(current, byId, autoSet));
   }, [tabs, tree, isSearching]);
 
   // A newly created child or today's calendar note can arrive after its parent
@@ -260,13 +266,19 @@ export function TreePanel({
       if (visitedCandidate) {
         pending.delete(placementId);
       } else if (count + 1 >= AUTO_COLLAPSE_OPERATIONS) {
-        // Never auto-collapse the branch that holds the active note.
+        // Never auto-collapse the branch that holds the active note or any
+        // descendant the user explicitly toggled.
+        const hasUserExpandedDescendant = [...userExpanded].some((id) =>
+          ancestorChain(id, byId).includes(placementId),
+        );
         if (activeBranchIds.has(placementId)) {
           pending.set(placementId, count + 1);
         } else if (userExpanded.has(placementId)) {
           // An explicit user toggle already dictates this branch's visible
           // state. Removing it from `expanded` would flip the toggle's XOR
           // meaning and pop the branch back open, so just drop the candidate.
+          pending.delete(placementId);
+        } else if (hasUserExpandedDescendant) {
           pending.delete(placementId);
         } else {
           pending.delete(placementId);
@@ -280,7 +292,7 @@ export function TreePanel({
       setExpanded((current) => {
         const next = new Set(current);
         shouldCollapse.forEach((id) => next.delete(id));
-        return next;
+        return next.size === current.size ? current : next;
       });
     }
   };
@@ -295,8 +307,11 @@ export function TreePanel({
       return title.toLocaleLowerCase().includes(term);
     });
   }, [byId, search, decryptedTitles]);
-  const matchesSearch = (placement: TreePlacement) =>
-    searchExpanded === null || searchExpanded.has(placement.placementId);
+  const matchesSearch = useMemo(
+    () => (placement: TreePlacement) =>
+      searchExpanded === null || searchExpanded.has(placement.placementId),
+    [searchExpanded],
+  );
 
   // Merge auto/auto+user expansion with search expansion.
   const effectiveExpanded = useMemo(() => {
@@ -313,8 +328,7 @@ export function TreePanel({
 
   return (
     <>
-      {!phone && <nav className="quickbar" aria-label={t(locale, "quickActions")}>
-        <div className="quickbar-top">
+      {!phone && <QuickBar locale={locale} collapsed={collapsed} onToggleCollapse={onToggleCollapse} primary={<>
           <button
             className="quickbar-brand"
             aria-label={t(locale, "quickHome")}
@@ -349,8 +363,7 @@ export function TreePanel({
           >
             <Network />
           </QuickButton>
-        </div>
-        <div className="quickbar-bottom">
+        </>}>
           <QuickButton
             label={protectedSession.unlocked
               ? t(locale, "lockProtectedSession")
@@ -416,14 +429,7 @@ export function TreePanel({
           >
             <Paperclip />
           </QuickButton>
-          <QuickButton
-            label={t(locale, collapsed ? "quickExpand" : "quickCollapse")}
-            onClick={onToggleCollapse}
-          >
-            <ChevronsLeft />
-          </QuickButton>
-        </div>
-      </nav>}
+      </QuickBar>}
       <aside id="note-tree-panel" className="note-tree-panel">
         {phone && <>
           <div className="mobile-drawer-heading">
@@ -540,16 +546,8 @@ export function TreePanel({
             })}
           </nav>
         )}
-        <div className="tree-search">
-          <Search size={18} />
-          <input
-            ref={searchInputRef}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={t(locale, "filterNotes")}
-            aria-label={t(locale, "searchNotes")}
-          />
-        </div>
+        <TreeFilter inputRef={searchInputRef} value={search} onChange={setSearch}
+          placeholder={t(locale,"filterNotes")} label={t(locale,"searchNotes")} />
         <nav className="note-tree" aria-label={t(locale,"noteTree")}>
           <NoteTree
             phone={phone}
@@ -581,14 +579,17 @@ export function TreePanel({
               onSelectPlacement(placement, event);
             }}
             onToggle={(placementId) => {
-              recordTreeOperation();
+              recordTreeOperation(placementId);
               setUserExpanded((current) => {
                 const next = new Set(current);
                 next.has(placementId) ? next.delete(placementId) : next.add(placementId);
                 return next;
               });
             }}
-            onCreateChild={(placementId) => onCreateNote(placementId)}
+            onCreateChild={(placementId) => {
+              recordTreeOperation(placementId);
+              onCreateNote(placementId);
+            }}
             creatingNote={creatingNote}
             onMove={(placementIds, parentPlacementId, position) => {
               suppressNextMoveAutoExpandRef.current = true;
@@ -602,15 +603,6 @@ export function TreePanel({
           />
         </nav>
       </aside>
-      {!collapsed && (
-        <div
-          className="sidebar-resizer"
-          role="separator"
-          aria-label="Resize note sidebar"
-          aria-orientation="vertical"
-          onPointerDown={onResizePanel}
-        />
-      )}
     </>
   );
 }

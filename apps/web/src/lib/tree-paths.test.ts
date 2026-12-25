@@ -6,7 +6,7 @@ import {
   resolvePlacementId,
 } from "./tree-paths";
 import type { TreePlacement } from "../types/workspace";
-import { groupPlacements, matchingPaths, subtreeIds, treeIndex } from "./tree-index";
+import { groupPlacements, matchingPaths, subtreeIds, treeIndex } from "@ygdria/client-core/tree";
 
 describe("tree indexes", () => {
   it("resolves the first live clone and sorts siblings without reordering the source tree", () => {

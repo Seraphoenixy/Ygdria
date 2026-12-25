@@ -46,6 +46,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python for Ariadra
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Summarize affected design and requirements
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python -B scripts/quality/consistency/impact.py
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
@@ -64,8 +76,11 @@ jobs:
       - name: Type check
         run: pnpm typecheck
 
-      - name: Check dependency boundaries, translations and performance budgets
-        run: corepack pnpm check:core
+      - name: Check requirements, module diagrams, responsibilities and implementation
+        run: corepack pnpm check:consistency
+
+      - name: Check translations, pixels and performance budgets
+        run: corepack pnpm check:engineering
 
       - name: Upload performance measurements
         if: always()
@@ -247,6 +262,10 @@ jobs:
       - name: Build NSIS installer
         shell: pwsh
         run: pnpm --filter @ygdria/desktop dist:win -- --config.extraMetadata.version=$env:VERSION
+
+      - name: Verify Windows launchers
+        shell: powershell
+        run: .\apps\desktop\scripts\test-reader.ps1
 
       - name: Stage installer
         shell: pwsh

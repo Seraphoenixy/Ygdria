@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Undo2 } from "lucide-react";
-import { tiptapToMarkdown } from "@ygdria/editor/markdown";
-import { t, type Locale } from "../../lib/i18n";
+import { tiptapToMarkdown } from "@ygdria/document/markdown";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 
 export type DiffOp = { type: "equal" | "insert" | "delete"; text: string };
 
@@ -159,6 +159,18 @@ export function revertHunk(currentLines: string[], hunk: DiffHunk): string {
   const start = hunk.newStart - 1;
   const end = start + hunk.newLines;
   return [...currentLines.slice(0, start), ...oldSide, ...currentLines.slice(end)].join("\n");
+}
+
+export function summarizeDiff(oldContent: unknown, newContent: unknown): { added: number; removed: number } {
+  if (oldContent === undefined || newContent === undefined) return { added: 0, removed: 0 };
+  const ops = lcsDiff(linesFromContent(oldContent), linesFromContent(newContent));
+  let added = 0;
+  let removed = 0;
+  for (const op of ops) {
+    if (op.type === "insert") added += 1;
+    else if (op.type === "delete") removed += 1;
+  }
+  return { added, removed };
 }
 
 type DiffViewProps = {

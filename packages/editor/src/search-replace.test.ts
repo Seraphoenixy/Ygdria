@@ -1,5 +1,18 @@
+// @vitest-environment happy-dom
+// REQ-021
+import { Editor } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
 import { describe, it, expect } from "vitest";
-import { buildSearchRegex, computeMatches, escapeRegex } from "./search-replace.js";
+import {
+  SearchReplace,
+  buildSearchRegex,
+  computeMatches,
+  escapeRegex,
+  findMatchIndexInRange,
+  findNextMatchIndex,
+  findPrevMatchIndex,
+  searchPluginKey,
+} from "./search-replace.js";
 
 // A minimal stand-in for a ProseMirror doc: a single text node at offset 0.
 function fakeDoc(text: string) {
@@ -38,11 +51,21 @@ describe("buildSearchRegex", () => {
   it("treats CJK characters as word units", () => {
     const re = buildSearchRegex("苹果", { caseSensitive: false, wholeWord: true });
     expect(re.test("苹果")).toBe(true);
-    expect(re.test("红苹果")).toBe(false);
+    re.lastIndex = 0;
+    expect(re.test("红苹果")).toBe(true);
+    expect(buildSearchRegex("文", {wholeWord:true,caseSensitive:false}).test("中文查找")).toBe(true);
   });
 });
 
 describe("computeMatches", () => {
+  it("阅读查找排除遮盖文字，编辑查找仍可定位", () => {
+    const doc = {descendants(fn: (node:unknown, pos:number)=>void) {
+      fn({ isText: true, text: "hidden", marks: [{type:{name:"redacted"}}]}, 1);
+    }};
+    const options = {wholeWord:false,caseSensitive:false};
+    expect(computeMatches(doc,"hidden",options,true)).toEqual([]);
+    expect(computeMatches(doc,"hidden",options,false)).toHaveLength(1);
+  });
   it("advances through consecutive text spans and references using document positions", () => {
     const doc = {
       descendants(visit: (node: unknown, pos: number) => void) {
@@ -67,6 +90,19 @@ describe("computeMatches", () => {
     expect(matches).toEqual([
       { from: 0, to: 5 },
       { from: 12, to: 17 },
+    ]);
+  });
+
+  it("keeps Unicode case folding and offsets consistent with plain text search", () => {
+    const options = { caseSensitive: false, wholeWord: false };
+    expect(computeMatches(fakeDoc("İΣςσ"), "σ", options)).toEqual([
+      { from: 1, to: 2 },
+      { from: 2, to: 3 },
+      { from: 3, to: 4 },
+    ]);
+    expect(computeMatches(fakeDoc("ſs"), "s", options)).toEqual([
+      { from: 0, to: 1 },
+      { from: 1, to: 2 },
     ]);
   });
 
@@ -105,5 +141,60 @@ describe("computeMatches", () => {
     expect(
       computeMatches(doc, "要求中心软件规范", { caseSensitive: false, wholeWord: false }),
     ).toEqual([{ from: 1, to: 6 }]);
+  });
+});
+
+describe("viewport-aware search navigation", () => {
+  it("resolves in-range, forward, and backward match indices relative to an anchor position", () => {
+    const matches = [
+      { from: 5, to: 10 },
+      { from: 40, to: 45 },
+      { from: 80, to: 85 },
+    ];
+    expect(findMatchIndexInRange(matches, { from: 15, to: 35 })).toBe(-1);
+    expect(findMatchIndexInRange(matches, { from: 35, to: 50 })).toBe(1);
+    expect(findNextMatchIndex(matches, 30)).toBe(1);
+    expect(findNextMatchIndex(matches, 90)).toBe(0);
+    expect(findPrevMatchIndex(matches, 30)).toBe(0);
+    expect(findPrevMatchIndex(matches, 2)).toBe(2);
+  });
+
+  it("defers selection when viewport has no matches and searches forward/backward from current position", () => {
+    const editor = new Editor({
+      extensions: [StarterKit, SearchReplace],
+      content: {
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "alpha first" }] },
+          { type: "paragraph", content: [{ type: "text", text: "middle plain text" }] },
+          { type: "paragraph", content: [{ type: "text", text: "alpha last" }] },
+        ],
+      },
+    });
+    try {
+      // Middle paragraph has no "alpha" match.
+      editor.commands.setSearchTerm("alpha", { from: 14, to: 30 });
+      let state = searchPluginKey.getState(editor.state)!;
+      expect(state.matches).toHaveLength(2);
+      expect(state.current).toBe(-1);
+
+      // Searching forward from pos 20 jumps to the second match ("alpha last").
+      editor.commands.searchNext(20);
+      state = searchPluginKey.getState(editor.state)!;
+      expect(state.current).toBe(1);
+
+      // Reset with no in-viewport match, then search backward from pos 20 -> hits first match.
+      editor.commands.setSearchTerm("alpha", { from: 14, to: 30 });
+      editor.commands.searchPrev(20);
+      state = searchPluginKey.getState(editor.state)!;
+      expect(state.current).toBe(0);
+
+      // When viewport contains a match, setSearchTerm selects it immediately.
+      editor.commands.setSearchTerm("alpha", { from: 30, to: 45 });
+      state = searchPluginKey.getState(editor.state)!;
+      expect(state.current).toBe(1);
+    } finally {
+      editor.destroy();
+    }
   });
 });

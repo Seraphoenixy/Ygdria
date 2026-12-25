@@ -1,6 +1,6 @@
 import { YgdriaClient } from "@ygdria/api-client";
 import { markdownToTiptap } from "@ygdria/editor";
-import { SYSTEM_ROOT_NOTE_ID, SYSTEM_ROOT_PLACEMENT_ID } from "@ygdria/shared";
+import { SYSTEM_ROOT_NOTE_ID, SYSTEM_ROOT_PLACEMENT_ID } from "@ygdria/contracts";
 import { App } from "../src/app/App";
 
 /** Offline fixture for the phone workspace. No server or user credentials are used. */

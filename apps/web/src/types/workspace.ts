@@ -1,20 +1,5 @@
-export type TreePlacement = {
-  placementId: string;
-  noteId: string;
-  parentPlacementId: string | null;
-  position: number;
-  title: string;
-  type?: "text" | "code";
-  /** Present for protected notes — the ciphertext payload stored on the server. */
-  contentJson?: string;
-  isTrashed?: boolean;
-  isArchived?: boolean;
-  isSystem?: boolean;
-  isCalendar?: boolean;
-  isTrash?: boolean;
-  isProtected?: boolean;
-};
-
+import type { TreePlacement } from "@ygdria/client-core/tree";
+export type { TreePlacement };
 export type ContextMenuState = { placement: TreePlacement; x: number; y: number } | null;
 
 export type RecentHistoryItem = {

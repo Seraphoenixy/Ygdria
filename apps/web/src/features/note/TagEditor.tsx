@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { X } from "lucide-react";
-import { TAG_MAX_COUNT, TAG_MAX_LENGTH } from "@ygdria/shared";
-import { t, type Locale } from "../../lib/i18n";
+import { TAG_MAX_COUNT, TAG_MAX_LENGTH } from "@ygdria/contracts";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 
 export function TagEditor({
   tags,
@@ -85,7 +85,7 @@ export function TagEditor({
         onFocus={() => {
           // On phone WebViews the keyboard can cover a footer positioned at
           // the end of a long note. Let the browser bring it into view.
-          requestAnimationFrame(() => inputRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+          requestAnimationFrame(() => inputRef.current?.scrollIntoView({ block: "nearest", behavior: "instant" }));
         }}
         onBlur={() => {
           addTag(inputValue);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mapWithConcurrency } from "../lib/map-with-concurrency";
+import { mapWithConcurrency } from "@ygdria/client-core/transfer/map-with-concurrency";
 import {
   isInvalidDeviceToken,
   protectedSessionSyncAction,

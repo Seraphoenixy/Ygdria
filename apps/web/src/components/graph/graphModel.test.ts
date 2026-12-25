@@ -6,7 +6,7 @@ import {
   nodeRadius,
   screenToWorld,
 } from "./graphModel.js";
-import type { GraphEdge } from "@ygdria/shared";
+import type { GraphEdge } from "@ygdria/contracts";
 import { labelGrid } from "./graphCanvas";
 
 const edge = (source: string, target: string): GraphEdge => ({ source, target, kind: "link" });

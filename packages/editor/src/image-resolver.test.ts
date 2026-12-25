@@ -1,8 +1,75 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
-import { observeEditorImages } from "./image-resolver.js";
+import { loadDocumentImages, observeEditorImages } from "./image-resolver.js";
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it("bounds attachment downloads and drops queued work when images leave the document", async () => {
+  vi.stubGlobal("IntersectionObserver", undefined);
+  const host = document.createElement("div");
+  const elements = ["a", "a", "b", "c", "d", "e", "f", "g"].map((src) => {
+    const image = document.createElement("img");
+    image.dataset.ygdriaSource = src;
+    host.append(image);
+    return image;
+  });
+  const finish = new Map<string, (url: string) => void>();
+  const resolve = vi.fn((src: string) => new Promise<string>((done) => finish.set(src, done)));
+  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const stop = observeEditorImages(host, resolve, undefined, true);
+  expect([...finish.keys()]).toEqual(["a", "b", "c", "d"]);
+  elements[5].remove();
+  await new Promise((done) => setTimeout(done, 0));
+  finish.get("a")!("blob:a");
+  await vi.waitFor(() => expect(finish.has("f")).toBe(true));
+  expect(elements[0].src).toBe(elements[1].src);
+  expect(finish.has("e")).toBe(false);
+  stop();
+  finish.get("b")!("blob:b");
+  await new Promise((done) => setTimeout(done, 0));
+  expect(finish.has("g")).toBe(false);
+  expect(revoke.mock.calls).toEqual([["blob:a"], ["blob:b"]]);
+});
+
+it("shares static document loads and discards results after a file switch", async () => {
+  const images = ["same", "same", "missing", "late"].map((link) => ({
+    link,
+    element: document.createElement("img"),
+  }));
+  let finish!: (url: string) => void;
+  const resolve = vi.fn(async (src: string) => {
+    if (src === "missing") throw new Error("Missing");
+    if (src === "late")
+      return new Promise<string>((done) => {
+        finish = done;
+      });
+    return "data:image/png;base64,AA==";
+  });
+  const error = vi.fn();
+  const dispose = loadDocumentImages(images, resolve, error);
+  await vi.waitFor(() =>
+    expect(error).toHaveBeenCalledExactlyOnceWith(images[2].element, "missing"),
+  );
+  expect(resolve).toHaveBeenCalledTimes(3);
+  expect(images[0].element.src).toEqual(images[1].element.src);
+  expect(images[0].element.src).toMatch(/^data:image/);
+  dispose();
+  finish("data:image/png;base64,BA==");
+  await new Promise((done) => setTimeout(done, 0));
+  expect(images[3].element.getAttribute("src")).toBeNull();
+});
+
+it("leaves Mermaid images under the diagram component's ownership", () => {
+  const host = document.createElement("div");
+  host.innerHTML = '<figure class="diagram"><img src="blob:chart"></figure>';
+  const resolve = vi.fn(async (url: string) => url);
+  const stop = observeEditorImages(host, resolve);
+  stop();
+  expect(resolve).not.toHaveBeenCalled();
+});
 
 it("shares an image request and ignores unrelated edits or moves", async () => {
   const host = document.createElement("div");

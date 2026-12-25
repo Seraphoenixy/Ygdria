@@ -113,7 +113,7 @@ it("folds skipped levels, tracks live titles and navigates to the exact duplicat
   const last = document.querySelectorAll("h1")[1];
   const scroll = vi.spyOn(last, "scrollIntoView");
   await act(async () => jumps()[1].click());
-  expect(scroll).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+  expect(scroll).toHaveBeenCalledWith({ block: "start", behavior: "instant" });
   expect(navigate).toHaveBeenCalledOnce();
   await act(async () => toggle().click());
   await act(async () => {

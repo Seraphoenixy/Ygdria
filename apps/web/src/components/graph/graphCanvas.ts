@@ -112,11 +112,13 @@ export function drawGraph(
     hover,
     neighbors,
     backdrop,
+    animating = false,
     ctx = canvas.getContext("2d"),
   }: {
     hover?: string | typeof dimAll;
     neighbors?: Set<string>;
     backdrop?: HTMLCanvasElement | null;
+    animating?: boolean;
     ctx?: CanvasRenderingContext2D | null;
   },
 ) {
@@ -138,8 +140,12 @@ export function drawGraph(
   reserve(width - 254, height - 68, 254, 68, true);
   const dense = nodes.length * 3200 > width * height && k < 0.5;
 
+  // Batch visible edges by stroke color and line state so large graphs avoid
+  // issuing one GPU stroke call per edge.
+  type EdgeBatch = { stroke: string; width: number; alpha: number; coords: number[] };
+  const batches = new Map<string, EdgeBatch>();
   for (const { source, target } of links) {
-    const active = hover && (source.id === hover || target.id === hover);
+    const active = Boolean(hover && (source.id === hover || target.id === hover));
     if (backdrop && !active) continue;
     const x = source.x * k + dx,
       y = source.y * k + dy;
@@ -152,12 +158,27 @@ export function drawGraph(
       Math.min(y, v) > height
     )
       continue;
-    ctx.globalAlpha = active ? 0.88 : hover ? 0.11 : 0.45;
-    ctx.strokeStyle = active || source.group === target.group ? color(source) : palette.line;
-    ctx.lineWidth = active ? 2 : 1.25;
+    const alpha = active ? 0.88 : hover ? 0.11 : 0.45;
+    const stroke = active || source.group === target.group ? color(source) : palette.line;
+    const lineWidth = active ? 2 : 1.25;
+    const batchKey = `${active ? 1 : 0}|${stroke}`;
+    let batch = batches.get(batchKey);
+    if (!batch) {
+      batch = { stroke, width: lineWidth, alpha, coords: [] };
+      batches.set(batchKey, batch);
+    }
+    batch.coords.push(x, y, (x + u) / 2 + (v - y) * 0.07, (y + v) / 2 - (u - x) * 0.07, u, v);
+  }
+  for (const batch of batches.values()) {
+    ctx.globalAlpha = batch.alpha;
+    ctx.strokeStyle = batch.stroke;
+    ctx.lineWidth = batch.width;
     ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.quadraticCurveTo((x + u) / 2 + (v - y) * 0.07, (y + v) / 2 - (u - x) * 0.07, u, v);
+    const { coords } = batch;
+    for (let i = 0; i < coords.length; i += 6) {
+      ctx.moveTo(coords[i], coords[i + 1]);
+      ctx.quadraticCurveTo(coords[i + 2], coords[i + 3], coords[i + 4], coords[i + 5]);
+    }
     ctx.stroke();
   }
 
@@ -196,7 +217,9 @@ export function drawGraph(
       ctx.stroke();
     }
     if (active) labels.unshift(node);
-    else if (!dim && (related || !dense || hub || !links.length)) labels.push(node);
+    else if (!dim && (related || hub || (!animating && (!dense || !links.length)))) {
+      labels.push(node);
+    }
   }
 
   ctx.globalAlpha = 1;
@@ -237,7 +260,7 @@ export function drawGraph(
     const [px, py] = position ?? [cx, y > height / 2 ? y - gap - h / 2 : y + gap + h / 2];
     if (!position) reserve(px - w / 2, py - h / 2, w, h, true);
     ctx.fillStyle = node.degree || active ? palette.label : palette.muted;
-    ctx.strokeText(label, px, py);
+    if (!animating || active) ctx.strokeText(label, px, py);
     ctx.fillText(label, px, py);
   }
 }
@@ -246,7 +269,7 @@ export function drawGraph(
 // 16 MiB and discard it on layout, viewport, zoom or theme changes.
 export function hoverBackdrop(scene: Scene) {
   const { canvas, nodes } = scene;
-  if (nodes.length < 400 || canvas.width * canvas.height > 4_194_304) return null;
+  if (nodes.length < 100 || canvas.width * canvas.height > 4_194_304) return null;
   const bitmap = document.createElement("canvas");
   bitmap.width = canvas.width;
   bitmap.height = canvas.height;

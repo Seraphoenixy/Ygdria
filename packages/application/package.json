@@ -1,0 +1,19 @@
+{
+  "name": "@ygdria/application",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./ports": "./src/ports/index.ts",
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ygdria/contracts": "workspace:*",
+    "@ygdria/document": "workspace:*",
+    "@ygdria/domain": "workspace:*"
+  }
+}

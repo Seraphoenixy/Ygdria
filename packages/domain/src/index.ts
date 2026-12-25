@@ -1,7 +1,6 @@
-// Public package surface. Domain implementations live in focused modules.
-export { NoteService, PatchTargetError } from "./content-service.js";
-export { ConflictError, NotFoundError } from "./note-service-base.js";
-export * from "./attachment-service.js";
-export * from "./relation-service.js";
-export * from "./devices.js";
-export * from "./properties-utils.js";
+export * from "./access/index.js";
+export * from "./attachments/index.js";
+export * from "./notes/content.js";
+export * from "./notes/errors.js";
+export * from "./sync/index.js";
+export * from "./tree/index.js";

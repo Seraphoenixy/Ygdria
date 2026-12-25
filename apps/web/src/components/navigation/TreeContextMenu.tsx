@@ -3,8 +3,8 @@ import {
   FolderPlus, FileCode2, Archive, ArchiveRestore, X, Copy,
   Trash2, FileText, Lock, Unlock, ScanSearch, Search,
 } from "lucide-react";
-import type { StoredSettings } from "../../features/settings/settingsStore";
-import { t, type Locale } from "../../lib/i18n";
+import type { StoredSettings } from "../../settings/settingsStore";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 import { effectiveSelectedPlacementIds } from "../../lib/tree-selection";
 import type { TreePlacement } from "../../types/workspace";
 
@@ -21,8 +21,8 @@ type TreeContextMenuProps = {
   onSetClipboard: (clipboard: { placements: TreePlacement[]; mode: "cut" | "copy" } | null) => void;
   onDelete: (placements: TreePlacement[]) => void;
   onPaste: (target: TreePlacement, mode: "inside" | "after") => void;
-  onExport: (placements: TreePlacement[], format?: StoredSettings["transferFormat"]) => void;
-  onImport: (targetPlacementId: string) => void;
+  onExport?: (placements: TreePlacement[], format?: StoredSettings["transferFormat"]) => void;
+  onImport?: (targetPlacementId: string) => void;
   onOpenInNewTab?: (placement: TreePlacement) => void;
   onProtectSubtree?: (placement: TreePlacement, protect: boolean) => void;
   onFocus?: (placement: TreePlacement) => void;
@@ -118,6 +118,7 @@ export function TreeContextMenu({
       <button role="menuitem" disabled={!treeClipboard} onClick={() => { onPaste(placement, "after"); onClose(); }}>
         {t(locale, "pasteAfter")}
       </button>
+      {onExport && onImport && <>
       <div className="context-separator" />
       <div
         className="context-submenu-wrap"
@@ -148,7 +149,7 @@ export function TreeContextMenu({
           </div>
         )}
       </div>
-      <button role="menuitem" onClick={() => { onImport(placement.placementId); onClose(); }}>{t(locale, "importNotes")}</button>
+      <button role="menuitem" onClick={() => { onImport(placement.placementId); onClose(); }}>{t(locale, "importNotes")}</button></>}
       <div className="context-separator" />
       <button
         className="danger with-shortcut"

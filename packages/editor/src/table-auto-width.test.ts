@@ -4,6 +4,7 @@ import { Schema, Node as PmNode } from "@tiptap/pm/model";
 import { tableNodes, TableMap } from "@tiptap/pm/tables";
 import { tableHeaderRows } from "./table-reading.js";
 import { hasRowSpans } from "./table-spans.js";
+import { observeDocumentTables } from "./document-tables.js";
 import {
   AutoWidthTableView,
   computeColumnWidths,
@@ -274,6 +275,19 @@ describe("computeColumnWidths", () => {
     expect(widths[0]).toBe(270);
     expect(total(widths)).toBe(400);
   });
+
+  it("does not starve a single-row narrow column when wide columns have many rows", () => {
+    const cells: CellMeasure[] = [
+      { column: 1, colspan: 1, width: 90.2 },
+      ...Array.from({ length: 12 }, () => [
+        { column: 0, colspan: 1, width: 420 },
+        { column: 2, colspan: 1, width: 420 },
+      ]).flat(),
+    ];
+    const widths = computeColumnWidths(3, cells, 720);
+    expect(widths[1]).toBe(114);
+    expect(total(widths)).toBe(720);
+  });
 });
 
 describe("sampleRowIndices", () => {
@@ -341,6 +355,33 @@ describe("tableHeaderRows", () => {
     const body = table.child(1).type.create(null, [table.child(1).child(1)]);
     expect(tableHeaderRows(table.type.create(null, [header, body]))).toEqual([]);
   });
+});
+
+it.each([170, 480, 1600])("matches static and note table widths at %i pixels", (available) => {
+  const view = new AutoWidthTableView(tableNode(), 25);
+  const root = document.body.appendChild(document.createElement("article"));
+  const title = "Column heading ".repeat(4);
+  const value = "Long value ".repeat(8);
+  const head = `<tr><th>${title}</th><th>B</th></tr>`;
+  const body = `<tr><td>A</td><td>${value}</td></tr>`;
+  view.contentDOM.innerHTML = head + body;
+  root.innerHTML = `<div class="tableWrapper"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+  const wrapper = root.firstElementChild!;
+  Object.defineProperty(wrapper, "clientWidth", { value: available });
+  const widths = (element: Element) =>
+    Array.from(element.querySelectorAll("col"), (col) => col.style.width);
+  const stop = observeDocumentTables(root);
+  try {
+    root.append(view.dom);
+    view.applyLayout(available);
+    expect(widths(wrapper)).toHaveLength(2);
+    expect(widths(wrapper)).toEqual(widths(view.dom));
+    expect(wrapper.querySelector("table")!.style.width).toBe(view.table.style.width);
+  } finally {
+    stop?.();
+    view.destroy();
+    root.remove();
+  }
 });
 
 it("updates automatic widths without mapping all 10000 rows", () => {
@@ -587,6 +628,28 @@ describe("measureTableCells", () => {
       );
       // "x " + "ab" + 2px of inline padding on each side.
       expect(cells[0].width).toBe(8);
+    } finally {
+      host.remove();
+    }
+  });
+
+  it("includes inline margins, letter spacing, and task item checkboxes", () => {
+    const host = attachedTable(
+      `<tbody>
+        <tr>
+          <td><p style="letter-spacing: 2px">abcd</p></td>
+          <td><ul data-type="taskList" style="padding-left: 0"><li data-type="taskItem"><label><input type="checkbox" style="width: 16px; margin-right: 4px" /></label><div><p>task</p></div></li></ul></td>
+        </tr>
+      </tbody>`,
+    );
+    try {
+      const cells = measureTableCells(
+        host.querySelector("tbody")!,
+        tableNode(),
+        (text) => text.length,
+      );
+      expect(cells[0].width).toBe(10);
+      expect(cells[1].width).toBe(24);
     } finally {
       host.remove();
     }

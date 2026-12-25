@@ -4,9 +4,9 @@ import {zstdDecompressSync} from 'node:zlib'
 import {writeFileSync,readFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual as eq} from 'node:util'
-import {buildApp} from '../../../server/src/app'
+import {buildApp} from '../../../server/src/host/index'
 import {YgdriaClient} from '@ygdria/api-client'
-import {attachmentIdsFromDocument,SYSTEM_ROOT_PLACEMENT_ID} from '@ygdria/shared'
+import {attachmentIdsFromDocument,SYSTEM_ROOT_PLACEMENT_ID} from '@ygdria/contracts'
 vi.mock('react', async original=>({...await original(),useRef:current=>({current})}))
 test.skipIf(!process.env.NASA_MODE)('NASA',async()=>{
 const mode=process.env.NASA_MODE

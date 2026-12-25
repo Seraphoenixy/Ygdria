@@ -113,3 +113,28 @@ it("continues layout locally if the worker fails to load", async () => {
     layout.stop();
   }
 });
+
+it("offloads medium graphs (>= 60 nodes) to the layout worker", () => {
+  const worker = {
+    postMessage: vi.fn(),
+    terminate: vi.fn(),
+    onmessage: null as null | ((event: { data: LayoutFrame }) => void),
+  };
+  vi.stubGlobal(
+    "Worker",
+    class {
+      constructor() {
+        return worker;
+      }
+    },
+  );
+  const full = fixture();
+  const points = full.points.slice(0, 80);
+  const lines = points.slice(1).map((target, i) => ({ source: points[i], target }));
+  const layout = startLayout({ points, lines, aspect: 1 }, vi.fn());
+  try {
+    expect(worker.postMessage).toHaveBeenCalledOnce();
+  } finally {
+    layout.stop();
+  }
+});

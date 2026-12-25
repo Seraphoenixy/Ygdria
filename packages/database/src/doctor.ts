@@ -12,12 +12,12 @@ import {
   plainText,
   type DataHealthReport,
   type HealthIssueKind,
-} from "@ygdria/shared";
+} from "@ygdria/contracts";
 import {
   inspectSearchIndex,
   rebuildSearchIndex,
   type SearchIndexDiagnostics,
-} from "./search-index.js";
+} from "./projections/search-index.js";
 import { decodeStoredContent, type ContentCodec } from "./content-codec.js";
 import { rawContentHash, stableContentHash } from "./content-hash.js";
 

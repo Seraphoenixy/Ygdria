@@ -10,9 +10,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ygdria/database": "workspace:*",
-    "@ygdria/editor": "workspace:*",
-    "@ygdria/shared": "workspace:*",
-    "drizzle-orm": "^0.45.2"
+    "@ygdria/document": "workspace:*"
   }
 }

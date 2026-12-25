@@ -1,5 +1,5 @@
+import type { Devices } from "@ygdria/application";
 import type { FastifyInstance } from "fastify";
-import type { Devices } from "@ygdria/domain";
 import { httpError } from "./errors.js";
 
 export const PUBLIC_API_PATHS = new Set([

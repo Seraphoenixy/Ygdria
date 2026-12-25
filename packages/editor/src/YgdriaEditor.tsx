@@ -15,15 +15,19 @@ import { Highlight } from "@tiptap/extension-highlight";
 import { TextAlign } from "@tiptap/extension-text-align";
 import { Underline } from "@tiptap/extension-underline";
 import { TextStyle, Color, FontSize } from "@tiptap/extension-text-style";
-import { Extension, Node, type Editor } from "@tiptap/core";
-import type { NoteContent } from "@ygdria/shared";
+import { Extension, Node, isActive, type Editor } from "@tiptap/core";
+import type { NoteContent } from "@ygdria/document";
 import { hasPastedContent, normalizePastedHtml, pasteClipboardHtml } from "./clipboard.js";
-import { markdownToTiptap, tiptapToMarkdown } from "./markdown.js";
-import { orderedListType } from "./markdown-html.js";
+import { markdownToTiptap, tiptapToMarkdown } from "@ygdria/document/markdown";
+import { orderedListType } from "@ygdria/document/markdown";
+import { ListContinuity } from "./list-continuity.js";
+import { CodeBlockProvider } from "./code-block-host.js";
 import { YgdriaCodeBlock, setEditorEditable } from "./CodeBlock.js";
 import { SearchReplace, SearchReplaceBar } from "./SearchReplaceBar.js";
 import { useEditorSearch } from "./useEditorSearch.js";
 import { Redacted } from "./Redacted.js";
+import { FootnoteContent } from "./Footnote.js";
+import { observeDocumentInteractions } from "./document-interactions.js";
 import { NoteReference, activateNoteReference } from "./NoteReference.js";
 import { resetTableWidths, selectTable, selectTableColumn, selectTableRow, TABLE_ACTION_LABELS } from "./table-actions.js";
 import { EXPAND_TABLE, localizeTableTools } from "./table-reading.js";
@@ -31,10 +35,9 @@ import { LargeTableResize, TABLE_CELL_MIN_WIDTH } from "./large-table-resize.js"
 import { AutoWidthTableView } from "./table-auto-width.js";
 import { deferBlocks, whenNearby } from "./nearby-blocks.js";
 import { createDocumentSnapshot } from "./document-snapshot.js";
-import { observeEditorImages } from "./image-resolver.js";
-import katex from "katex";
-// @ts-ignore
-import "katex/dist/katex.min.css";
+import { activateFileLink, externalExtensions, type ExternalDocument } from "./external-document.js";
+import { observeEditorImages, type ResolveImage } from "./image-resolver.js";
+import { formulaClass, renderFormula } from "./formula.js";
 
 const OrderedListType = Extension.create({
   name: "orderedListType",
@@ -60,19 +63,18 @@ const OrderedListType = Extension.create({
 
 type EditorContextMenu = { x: number; y: number; hasSelection: boolean; isInTable: boolean } | null;
 
-function createClipboardShortcuts(readText?: () => Promise<string>, onError?: () => void) {
-  const doReadText = readText ?? (() => navigator.clipboard.readText());
+function createClipboardShortcuts(readText: () => Promise<string>, onError: () => void) {
   return Extension.create({
     name: "clipboardShortcuts",
     addKeyboardShortcuts() {
       return {
         "Mod-Shift-v": () => {
           if (!this.editor.isEditable) return false;
-          doReadText().then((text) => {
+          readText().then((text) => {
             if (!this.editor.isDestroyed && this.editor.isEditable && text)
               this.editor.view.pasteText(text);
           }).catch(() => {
-            onError?.();
+            onError();
           });
           return true;
         },
@@ -128,9 +130,9 @@ const AuthenticatedImage = Image.extend({
     const source = HTMLAttributes.src;
     if (typeof source === "string" && /\/api\/v1\/attachments\/[^/?#]+(?:[?#].*)?$/i.test(source)) {
       const { src: _src, ...attributes } = HTMLAttributes;
-      return ["img", { ...attributes, src: "", "data-ygdria-source": source }];
+      return ["img", { ...attributes, decoding: "async", "data-ygdria-source": source }];
     }
-    return ["img", HTMLAttributes];
+    return ["img", { ...HTMLAttributes, decoding: "async", loading: "lazy" }];
   },
 });
 
@@ -141,13 +143,7 @@ function MathNodeView({ node, editor }: NodeViewProps) {
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
-    const render = () => {
-      element.innerHTML = katex.renderToString(formula, {
-        displayMode,
-        throwOnError: false,
-        trust: false,
-      });
-    };
+    const render = () => renderFormula(element, formula, displayMode);
     if (!deferBlocks(editor.state.doc.childCount) || element.closest("table")) return render();
     element.textContent = formula;
     return whenNearby(element, render);
@@ -156,7 +152,7 @@ function MathNodeView({ node, editor }: NodeViewProps) {
     <NodeViewWrapper
       ref={ref}
       as={displayMode ? "div" : "span"}
-      className={`ygdria-math ${displayMode ? "ygdria-math-block" : "ygdria-math-inline"}`}
+      className={formulaClass(displayMode)}
       contentEditable={false}
     />
   );
@@ -197,7 +193,7 @@ const FootnoteRef = Node.create({
   },
   renderHTML({ node }) {
     const id = String(node.attrs.id ?? "1");
-    return ["sup", { class: "ygdria-footnote-ref", "data-ygdria-footnote-ref": "", "data-footnote-id": id }, `[${id}]`];
+    return ["sup", { class: "ygdria-footnote-ref", role: "link", tabindex: "0", "data-ygdria-footnote-ref": "", "data-footnote-id": id }, `[${id}]`];
   },
 });
 
@@ -205,9 +201,9 @@ function FootnoteDefView({ node }: NodeViewProps) {
   const id = String(node.attrs.id ?? "1");
   return (
     <NodeViewWrapper as="div" className="ygdria-footnote-def" data-ygdria-footnote-def="" data-footnote-id={id}>
-      <span className="ygdria-footnote-label" contentEditable={false}>{id}.</span>
-      <NodeViewContent className="ygdria-footnote-body" />
-      <button type="button" className="ygdria-footnote-back" data-ygdria-footnote-back={id} contentEditable={false} title="返回正文">↩</button>
+      <FootnoteContent id={id}>
+        <NodeViewContent className="ygdria-footnote-body" />
+      </FootnoteContent>
     </NodeViewWrapper>
   );
 }
@@ -284,7 +280,8 @@ export function YgdriaEditor({
   resolveImageSrc,
   onEditorReady,
   onNavigateNote,
-  readOnly = false,
+  readOnly: requestedReadOnly = false,
+  externalDocument,
   markdownView = false,
   onPendingInput,
   markdownNotices,
@@ -300,11 +297,12 @@ export function YgdriaEditor({
   locale?: "zh-CN" | "en";
   onUploadImage?: (file: File) => Promise<string>;
   /** Resolves authenticated attachment URLs to browser-displayable object URLs. */
-  resolveImageSrc?: (src: string) => Promise<string>;
+  resolveImageSrc?: ResolveImage;
   onEditorReady?: (editor: Editor) => void;
   /** Open a referenced note through the host application's workspace. */
   onNavigateNote?: (noteId: string) => void;
   readOnly?: boolean;
+  externalDocument?: ExternalDocument;
   markdownView?: boolean;
   onPendingInput?: (commit: () => void) => void;
   /** Localized conversion notices supplied by the host application's i18n. */
@@ -321,6 +319,7 @@ export function YgdriaEditor({
   /** Optional clipboard write function (defaults to navigator.clipboard.writeText). */
   writeClipboardText?: (text: string) => Promise<void>;
 }) {
+  const readOnly = requestedReadOnly || !!externalDocument;
   const [contextMenu, setContextMenu] = useState<EditorContextMenu>(null);
   const [expandedTable, setExpandedTable] = useState<NoteContent | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
@@ -329,6 +328,13 @@ export function YgdriaEditor({
   const onSaveRef = useRef(onSave);
   const onNavigateNoteRef = useRef(onNavigateNote);
   onNavigateNoteRef.current = onNavigateNote;
+  const externalRef = useRef(externalDocument);
+  externalRef.current = externalDocument;
+  const adapters = useRef({ onUploadImage, readClipboardText, writeClipboardText });
+  adapters.current = { onUploadImage, readClipboardText, writeClipboardText };
+  const doReadText = () => adapters.current.readClipboardText?.() ?? navigator.clipboard.readText();
+  const doWriteText = (text: string) =>
+    adapters.current.writeClipboardText?.(text) ?? navigator.clipboard.writeText(text);
   // Leaving edit mode removes `onSave` before this component's Markdown
   // cleanup runs. Keep the most recent editable callback so that cleanup can
   // still commit the Markdown draft for the note that owned this editor.
@@ -342,13 +348,15 @@ export function YgdriaEditor({
   onUploadErrorRef.current = onUploadError;
   const normalizedContent = useMemo(() => normalizeMathContent(content), [content]);
   const blockCount = normalizedContent.content?.length ?? 0;
-  const editor = useEditor({
-    // A suspended render can outlive Tiptap's unmounted-instance timeout.
-    immediatelyRender: false,
-    extensions: [
+  // 仅扩展组合变化时重建实例。正文、语言与编辑状态在原视图上更新。
+  const isExternal = !!externalDocument;
+  const revealLabel = externalDocument?.revealLabel ?? "";
+  const extensions = useMemo(
+    () => [
       // Link and Underline are configured explicitly below; disable the
       // StarterKit variants to avoid registering the same Tiptap extension twice.
       StarterKit.configure({ codeBlock: false, link: false, underline: false }),
+      ListContinuity,
       OrderedListType,
       YgdriaCodeBlock,
       Underline,
@@ -370,23 +378,28 @@ export function YgdriaEditor({
       TableCell,
       TaskList,
       TaskItem.configure({ nested: true }),
-      Link,
-      AuthenticatedImage,
+      ...(isExternal
+        ? externalExtensions(revealLabel)
+        : [Link, AuthenticatedImage]),
       MathInline,
       MathBlock,
       FootnoteRef,
       FootnoteDef,
-      createClipboardShortcuts(readClipboardText, () => onUploadErrorRef.current?.("Clipboard read failed")),
+      createClipboardShortcuts(doReadText, () => onUploadErrorRef.current?.("Clipboard read failed")),
       Indent,
-      NoteReference,
-      Redacted,
+      ...(isExternal ? [] : [NoteReference, Redacted]),
       SearchReplace,
     ],
+    [isExternal, revealLabel],
+  );
+  const attributes = { class: "ygdria-document ygdria-editor", lang: locale, spellcheck: "false" };
+  const editor = useEditor({
+    // Reader 直接挂载只读文档。笔记等待挂载，避免挂起期间触发实例销毁。
+    immediatelyRender: isExternal,
+    extensions,
     content: normalizedContent as any,
-    // The table extension decides whether to register column resizing while
-    // the editor is being constructed. Start editable so the plugin always
-    // exists, then apply the requested mode before the browser paints below.
-    editable: true,
+    // 笔记初始化时注册列宽拖动插件。外部文件始终只读，直接使用表格阅读视图。
+    editable: !isExternal,
     onUpdate: ({ editor }: { editor: Editor }) => {
       // View-mode transactions (including plugin and selection updates) must
       // never persist content. Otherwise a stale editor can overwrite the
@@ -394,7 +407,7 @@ export function YgdriaEditor({
       if (editor.isEditable) onSaveRef.current?.(snapshot(editor.state.doc));
     },
     editorProps: {
-      attributes: { class: "ygdria-document ygdria-editor", lang: locale, spellcheck: "false" },
+      attributes,
       transformPastedHTML: normalizePastedHtml,
       handlePaste: (view, event, slice) => {
         const text = event.clipboardData?.getData("text/plain") ?? "";
@@ -414,14 +427,15 @@ export function YgdriaEditor({
           .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
           .map((item) => item.getAsFile())
           .filter((file): file is File => file !== null);
-        if (files.length === 0 || !onUploadImage) return false;
+        const upload = adapters.current.onUploadImage;
+        if (files.length === 0 || !upload) return false;
 
         const insertionStart = view.state.selection.from;
         void (async () => {
           let position = insertionStart;
           for (const file of files) {
             try {
-              const src = await onUploadImage(file);
+              const src = await upload(file);
               if (view.isDestroyed || !view.editable) return;
               // Content can change while the attachment uploads. Clamp the
               // saved position rather than using a possibly stale selection.
@@ -447,49 +461,20 @@ export function YgdriaEditor({
         view.dispatch(view.state.tr.deleteSelection());
         return true;
       },
-      handleClick: (_view, _pos, event) => {
-        const target = event.target as HTMLElement | null;
-        const redacted = target?.closest<HTMLElement>("[data-ygdria-redacted]");
-        const wasRevealed = redacted?.classList.contains("is-revealed");
-        editor?.view.dom.querySelectorAll("[data-ygdria-redacted].is-revealed").forEach((element) => element.classList.remove("is-revealed"));
-        if (redacted && !wasRevealed) redacted.classList.add("is-revealed");
-        return false;
-      },
       handleDOMEvents: {
         // DOM handlers also run in read-only mode, where ProseMirror skips
         // editable keyboard handlers and does not treat a click as an edit.
-        click: (_view, event) => {
-          const target = event.target as HTMLElement | null;
-          const refEl = target?.closest<HTMLElement>("[data-ygdria-footnote-ref]");
-          if (refEl) {
-            const id = refEl.getAttribute("data-footnote-id");
-            if (id) {
-              const defEl = _view.dom.querySelector<HTMLElement>(
-                `[data-ygdria-footnote-def][data-footnote-id="${CSS.escape(id)}"]`,
-              );
-              defEl?.scrollIntoView({ behavior: "smooth", block: "center" });
-              return true;
-            }
-          }
-          const backEl = target?.closest<HTMLElement>("[data-ygdria-footnote-back]");
-          if (backEl) {
-            const id = backEl.getAttribute("data-ygdria-footnote-back");
-            if (id) {
-              const refTarget = _view.dom.querySelector<HTMLElement>(
-                `[data-ygdria-footnote-ref][data-footnote-id="${CSS.escape(id)}"]`,
-              );
-              refTarget?.scrollIntoView({ behavior: "smooth", block: "center" });
-              return true;
-            }
-          }
-          return activateNoteReference(event, onNavigateNoteRef.current);
-        },
+        click: (_view, event) =>
+          activateFileLink(event, externalRef.current) ||
+          activateNoteReference(event, onNavigateNoteRef.current),
+        auxclick: (_view, event) =>
+          event.button === 1 && activateFileLink(event, externalRef.current),
         keydown: (_view, event) => event.key === "Enter" && activateNoteReference(event, onNavigateNoteRef.current),
         copy: (view, event) => {
           const sel = view.state.selection as { from: number; node?: { type?: { name?: string }; attrs?: Record<string, unknown> } };
           if (sel.node?.type?.name === "image") {
             event.preventDefault();
-            void copySelectedImage();
+            void copySelectedImage(view);
             return true;
           }
           return false;
@@ -498,7 +483,7 @@ export function YgdriaEditor({
           const sel = view.state.selection as { from: number; node?: { type?: { name?: string }; attrs?: Record<string, unknown> } };
           if (sel.node?.type?.name === "image") {
             event.preventDefault();
-            void copySelectedImage().then((ok) => {
+            void copySelectedImage(view).then((ok) => {
               if (ok && view.editable && !view.isDestroyed) {
                 view.dispatch(view.state.tr.deleteSelection());
               }
@@ -512,6 +497,7 @@ export function YgdriaEditor({
           return false;
         },
         contextmenu: (view, event) => {
+          if (externalRef.current) return false;
           const isTouchContext =
             lastPointerTypeRef.current === "touch" ||
             (lastPointerTypeRef.current === null &&
@@ -525,7 +511,7 @@ export function YgdriaEditor({
           window.dispatchEvent(new Event("ygdria:editor-context-menu-open"));
           const mouseEvent = event as MouseEvent;
           const hasSelection = !view.state.selection.empty;
-          const isInTable = editor?.isActive("table") ?? false;
+          const isInTable = isActive(view.state, "table");
           setContextMenu({
             x: Math.max(8, Math.min(mouseEvent.clientX, window.innerWidth - 368)),
             y: Math.max(8, Math.min(mouseEvent.clientY, window.innerHeight - (isInTable ? 560 : 230))),
@@ -536,16 +522,19 @@ export function YgdriaEditor({
         },
       },
     },
-  });
+  }, [extensions]);
   // Keep one editor instance across mode changes so the just-edited document
   // remains visible while its asynchronous save updates the query cache.
   useLayoutEffect(() => {
-    if (editor && !editor.isDestroyed) setEditorEditable(editor, !readOnly);
+    if (editor && !editor.isDestroyed && !isExternal) setEditorEditable(editor, !readOnly);
     if (readOnly) setContextMenu(null);
-  }, [editor, readOnly]);
+  }, [editor, readOnly, isExternal]);
   useLayoutEffect(() => {
     if (!editor || editor.isDestroyed) return;
     const dom = editor.view.dom;
+    if (dom.lang !== locale) {
+      editor.setOptions({ editorProps: { ...editor.options.editorProps, attributes } });
+    }
     localizeTableTools(dom, locale);
     const expand = (event: Event) => {
       if (dom.closest(".table-reading-dialog")) return;
@@ -556,19 +545,8 @@ export function YgdriaEditor({
   }, [editor, locale]);
   useEffect(() => setExpandedTable(null), [documentId, markdownView]);
   useEffect(() => {
-    const storage = editor?.storage as unknown as Record<string, unknown> | undefined;
-    if (storage?.codeBlock) {
-      (storage.codeBlock as Record<string, unknown>).writeClipboardText = writeClipboardText;
-    }
-  }, [editor, writeClipboardText]);
-  useEffect(() => {
-    if (!editor) return;
-    const hideOnOutsidePointer = (event: PointerEvent) => {
-      if (!(event.target instanceof globalThis.Node) || editor.view.dom.contains(event.target)) return;
-      editor.view.dom.querySelectorAll("[data-ygdria-redacted].is-revealed").forEach((element) => element.classList.remove("is-revealed"));
-    };
-    document.addEventListener("pointerdown", hideOnOutsidePointer);
-    return () => document.removeEventListener("pointerdown", hideOnOutsidePointer);
+    if (!editor || editor.isDestroyed) return;
+    return observeDocumentInteractions(editor.view.dom);
   }, [editor]);
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
@@ -589,12 +567,21 @@ export function YgdriaEditor({
     if (!documentChanged) editor.commands.setTextSelection({ from, to });
     documentIdRef.current = documentId;
   }, [normalizedContent, documentId, editor, snapshot]);
-  const { searchOpen, closeSearch } = useEditorSearch(editor, searchSnippet, normalizedContent, markdownView);
+  const { searchOpen, closeSearch } = useEditorSearch(editor, searchSnippet, normalizedContent, markdownView, !externalDocument);
+  const onRendered = externalDocument?.onRendered;
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) onRendered?.(editor.view.dom);
+  }, [editor, normalizedContent, onRendered]);
   useEffect(() => () => editor?.destroy(), [editor]);
   useEffect(() => {
     if (!editor || editor.isDestroyed || !resolveImageSrc || markdownView) return;
-    return observeEditorImages(editor.view.dom, resolveImageSrc);
-  }, [editor, resolveImageSrc, documentId, markdownView]);
+    return observeEditorImages(
+      editor.view.dom,
+      resolveImageSrc,
+      externalDocument?.onImageError,
+      !externalDocument,
+    );
+  }, [editor, resolveImageSrc, documentId, markdownView, externalDocument?.onImageError]);
   useEffect(() => {
     if (editor && !editor.isDestroyed) onEditorReady?.(editor);
   }, [editor]);
@@ -721,13 +708,13 @@ export function YgdriaEditor({
     const { from, to } = editor.state.selection;
     return editor.state.doc.textBetween(from, to, "\n\n");
   };
-  const copySelectedImage = async (): Promise<boolean> => {
-    if (!editor) return false;
-    const sel = editor.state.selection as { from: number; node?: { type?: { name?: string }; attrs?: Record<string, unknown> } };
+  const copySelectedImage = async (view = editor?.view): Promise<boolean> => {
+    if (!view) return false;
+    const sel = view.state.selection as { from: number; node?: { type?: { name?: string }; attrs?: Record<string, unknown> } };
     if (sel.node?.type?.name !== "image") return false;
     const src = String(sel.node.attrs?.src ?? "");
     const alt = String(sel.node.attrs?.alt ?? "");
-    const imgEl = editor.view.nodeDOM(sel.from) as HTMLElement | null;
+    const imgEl = view.nodeDOM(sel.from) as HTMLElement | null;
     const targetImg =
       imgEl?.tagName === "IMG"
         ? (imgEl as HTMLImageElement)
@@ -810,7 +797,6 @@ export function YgdriaEditor({
     }
     closeMenu();
   };
-  const doReadText = readClipboardText ?? (() => navigator.clipboard.readText());
   const doReadHtml = readClipboardHtml ?? (async () => {
     if (!navigator.clipboard?.read) return null;
     const [item] = await navigator.clipboard.read();
@@ -819,7 +805,6 @@ export function YgdriaEditor({
     }
     return null;
   });
-  const doWriteText = writeClipboardText ?? ((text: string) => navigator.clipboard.writeText(text));
   const paste = async (plain: boolean) => {
     if (!editor || !editor.isEditable) return;
     try {
@@ -864,14 +849,20 @@ export function YgdriaEditor({
           />
         </div>
       ) : (
-        <EditorContent
-          editor={editor}
-          className={[
-            "ygdria-rich-content",
-            readOnly && blockCount >= 300 && "ygdria-deferred-layout",
-            readOnly && deferBlocks(blockCount) && "ygdria-deferred-tables",
-          ].filter(Boolean).join(" ")}
-        />
+        <CodeBlockProvider
+          writeText={writeClipboardText}
+          diagramScope={readOnly ? externalDocument?.diagramScope ?? content : undefined}
+          initialDiagram={externalDocument?.initialDiagram}
+        >
+          <EditorContent
+            editor={editor}
+            className={[
+              "ygdria-rich-content",
+              readOnly && blockCount >= 300 && "ygdria-deferred-layout",
+              readOnly && deferBlocks(blockCount) && "ygdria-deferred-tables",
+            ].filter(Boolean).join(" ")}
+          />
+        </CodeBlockProvider>
       )}
       {expandedTable && createPortal(
         <dialog
@@ -892,6 +883,7 @@ export function YgdriaEditor({
               content={expandedTable}
               readOnly
               locale={locale}
+              externalDocument={externalDocument && { ...externalDocument, onRendered: undefined }}
               resolveImageSrc={resolveImageSrc}
               writeClipboardText={writeClipboardText}
               onNavigateNote={onNavigateNote && ((id) => { setExpandedTable(null); onNavigateNote(id); })}

@@ -5,6 +5,65 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { YgdriaEditor } from "./YgdriaEditor.js";
 
+it("keeps the editor view and undo history across workspace renders and locale changes", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const content = { type: "doc", content: [{ type: "paragraph" }] };
+  const ready = vi.fn<(editor: Editor) => void>();
+  const render = (locale: "en" | "zh-CN", readOnly: boolean) =>
+    act(async () =>
+      root.render(
+        <YgdriaEditor
+          documentId="note"
+          content={content}
+          locale={locale}
+          readOnly={readOnly}
+          onEditorReady={ready}
+          onNavigateNote={vi.fn()}
+          onUploadImage={vi.fn()}
+          onSave={vi.fn()}
+        />,
+      ),
+    );
+  try {
+    await render("en", true);
+    const editor = ready.mock.calls[0][0];
+    const options = vi.spyOn(editor, "setOptions");
+    const update = vi.spyOn(editor.view, "updateState");
+    for (let i = 0; i < 5; i++) await render("en", true);
+    expect(options).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    await render("en", false);
+    expect(editor.isEditable).toBe(true);
+    await act(async () => {
+      editor.commands.insertContent("draft");
+    });
+    const selection = editor.state.selection;
+    options.mockClear();
+    update.mockClear();
+    await render("en", false);
+    expect(options).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    await render("zh-CN", false);
+    expect(ready).toHaveBeenCalledTimes(1);
+    expect(editor.view.dom.lang).toBe("zh-CN");
+    expect(editor.state.selection.eq(selection)).toBe(true);
+    expect(editor.getText()).toBe("draft");
+    await act(async () => {
+      editor.commands.undo();
+    });
+    expect(editor.getText()).toBe("");
+    await render("zh-CN", true);
+    expect(editor.isEditable).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("loads the initial document once and still applies external refreshes and note switches", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.body.appendChild(document.createElement("div"));

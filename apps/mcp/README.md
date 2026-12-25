@@ -1,6 +1,6 @@
 # Ygdria MCP Server
 
-本机 MCP ↔ Ygdria ETAPI 适配器，位于 Ygdria monorepo 的 `apps/mcp`。无需令牌，也无需单独开启 MCP 写权限；访问由 Ygdria 桌面应用中的一个开关控制。ETAPI 的权威说明见 [`../../docs/etapi-ai.md`](../../docs/etapi-ai.md)。
+本机 MCP 客户端通过适配器访问 Ygdria ETAPI。桌面用户在设置中开启外部访问后即可使用工具，无需另配访问令牌或写入权限。访问条件见[Windows 端的 ETAPI 接口](../../docs/requirements/01-Windows端.md#1312-本机-httpetapi)，工具行为见[Windows 端的 MCP 接入需求](../../docs/requirements/01-Windows端.md#1132-mcp-工具操作与异常处理)。
 
 ## 使用
 

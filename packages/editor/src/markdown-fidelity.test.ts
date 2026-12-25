@@ -1,6 +1,7 @@
+// REQ-018
 import { describe, expect, it } from "vitest";
-import { legacyArchiveMarkdownToTiptap, markdownToTiptap, tiptapToMarkdown } from "./markdown.js";
-import type { RichNode } from "./markdown-html.js";
+import { legacyArchiveMarkdownToTiptap, markdownToTiptap, tiptapToMarkdown } from "@ygdria/document/markdown";
+import type { RichNode } from "@ygdria/document/markdown";
 
 const doc = (...content: RichNode[]): RichNode => ({ type: "doc", content });
 const text = (value: string, marks?: RichNode["marks"]): RichNode => ({

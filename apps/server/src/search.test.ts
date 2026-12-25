@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { buildApp } from "./app.js";
+import { buildApp } from "./host/index.js";
 
 let app: ReturnType<typeof buildApp>;
 beforeEach(() => {

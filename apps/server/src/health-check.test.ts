@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { dataHealthReportSchema } from "@ygdria/shared";
-import { buildApp } from "./app.js";
+import { dataHealthReportSchema } from "@ygdria/contracts";
+import { buildApp } from "./host/index.js";
 
 const url = "/api/v1/maintenance/health-check";
 const statusUrl = "/api/v1/maintenance/status";

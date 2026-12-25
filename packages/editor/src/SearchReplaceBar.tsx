@@ -4,9 +4,11 @@ import type { Editor } from "@tiptap/react";
 import {
   SearchReplace,
   searchPluginKey,
-  buildSearchRegex,
-  type SearchOptionsState,
+  findNextMatchIndex,
+  findPrevMatchIndex,
+  type SearchViewportRange,
 } from "./search-replace.js";
+import { clampCurrent, computePlainMatches, stepMatch } from "./text-search.js";
 
 export { SearchReplace };
 
@@ -21,25 +23,21 @@ interface SearchReplaceBarProps {
   readOnly?: boolean;
 }
 
-interface PlainMatch {
-  from: number;
-  to: number;
-}
-
-function computePlainMatches(
-  text: string,
-  term: string,
-  options: SearchOptionsState,
-): PlainMatch[] {
-  const matches: PlainMatch[] = [];
-  if (!term) return matches;
-  const regex = buildSearchRegex(term, options);
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(text)) !== null) {
-    matches.push({ from: match.index, to: match.index + match[0].length });
-    if (match[0].length === 0) regex.lastIndex += 1;
+function getRichViewportRange(editor: Editor | null): SearchViewportRange | undefined {
+  if (!editor || editor.isDestroyed || typeof editor.view?.posAtCoords !== "function") {
+    return undefined;
   }
-  return matches;
+  const scroller =
+    editor.view.dom.closest(".document-scroll") ?? editor.view.dom.parentElement;
+  const rect = scroller?.getBoundingClientRect();
+  if (!rect || rect.height <= 0 || rect.width <= 0) return undefined;
+  const x = rect.left + Math.min(32, rect.width / 2);
+  const top = editor.view.posAtCoords({ left: x, top: rect.top + 8 });
+  const bottom = editor.view.posAtCoords({ left: x, top: rect.bottom - 8 });
+  if (!top && !bottom) return undefined;
+  const from = top ? top.pos : 0;
+  const to = bottom ? bottom.pos : editor.state.doc.content.size;
+  return { from: Math.min(from, to), to: Math.max(from, to) };
 }
 
 export function SearchReplaceBar({
@@ -104,7 +102,7 @@ export function SearchReplaceBar({
     if (initial) {
       setTerm(initial);
       if (!markdownView && editor && !editor.isDestroyed) {
-        editor.commands.setSearchTerm(initial);
+        editor.commands.setSearchTerm(initial, getRichViewportRange(editor));
       }
     }
     const id = window.requestAnimationFrame(() => searchInputRef.current?.focus());
@@ -149,7 +147,7 @@ export function SearchReplaceBar({
   useEffect(() => {
     if (!markdownView) return;
     setMdCurrent((current) =>
-      mdMatches.length === 0 ? -1 : Math.min(Math.max(current, 0), mdMatches.length - 1),
+      clampCurrent(current, mdMatches.length),
     );
   }, [mdMatches, markdownView]);
 
@@ -166,7 +164,7 @@ export function SearchReplaceBar({
   // Push query / options changes into the rich-text plugin.
   useEffect(() => {
     if (markdownView || !editor || editor.isDestroyed) return;
-    editor.commands.setSearchTerm(term);
+    editor.commands.setSearchTerm(term, getRichViewportRange(editor));
   }, [term, markdownView, editor]);
 
   useEffect(() => {
@@ -179,7 +177,7 @@ export function SearchReplaceBar({
     if (markdownView || !editor || richInfo.current < 0) return;
     const id = window.requestAnimationFrame(() => {
       const el = editor.view.dom.querySelector(".ygdria-search-current");
-      el?.scrollIntoView({ block: "center", behavior: "smooth" });
+      el?.scrollIntoView({ block: "center", behavior: "instant" });
     });
     return () => window.cancelAnimationFrame(id);
   }, [richInfo.current, editor, markdownView]);
@@ -191,25 +189,43 @@ export function SearchReplaceBar({
     textarea.setSelectionRange(match.from, match.to);
   };
 
+  const getAnchorPos = (direction: "prev" | "next"): number | undefined => {
+    if (!editor || editor.isDestroyed) return undefined;
+    const viewport = getRichViewportRange(editor);
+    const { selection } = editor.state;
+    const selPos = direction === "next" ? selection.to : selection.from;
+    if (viewport) {
+      if (selPos >= viewport.from && selPos <= viewport.to) return selPos;
+      return direction === "next" ? viewport.from : viewport.to;
+    }
+    return selPos;
+  };
+
   const goPrev = () => {
     if (markdownView) {
       if (mdMatches.length === 0) return;
-      const next = (mdCurrent - 1 + mdMatches.length) % mdMatches.length;
+      const next =
+        mdCurrent < 0
+          ? findPrevMatchIndex(mdMatches, textarea?.selectionStart)
+          : stepMatch(mdCurrent, mdMatches.length, -1);
       setMdCurrent(next);
       selectMarkdown(next);
     } else {
-      editor?.commands.searchPrev();
+      editor?.commands.searchPrev(richInfo.current < 0 ? getAnchorPos("prev") : undefined);
     }
   };
 
   const goNext = () => {
     if (markdownView) {
       if (mdMatches.length === 0) return;
-      const next = (mdCurrent + 1) % mdMatches.length;
+      const next =
+        mdCurrent < 0
+          ? findNextMatchIndex(mdMatches, textarea?.selectionEnd)
+          : stepMatch(mdCurrent, mdMatches.length, 1);
       setMdCurrent(next);
       selectMarkdown(next);
     } else {
-      editor?.commands.searchNext();
+      editor?.commands.searchNext(richInfo.current < 0 ? getAnchorPos("next") : undefined);
     }
   };
 

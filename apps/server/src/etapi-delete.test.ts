@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { SYSTEM_ROOT_NOTE_ID } from "@ygdria/shared";
-import { buildApp } from "./app.js";
+import { SYSTEM_ROOT_NOTE_ID } from "@ygdria/contracts";
+import { buildApp } from "./host/index.js";
 
 describe("ETAPI recoverable note deletion", () => {
   let app: ReturnType<typeof buildApp>;
@@ -174,7 +174,7 @@ describe("ETAPI recoverable note deletion", () => {
           method: "PATCH",
           url: `/api/v1/notes/${note.id}/protected`,
           headers: admin,
-          payload: { protected: true, contentCiphertext: "v1.test-ciphertext" },
+          payload: { expectedVersion: note.version, protected: true, contentCiphertext: "v1.test-ciphertext" },
         })
       ).statusCode,
     ).toBe(200);

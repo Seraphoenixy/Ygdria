@@ -1,6 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import type { NoteRelations } from "@ygdria/shared";
-import { t, type Locale } from "../../lib/i18n";
+import type { NoteRelations } from "@ygdria/contracts";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 
 type RelationsPanelProps = {
   relations: Pick<UseQueryResult<NoteRelations>, "data" | "isLoading" | "isError">;

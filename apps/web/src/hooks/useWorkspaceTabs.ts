@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { openTab } from "@ygdria/client-core/tabs";
 import type { WorkspaceTab } from "../types/workspace";
 
 type UseWorkspaceTabsOptions = {
@@ -74,14 +75,9 @@ export function useWorkspaceTabs({ onActivate }: UseWorkspaceTabsOptions) {
       activateTab(nextExisting, editing);
       return;
     }
-    setTabs((current) => {
-      const activeIndex = current.findIndex((item) => item.id === activeTabId);
-      const active = current[activeIndex];
-      if (!openInNewTab && active && !pinnedTabIds.has(active.id)) {
-        return current.map((item, index) => (index === activeIndex ? tab : item));
-      }
-      return [...current, tab];
-    });
+    const replaceId =
+      activeTabId && !openInNewTab && !pinnedTabIds.has(activeTabId) ? activeTabId : undefined;
+    setTabs((current) => openTab(current, tab, (item) => item.id, replaceId).tabs);
     activateTab(tab, editing);
   };
 

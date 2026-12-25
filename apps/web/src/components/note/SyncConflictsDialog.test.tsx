@@ -126,6 +126,18 @@ describe("SyncConflictsDialog resolution", () => {
 
   const notFound = Object.assign(new Error("Not found"), { statusCode: 404 });
 
+  it("按所选快照提交自定义属性，空对象可清除另一端的属性", async () => {
+    const dialog = await mount({
+      mineProperties: { tags: [], customProperties: {} },
+      theirsProperties: { tags: [], customProperties: { owner: "Ada" } },
+    });
+    expect(dialog.host.textContent).toContain("Ada");
+    await dialog.click("保留我的修改");
+    expect(dialog.updateNote).toHaveBeenCalledWith("n1", expect.objectContaining({
+      customProperties: {}, expectedVersion: 5,
+    }));
+  });
+
   it("forwards the chosen side after updating the existing local note", async () => {
     const dialog = await mount();
 
@@ -268,5 +280,48 @@ describe("SyncConflictsDialog resolution", () => {
     expect(onResolve).toHaveBeenCalledTimes(1);
     expect(onResolve).toHaveBeenCalledWith("n2", "takeTheirs");
     expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("supports split diff mode toggle and collapses extra cards when more than two conflicts exist", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const host = document.createElement("div");
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <SyncConflictsDialog
+          conflicts={[
+            conflict({ noteId: "n1", title: "笔记1", theirsTitle: "远端1", theirsContent: para("远端1") }),
+            conflict({ noteId: "n2", title: "笔记2", direction: "download", theirsTitle: "远端2", theirsContent: para("远端2") }),
+            conflict({ noteId: "n3", title: "笔记3", theirsTitle: "远端3", theirsContent: para("远端3") }),
+          ]}
+          client={{ getNote: vi.fn().mockResolvedValue({ version: 1 }), updateNote: vi.fn() }}
+          remoteClient={{ getNote: vi.fn() }}
+          locale="zh-CN"
+          onResolve={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+    });
+
+    // Only the first card is expanded initially when > 2 conflicts exist.
+    expect(host.querySelectorAll(".sync-conflict-card.expanded")).toHaveLength(1);
+    expect(host.querySelectorAll(".sync-conflict-card.collapsed")).toHaveLength(2);
+    expect(host.textContent).toContain("本地上传冲突");
+    expect(host.textContent).toContain("远端覆盖提示");
+
+    // Expand all cards
+    const expandAllBtn = [...host.querySelectorAll("button")].find(
+      (item) => item.textContent === "全部展开",
+    );
+    expect(expandAllBtn).toBeDefined();
+    await act(async () => expandAllBtn!.click());
+    expect(host.querySelectorAll(".sync-conflict-card.expanded")).toHaveLength(3);
+
+    // Toggle to split view
+    const modeBtn = host.querySelector(".revision-mode-btn") as HTMLButtonElement;
+    expect(modeBtn).toBeTruthy();
+    await act(async () => modeBtn.click());
+    expect(host.querySelector(".sync-conflicts-dialog.split")).not.toBeNull();
+    expect(host.querySelector(".revision-hunk.split")).not.toBeNull();
   });
 });

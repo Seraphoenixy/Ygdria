@@ -1,5 +1,5 @@
 import type { Node } from "@tiptap/pm/model";
-import type { NoteContent } from "@ygdria/shared";
+import type { NoteContent } from "@ygdria/document";
 
 /** ProseMirror preserves object identity for unchanged blocks and table rows.
  * The save path treats snapshots as immutable. Keep the cache local to one editor.

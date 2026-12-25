@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, type QueryClient } from "@tanstack/react-query";
 import { History, X, RotateCcw, Search } from "lucide-react";
 import type { YgdriaClient } from "@ygdria/api-client";
-import { t, type Locale } from "../../lib/i18n";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 import { buildHunks, lcsDiff, linesFromContent, revertHunk, type DiffHunk, DiffView } from "./DiffView";
 
 type RevisionHistoryDialogProps = {
@@ -33,7 +33,7 @@ export function RevisionHistoryDialog({ client, locale, note, queryClient, onClo
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
-  const isCode = note.type === "code";
+  const isCode = note.type === "code" && typeof revision.data?.content === "string";
   const currentLines = useMemo(() => linesFromContent(note.content), [note.content]);
   const hunks = useMemo(() => {
     if (!revision.data) return [] as DiffHunk[];
@@ -79,6 +79,7 @@ export function RevisionHistoryDialog({ client, locale, note, queryClient, onClo
           <div>
             <h2 id="revision-dialog-title"><History size={18} /> {t(locale, "viewRevisionHistory")}</h2>
             <p>{t(locale, "revisionHistoryHint")}</p>
+            {!!revision.data?.missingAttachments && <p role="alert">{t(locale, "revisionAttachmentsMissing")}</p>}
           </div>
           <div className="revision-dialog-actions">
             <button
@@ -95,7 +96,7 @@ export function RevisionHistoryDialog({ client, locale, note, queryClient, onClo
                 type="button"
                 className="revision-restore-btn"
                 onClick={() => restoreRevisionMutation.mutate()}
-                disabled={!selectedRevisionId || restoreRevisionMutation.isPending}
+                disabled={!revision.data || restoreRevisionMutation.isPending}
                 title={t(locale, "revertRevisionTitle")}
               >
                 <RotateCcw size={15} /> {restoreRevisionMutation.isPending ? t(locale, "reverting") : t(locale, "revertRevision")}

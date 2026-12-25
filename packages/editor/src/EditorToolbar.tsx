@@ -30,7 +30,6 @@ import {
   ListOrdered,
   MoreHorizontal,
   Palette,
-  Paintbrush,
   Quote,
   RectangleHorizontal,
   RectangleVertical,
@@ -47,22 +46,35 @@ import {
 import { resetTableWidths, selectTable, selectTableColumn, selectTableRow, TABLE_ACTION_LABELS } from "./table-actions.js";
 import { EDITOR_OPEN_SEARCH_EVENT } from "./search-events.js";
 import { TableInsertPicker } from "./TableInsertPicker.js";
+import {
+  applyCopiedFormat,
+  captureFormatFromEditor,
+  type CopiedFormat,
+} from "./format-painter.js";
 
 type Locale = "zh-CN" | "en";
+
+function FormatPainterIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M10.5 3v2.5" />
+      <path d="M13.5 3v2.5" />
+      <path d="M7 10V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v6Z" />
+      <path d="M7 10c0 2 2 3 3.5 3.5V19a1.5 1.5 0 0 0 3 0v-5.5c1.5-.5 3.5-1.5 3.5-3.5" />
+    </svg>
+  );
+}
 type DropdownKey = "paragraph" | "alignment" | "decoration" | "tableActions" | null;
-type CopiedFormat = {
-  bold: boolean;
-  italic: boolean;
-  underline: boolean;
-  strike: boolean;
-  code: boolean;
-  color: string;
-  highlight: string;
-  headingLevel?: number;
-  align: "left" | "center" | "right" | "justify";
-  block: "paragraph" | "bulletList" | "orderedList" | "taskList" | "blockquote" | "codeBlock";
-  persistent?: boolean;
-};
 
 // Palette now references design tokens defined in the web app's tokens.css
 // (see --editor-text-* / --editor-highlight-*). This keeps the swatch colors
@@ -301,6 +313,33 @@ function EditorTools({
   }, [overflowLevel]);
 
   useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "c") {
+        if (!editor.isFocused && !editor.view.dom.contains(document.activeElement)) return;
+        event.preventDefault();
+        setFormatPainter(captureFormatFromEditor(editor, state, false));
+        return;
+      }
+      if (key === "v" && formatPainter) {
+        if (!editor.isFocused && !editor.view.dom.contains(document.activeElement)) return;
+        event.preventDefault();
+        if (applyingFormatPainter.current) return;
+        applyingFormatPainter.current = true;
+        try {
+          applyCopiedFormat(editor, formatPainter);
+        } finally {
+          if (!formatPainter.persistent) setFormatPainter(null);
+          applyingFormatPainter.current = false;
+        }
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, [editor, formatPainter, state]);
+
+  useEffect(() => {
     if (!formatPainter) return;
     editor.view.dom.classList.add("format-painter-active");
     let selectionStartedInEditor = false;
@@ -308,44 +347,7 @@ function EditorTools({
       if (applyingFormatPainter.current) return;
       applyingFormatPainter.current = true;
       try {
-        const selection = editor.state.selection;
-        // A click leaves a collapsed cursor. Word's format painter applies
-        // inline formatting to the clicked word and paragraph formatting to
-        // its containing block; dragging keeps the user's exact range.
-        const ranges = selection.ranges
-          .map((range) => ({ from: Math.min(range.$from.pos, range.$to.pos), to: Math.max(range.$from.pos, range.$to.pos) }))
-          .flatMap((range) => {
-            if (range.from !== range.to) return [range];
-            const $pos = editor.state.doc.resolve(range.from);
-            const text = $pos.parent.textContent;
-            const offset = $pos.parentOffset;
-            const isWord = (character: string) => /[\p{L}\p{N}_]/u.test(character);
-            let start = offset;
-            let end = offset;
-            while (start > 0 && isWord(text[start - 1] ?? "")) start -= 1;
-            while (end < text.length && isWord(text[end] ?? "")) end += 1;
-            const blockStart = $pos.start();
-            return [{ from: blockStart + (start === end ? 0 : start), to: blockStart + (start === end ? text.length : end) }];
-          });
-        if (!ranges.length) return;
-        for (const range of ranges) {
-          const chain = editor.chain().focus().setTextSelection(range).unsetAllMarks();
-          if (formatPainter.bold) chain.setBold();
-          if (formatPainter.italic) chain.setItalic();
-          if (formatPainter.underline) chain.setUnderline();
-          if (formatPainter.strike) chain.setStrike();
-          if (formatPainter.code) chain.setCode();
-          if (formatPainter.color) chain.setColor(formatPainter.color);
-          if (formatPainter.highlight) chain.setHighlight({ color: formatPainter.highlight });
-          chain.clearNodes().setParagraph();
-          if (formatPainter.headingLevel) chain.setHeading({ level: formatPainter.headingLevel as 1 | 2 | 3 | 4 | 5 | 6 });
-          if (formatPainter.block === "bulletList") chain.toggleBulletList();
-          if (formatPainter.block === "orderedList") chain.toggleOrderedList();
-          if (formatPainter.block === "taskList") chain.toggleTaskList();
-          if (formatPainter.block === "blockquote") chain.toggleBlockquote();
-          if (formatPainter.block === "codeBlock") chain.toggleCodeBlock();
-          chain.setTextAlign(formatPainter.align).run();
-        }
+        applyCopiedFormat(editor, formatPainter);
       } finally {
         if (!formatPainter.persistent) setFormatPainter(null);
         applyingFormatPainter.current = false;
@@ -412,6 +414,13 @@ function EditorTools({
   const paragraphLabel = state.headingLevel
     ? labels.headingLevel(state.headingLevel)
     : labels.paragraph;
+
+  const toggleFormatPainter = () => {
+    setFormatPainter((current) => (current ? null : captureFormatFromEditor(editor, state, false)));
+  };
+  const lockFormatPainter = () => {
+    setFormatPainter(captureFormatFromEditor(editor, state, true));
+  };
 
   return (
     <>
@@ -534,7 +543,7 @@ function EditorTools({
           </ToolbarGroup></ToolbarDropdown>
           <ColorButton type="text" color={state.color || DEFAULT_TEXT_COLOR} label={labels.textColor} locale={locale} onChange={(color) => editor.chain().focus().setColor(color).run()} onReset={() => editor.chain().focus().unsetColor().run()} />
           <ColorButton type="highlight" color={state.highlight || DEFAULT_HIGHLIGHT_COLOR} label={labels.highlight} locale={locale} onChange={(color) => editor.chain().focus().setHighlight({ color }).run()} onReset={() => editor.chain().focus().unsetHighlight().run()} />
-          <ToolbarButton active={Boolean(formatPainter)} label={labels.formatPainter} onClick={() => setFormatPainter((current) => current ? null : { bold: state.isBold, italic: state.isItalic, underline: state.isUnderline, strike: state.isStrike, code: state.isCode, color: state.color, highlight: state.highlight, headingLevel: state.headingLevel, align: state.align as CopiedFormat["align"], block: state.isBulletList ? "bulletList" : state.isOrderedList ? "orderedList" : state.isTaskList ? "taskList" : state.isBlockquote ? "blockquote" : state.isCodeBlock ? "codeBlock" : "paragraph" })} onDoubleClick={() => setFormatPainter({ bold: state.isBold, italic: state.isItalic, underline: state.isUnderline, strike: state.isStrike, code: state.isCode, color: state.color, highlight: state.highlight, headingLevel: state.headingLevel, align: state.align as CopiedFormat["align"], block: state.isBulletList ? "bulletList" : state.isOrderedList ? "orderedList" : state.isTaskList ? "taskList" : state.isBlockquote ? "blockquote" : state.isCodeBlock ? "codeBlock" : "paragraph", persistent: true })} icon={<Paintbrush size={16} />} />
+          <ToolbarButton active={Boolean(formatPainter)} label={labels.formatPainter} onClick={toggleFormatPainter} onDoubleClick={lockFormatPainter} icon={<FormatPainterIcon size={16} />} />
         </ToolbarGroup><ToolbarSeparator /></div>
         <div className="editor-toolbar-secondary-overflow"><ToolbarGroup>
           <ToolbarButton active={state.isBlockquote} label={labels.quote} onClick={() => run(() => editor.chain().focus().toggleBlockquote().run())} icon={<Quote size={16} />} />
@@ -591,7 +600,7 @@ function EditorTools({
             </ToolbarDropdown>
             <ColorButton type="text" color={state.color || DEFAULT_TEXT_COLOR} label={labels.textColor} locale={locale} onChange={(color) => editor.chain().focus().setColor(color).run()} onReset={() => editor.chain().focus().unsetColor().run()} />
             <ColorButton type="highlight" color={state.highlight || DEFAULT_HIGHLIGHT_COLOR} label={labels.highlight} locale={locale} onChange={(color) => editor.chain().focus().setHighlight({ color }).run()} onReset={() => editor.chain().focus().unsetHighlight().run()} />
-            <ToolbarButton active={Boolean(formatPainter)} label={labels.formatPainter} onClick={() => setFormatPainter((current) => current ? null : { bold: state.isBold, italic: state.isItalic, underline: state.isUnderline, strike: state.isStrike, code: state.isCode, color: state.color, highlight: state.highlight, headingLevel: state.headingLevel, align: state.align as CopiedFormat["align"], block: state.isBulletList ? "bulletList" : state.isOrderedList ? "orderedList" : state.isTaskList ? "taskList" : state.isBlockquote ? "blockquote" : state.isCodeBlock ? "codeBlock" : "paragraph" })} onDoubleClick={() => setFormatPainter({ bold: state.isBold, italic: state.isItalic, underline: state.isUnderline, strike: state.isStrike, code: state.isCode, color: state.color, highlight: state.highlight, headingLevel: state.headingLevel, align: state.align as CopiedFormat["align"], block: state.isBulletList ? "bulletList" : state.isOrderedList ? "orderedList" : state.isTaskList ? "taskList" : state.isBlockquote ? "blockquote" : state.isCodeBlock ? "codeBlock" : "paragraph", persistent: true })} icon={<Paintbrush size={16} />} />
+            <ToolbarButton active={Boolean(formatPainter)} label={labels.formatPainter} onClick={toggleFormatPainter} onDoubleClick={lockFormatPainter} icon={<FormatPainterIcon size={16} />} />
           </ToolbarGroup>}
           {overflowLevel > 0 && <ToolbarGroup>
             <ToolbarButton active={state.isBlockquote} label={labels.quote} onClick={() => run(() => editor.chain().focus().toggleBlockquote().run())} icon={<Quote size={16} />} />
@@ -952,7 +961,7 @@ const TOOLBAR_LABELS = {
     redacted: "黑幕（点击文字显示）",
     textColor: "文字颜色",
     highlight: "高亮",
-    formatPainter: "格式刷（选择要应用的文本）",
+    formatPainter: "格式刷（双击连续应用，Ctrl+Shift+C/V，Esc 退出）",
     themeColors: "主题颜色",
     customColor: "自定义颜色",
     resetColor: "恢复默认",
@@ -993,7 +1002,7 @@ const TOOLBAR_LABELS = {
     redacted: "Spoiler mask (click text to reveal)",
     textColor: "Text color",
     highlight: "Highlight",
-    formatPainter: "Format painter (select text to apply)",
+    formatPainter: "Format painter (double-click to lock, Ctrl+Shift+C/V, Esc to exit)",
     themeColors: "Theme colors",
     customColor: "Custom color",
     resetColor: "Reset to default",

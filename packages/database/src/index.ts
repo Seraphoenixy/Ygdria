@@ -1,23 +1,23 @@
-import Database from "better-sqlite3";
-import { registerHanTokenizer } from "./han-index.js";
-export { hanPairs } from "./han-index.js";
-export { addNoteToSearchIndex, removeNoteFromSearchIndex, rebuildSearchIndex } from "./search-index.js";
+export * from "./connection.js";
+export { hanPairs } from "./projections/han-index.js";
+export {
+  inspectSearchIndex,
+  addNoteToSearchIndex,
+  removeNoteFromSearchIndex,
+  rebuildSearchIndex,
+} from "./projections/search-index.js";
 export * from "./schema.js";
+export * from "./storage-config.js";
 export * from "./content-codec.js";
 export { rawContentHash, stableContentHash } from "./content-hash.js";
-export * from "./migrations.js";
+export * from "./migrations/index.js";
 export * from "./sync-change-log.js";
 export * from "./sync-maintenance.js";
 export * from "./retention-policy.js";
-export * from "./note-links.js";
-export { inspectDataHealth } from "./doctor.js";
-/** The better-sqlite3 Database instance type, re-exported so consumers don't need a direct better-sqlite3 dependency. */
-export type SqliteDatabase = Database.Database;
-export type DatabaseStore = { sqlite: Database.Database };
-export function createDatabase(filename = "ygdria.db"): DatabaseStore {
-  const sqlite = new Database(filename);
-  registerHanTokenizer(sqlite);
-  sqlite.pragma("journal_mode = WAL");
-  sqlite.pragma("foreign_keys = ON");
-  return { sqlite };
-}
+export * from "./projections/note-links.js";
+export { inspectDataHealth, inspectDatabase, fixDatabase } from "./doctor.js";
+export { notebook } from "./repositories/notebook.js";
+export { RelationService } from "./repositories/relation-service.js";
+export { accessStore } from "./repositories/settings.js";
+export { maintenanceStore } from "./repositories/maintenance.js";
+export { databaseTasks } from "./maintenance/tasks.js";

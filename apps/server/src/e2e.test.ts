@@ -1,10 +1,11 @@
 /**
  * End-to-end tests for incremental sync, maintenance mutex, and /ready.
  */
+// REQ-031 REQ-035
 
 import { describe, it, expect, afterEach } from "vitest";
 import { createHash } from "node:crypto";
-import { buildApp } from "./app.js";
+import { buildApp } from "./host/index.js";
 
 function createApp() {
   return buildApp({ databaseUrl: ":memory:" });

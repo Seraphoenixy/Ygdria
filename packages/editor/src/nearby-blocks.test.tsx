@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { prepareDocumentForPrint } from "./nearby-blocks.js";
 import { YgdriaEditor } from "./YgdriaEditor.js";
 
 it("activates nearby code, formulas and tables once without updating the document", async () => {
@@ -65,6 +66,12 @@ it("activates nearby code, formulas and tables once without updating the documen
     expect(first("col").style.width).toMatch(/px$/);
     expect(host.querySelectorAll(".ygdria-code-block-toolbar")).toHaveLength(1);
     expect(first("select").hasAttribute("disabled")).toBe(true);
+    await act(async () => prepareDocumentForPrint(host));
+    expect(host.querySelectorAll(".katex")).toHaveLength(8);
+    expect(host.querySelectorAll(".ygdria-code-block-toolbar")).toHaveLength(8);
+    expect(
+      Array.from(host.querySelectorAll("col")).every((col) => col.style.width.endsWith("px")),
+    ).toBe(true);
     await render(false);
     expect(first("select").hasAttribute("disabled")).toBe(false);
     expect(onSave).not.toHaveBeenCalled();

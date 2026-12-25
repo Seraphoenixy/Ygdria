@@ -1,3 +1,4 @@
+// REQ-042
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";

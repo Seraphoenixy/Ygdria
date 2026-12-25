@@ -3,10 +3,14 @@ import type { Node } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
-export interface SearchOptionsState {
-  caseSensitive: boolean;
-  wholeWord: boolean;
-}
+import {
+  buildSearchRegex,
+  clampCurrent,
+  matchTextSpans,
+  stepMatch,
+  type SearchOptionsState,
+} from "./text-search.js";
+export { buildSearchRegex, escapeRegex, type SearchOptionsState } from "./text-search.js";
 
 export interface SearchMatch {
   from: number;
@@ -23,13 +27,48 @@ interface SearchState {
 
 export const searchPluginKey = new PluginKey<SearchState>("ygdria-search-replace");
 
+export interface SearchViewportRange {
+  from: number;
+  to: number;
+}
+
+export function findMatchIndexInRange(
+  matches: ReadonlyArray<{ from: number; to: number }>,
+  range?: SearchViewportRange,
+): number {
+  if (!range || matches.length === 0) return -1;
+  return matches.findIndex((match) => match.to >= range.from && match.from <= range.to);
+}
+
+export function findNextMatchIndex(
+  matches: ReadonlyArray<{ from: number; to: number }>,
+  anchorPos?: number,
+): number {
+  if (matches.length === 0) return -1;
+  if (anchorPos === undefined) return 0;
+  const idx = matches.findIndex((match) => match.from >= anchorPos);
+  return idx >= 0 ? idx : 0;
+}
+
+export function findPrevMatchIndex(
+  matches: ReadonlyArray<{ from: number; to: number }>,
+  anchorPos?: number,
+): number {
+  if (matches.length === 0) return -1;
+  if (anchorPos === undefined) return matches.length - 1;
+  for (let i = matches.length - 1; i >= 0; i--) {
+    if (matches[i].to <= anchorPos || matches[i].from < anchorPos) return i;
+  }
+  return matches.length - 1;
+}
+
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
     searchReplace: {
-      setSearchTerm: (term: string) => ReturnType;
+      setSearchTerm: (term: string, viewportRange?: SearchViewportRange) => ReturnType;
       setSearchOptions: (options: Partial<SearchOptionsState>) => ReturnType;
-      searchNext: () => ReturnType;
-      searchPrev: () => ReturnType;
+      searchNext: (anchorPos?: number) => ReturnType;
+      searchPrev: (anchorPos?: number) => ReturnType;
       revealSearchSnippet: (snippet: string) => ReturnType;
       replaceCurrent: (replacement: string) => ReturnType;
       replaceAll: (replacement: string) => ReturnType;
@@ -38,71 +77,44 @@ declare module "@tiptap/core" {
   }
 }
 
-export function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * Build a RegExp for the given term. Whole-word matching uses Unicode-aware
- * look-arounds so CJK characters (each `\p{L}`) are treated as word units,
- * which mirrors how most editors behave for non-Latin scripts.
- */
-export function buildSearchRegex(term: string, options: SearchOptionsState): RegExp {
-  const body = escapeRegex(term);
-  const pattern = options.wholeWord
-    ? `(?<![\\p{L}\\p{N}])(${body})(?![\\p{L}\\p{N}])`
-    : `(${body})`;
-  return new RegExp(pattern, options.caseSensitive ? "gu" : "gui");
-}
-
-export function computeMatches(doc: any, term: string, options: SearchOptionsState): SearchMatch[] {
+export function computeMatches(doc: any, term: string, options: SearchOptionsState, reading = false): SearchMatch[] {
   const matches: SearchMatch[] = [];
   if (!term) return matches;
   const regex = buildSearchRegex(term, options);
-  type Span = { start: number; end: number; pos: number; atomSize?: number };
-  const runs: Array<{ text: string; endPos: number; spans: Span[] }> = [];
-  doc.descendants((node: any, pos: number) => {
-    const isReference = node.type?.name === "noteReference";
-    const text = isReference ? node.attrs?.title || node.attrs?.noteId || "" : node.isText ? node.text : "";
-    if (typeof text !== "string" || !text) return;
-    const atomSize = isReference ? (typeof node.nodeSize === "number" ? node.nodeSize : 1) : undefined;
-    const nodeLen = atomSize ?? text.length;
-    const last = runs[runs.length - 1];
-    if (last && pos === last.endPos) {
-      const start = last.text.length;
-      last.text += text;
-      last.endPos = pos + nodeLen;
-      last.spans.push({ start, end: last.text.length, pos, atomSize });
-    } else {
-      runs.push({
-        text,
-        endPos: pos + nodeLen,
-        spans: [{ start: 0, end: text.length, pos, atomSize }],
-      });
+  const literal = options.wholeWord ? undefined : term;
+  const run: { text: string; pos: number; atomSize?: number }[] = [];
+  let endPos = -1;
+  function flush() {
+    if (!run.length) return;
+    for (const { start, startOffset, end, endOffset } of matchTextSpans(run, regex, literal)) {
+      const from = start.atomSize ? start.pos : start.pos + startOffset;
+      const to = end.pos + (end.atomSize ?? endOffset);
+      matches.push(start === end && start.atomSize ? { from, to, node: true } : { from, to });
     }
-  });
-  for (const run of runs) {
-    regex.lastIndex = 0;
-    // Global matches are ordered and disjoint. Span boundaries advance monotonically.
-    let spanIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(run.text)) !== null) {
-      const matchStart = match.index;
-      const matchEnd = matchStart + match[0].length;
-      while (run.spans[spanIndex]?.end <= matchStart) spanIndex++;
-      const startSpan = run.spans[spanIndex];
-      while (run.spans[spanIndex]?.end < matchEnd) spanIndex++;
-      const endSpan = run.spans[spanIndex];
-      if (startSpan && endSpan) {
-        const from = startSpan.atomSize ? startSpan.pos : startSpan.pos + (matchStart - startSpan.start);
-        const to = endSpan.atomSize ? endSpan.pos + endSpan.atomSize : endSpan.pos + (matchEnd - endSpan.start);
-        matches.push(
-          startSpan === endSpan && startSpan.atomSize ? { from, to, node: true } : { from, to },
-        );
-      }
-      if (match[0].length === 0) regex.lastIndex += 1;
-    }
+    run.length = 0;
   }
+  doc.descendants((node: any, pos: number) => {
+    if (reading && node.marks?.some((mark: {type: {name: string}}) => mark.type.name === "redacted")) {
+      flush();
+      return;
+    }
+    const isReference = node.type?.name === "noteReference";
+    const text = isReference
+      ? node.attrs?.title || node.attrs?.noteId || ""
+      : node.isText
+        ? node.text
+        : "";
+    if (typeof text !== "string" || !text) return;
+    if (pos !== endPos) flush();
+    const atomSize = isReference
+      ? typeof node.nodeSize === "number"
+        ? node.nodeSize
+        : 1
+      : undefined;
+    run.push({ text, pos, atomSize });
+    endPos = pos + (atomSize ?? text.length);
+  });
+  flush();
   return matches;
 }
 
@@ -152,26 +164,25 @@ function findSnippetMatch(doc: Node, snippet: string): SearchMatch | undefined {
 }
 
 type SearchMeta =
-  | { type: "setTerm"; term: string }
+  | { type: "setTerm"; term: string; viewportRange?: SearchViewportRange }
   | { type: "reveal"; match: SearchMatch }
   | { type: "setOptions"; options: Partial<SearchOptionsState> }
-  | { type: "next" }
-  | { type: "prev" }
+  | { type: "next"; anchorPos?: number }
+  | { type: "prev"; anchorPos?: number }
   | { type: "afterReplace"; index: number }
   | { type: "afterReplaceAll" }
   | { type: "clear" };
-
-const clampCurrent = (current: number, count: number): number =>
-  count === 0 ? -1 : Math.min(Math.max(current < 0 ? 0 : current, 0), count - 1);
 
 export const SearchReplace = Extension.create({
   name: "searchReplace",
   addCommands() {
     return {
       setSearchTerm:
-        (term: string) =>
+        (term: string, viewportRange?: SearchViewportRange) =>
         ({ dispatch, tr }: { dispatch?: (tr: Transaction) => void; tr: Transaction }) => {
-          if (dispatch) tr.setMeta(searchPluginKey, { type: "setTerm", term } as SearchMeta);
+          if (dispatch) {
+            tr.setMeta(searchPluginKey, { type: "setTerm", term, viewportRange } as SearchMeta);
+          }
           return true;
         },
       setSearchOptions:
@@ -181,15 +192,15 @@ export const SearchReplace = Extension.create({
           return true;
         },
       searchNext:
-        () =>
+        (anchorPos?: number) =>
         ({ dispatch, tr }: { dispatch?: (tr: Transaction) => void; tr: Transaction }) => {
-          if (dispatch) tr.setMeta(searchPluginKey, { type: "next" } as SearchMeta);
+          if (dispatch) tr.setMeta(searchPluginKey, { type: "next", anchorPos } as SearchMeta);
           return true;
         },
       searchPrev:
-        () =>
+        (anchorPos?: number) =>
         ({ dispatch, tr }: { dispatch?: (tr: Transaction) => void; tr: Transaction }) => {
-          if (dispatch) tr.setMeta(searchPluginKey, { type: "prev" } as SearchMeta);
+          if (dispatch) tr.setMeta(searchPluginKey, { type: "prev", anchorPos } as SearchMeta);
           return true;
         },
       revealSearchSnippet:
@@ -232,6 +243,7 @@ export const SearchReplace = Extension.create({
     };
   },
   addProseMirrorPlugins() {
+    const editor = this.editor;
     return [
       new Plugin<SearchState>({
         key: searchPluginKey,
@@ -260,35 +272,46 @@ export const SearchReplace = Extension.create({
                   break;
                 case "setTerm":
                   next.term = meta.term;
-                  next.matches = computeMatches(tr.doc, next.term, next.options);
-                  next.current = next.matches.length ? 0 : -1;
-                  syncSelection = true;
+                  next.matches = computeMatches(tr.doc, next.term, next.options, !editor.isEditable);
+                  if (meta.viewportRange) {
+                    next.current = findMatchIndexInRange(next.matches, meta.viewportRange);
+                    syncSelection = next.current >= 0;
+                  } else {
+                    next.current = next.matches.length ? 0 : -1;
+                    syncSelection = true;
+                  }
                   break;
                 case "setOptions":
                   next.options = { ...next.options, ...meta.options };
-                  next.matches = computeMatches(tr.doc, next.term, next.options);
-                  next.current = clampCurrent(next.current, next.matches.length);
-                  syncSelection = true;
+                  next.matches = computeMatches(tr.doc, next.term, next.options, !editor.isEditable);
+                  next.current = next.current >= 0 ? clampCurrent(next.current, next.matches.length) : -1;
+                  syncSelection = next.current >= 0;
                   break;
                 case "next":
                   if (next.matches.length) {
-                    next.current = (next.current + 1) % next.matches.length;
+                    next.current =
+                      next.current < 0
+                        ? findNextMatchIndex(next.matches, meta.anchorPos)
+                        : stepMatch(next.current, next.matches.length, 1);
                     syncSelection = true;
                   }
                   break;
                 case "prev":
                   if (next.matches.length) {
-                    next.current = (next.current - 1 + next.matches.length) % next.matches.length;
+                    next.current =
+                      next.current < 0
+                        ? findPrevMatchIndex(next.matches, meta.anchorPos)
+                        : stepMatch(next.current, next.matches.length, -1);
                     syncSelection = true;
                   }
                   break;
                 case "afterReplace":
-                  next.matches = computeMatches(tr.doc, next.term, next.options);
+                  next.matches = computeMatches(tr.doc, next.term, next.options, !editor.isEditable);
                   next.current = clampCurrent(meta.index, next.matches.length);
                   syncSelection = true;
                   break;
                 case "afterReplaceAll":
-                  next.matches = computeMatches(tr.doc, next.term, next.options);
+                  next.matches = computeMatches(tr.doc, next.term, next.options, !editor.isEditable);
                   next.current = -1;
                   syncSelection = false;
                   break;
@@ -310,7 +333,7 @@ export const SearchReplace = Extension.create({
             } else if (tr.docChanged) {
               // Content was edited: recompute matches but keep the active match
               // in place without hijacking the user's caret.
-              next.matches = computeMatches(tr.doc, next.term, next.options);
+              next.matches = computeMatches(tr.doc, next.term, next.options, !editor.isEditable);
               next.current = clampCurrent(next.current, next.matches.length);
             }
             if (syncSelection && next.current >= 0 && next.matches[next.current]) {

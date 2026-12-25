@@ -6,8 +6,8 @@ import {
   ACCESS_SECRET_CONTEXT,
   MASTER_PASSWORD_PBKDF2_ITERATIONS,
   SRP_USERNAME,
-} from "@ygdria/shared";
-import { buildApp } from "./app.js";
+} from "@ygdria/contracts";
+import { buildApp } from "./host/index.js";
 
 const MASTER_PASSWORD = "correct horse battery staple";
 const buildDeviceApp = () =>
@@ -595,8 +595,14 @@ describe("device auth (SRP-6a)", () => {
       const first = await initialize(localApp);
       const second = await srpLogin(localApp, MASTER_PASSWORD, first.accessSalt, "第二设备");
       const peerId = "https://sync.example.test";
-      const firstHeaders = { authorization: `Bearer ${first.deviceToken}` };
-      const secondHeaders = { authorization: `Bearer ${second.deviceToken}` };
+      const auth = { authorization: `Bearer ${first.deviceToken}` };
+      for (const headers of [auth, { ...auth, "x-ygdria-sync-protocol": "1" }]) {
+        const old = await localApp.inject({ url: "/api/v1/sync/changes", headers });
+        expect(old.statusCode).toBe(426);
+      }
+      const firstHeaders = { ...auth, "x-ygdria-sync-protocol": "2" };
+      const secondHeaders = { authorization: `Bearer ${second.deviceToken}`, "x-ygdria-sync-protocol": "2" };
+      expect((await localApp.inject({ method:"POST", url:"/api/v1/sync/rebuild", headers:firstHeaders })).statusCode).toBe(403);
       const changes = await localApp.inject({ url: "/api/v1/sync/changes", headers: firstHeaders });
       const head = changes.json().maxChangeId;
       expect(head).toBeGreaterThan(0);

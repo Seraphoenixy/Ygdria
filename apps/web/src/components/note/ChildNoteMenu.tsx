@@ -1,5 +1,5 @@
 import { ExternalLink, Columns2, AppWindow, Pencil } from "lucide-react";
-import { t, type Locale } from "../../lib/i18n";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 import type { TreePlacement, WorkspaceTab } from "../../types/workspace";
 
 type ChildNoteMenuProps = {

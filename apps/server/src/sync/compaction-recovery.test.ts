@@ -1,11 +1,11 @@
+import { YgdriaClient } from "@ygdria/api-client";
+import { createNoteService } from "@ygdria/application";
+import { createDatabase, notebook, runSyncDataMaintenance } from "@ygdria/database";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { YgdriaClient } from "@ygdria/api-client";
-import { createDatabase, runSyncDataMaintenance } from "@ygdria/database";
-import { NoteService } from "@ygdria/domain";
-import { buildApp } from "../app.js";
+import { buildApp } from "../host/index.js";
 
 describe("compaction recovery across running replicas", () => {
   it("reconciles snapshot absence and uploads preserved offline content under a new identity", async () => {
@@ -37,7 +37,7 @@ describe("compaction recovery across running replicas", () => {
       });
       const db = createDatabase(remotePath).sqlite;
       try {
-        const notes = new NoteService({ sqlite: db });
+        const notes = createNoteService(notebook(db));
         notes.remove(note.id);
         notes.purge(note.id);
         const result = runSyncDataMaintenance(db, { now: Date.now() + 40 * 86_400_000 });

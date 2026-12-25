@@ -13,6 +13,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { backupDatabasePath } from "./storage-config.js";
 
 let testDir: string;
 let dbPath: string;
@@ -34,13 +37,44 @@ afterEach(async () => {
 });
 
 describe("backup and restore", () => {
+  it("备份读取指定库及相邻附件，源库缺失时不创建空库", { timeout: 30_000 }, async () => {
+    const otherDir = join(testDir, "other");
+    await mkdir(otherDir);
+    const source = join(otherDir, "source.db");
+    const ini = join(testDir, "ygdria.ini");
+    await writeFile(ini, "[storage]\ndatabase_url = " + source);
+    expect(backupDatabasePath(undefined, ini)).toBe(source);
+    expect(backupDatabasePath(dbPath, ini)).toBe(dbPath);
+    const { sqlite } = createDatabase(source);
+    applyMigrations(sqlite);
+    sqlite.exec("CREATE TABLE marker(id INTEGER); INSERT INTO marker VALUES(42)");
+    sqlite.close();
+    await mkdir(join(otherDir, "attachments"));
+    await writeFile(join(otherDir, "attachments", "same-library"), "data");
+    const cli = fileURLToPath(new URL("../../../apps/server/src/cli/ygdria.ts", import.meta.url));
+    const run = (path: string) => spawnSync(process.execPath, [
+      "--import", import.meta.resolve("tsx"), cli, "backup", backupDir,
+    ], { cwd: testDir, timeout: 12_000, encoding: "utf8", env: { ...process.env, YGDRIA_DATABASE_URL: path } });
+    const result = run(source);
+    expect(result.status, result.stderr).toBe(0);
+    const [backup] = await listBackups(backupDir);
+    expect(backup.attachmentCount).toBe(1);
+    expect(existsSync(join(backup.path, "attachments", "same-library"))).toBe(true);
+    expect(existsSync(join(backup.path, "source.db"))).toBe(true);
+    const copy = createDatabase(join(backup.path, "source.db"));
+    expect(copy.sqlite.prepare("SELECT id FROM marker").pluck().get()).toBe(42);
+    copy.sqlite.close();
+    expect(run(dbPath).status).toBe(1);
+    expect(existsSync(dbPath)).toBe(false);
+  });
+
   it("creates a backup with manifest, database copy, and attachments", async () => {
     const { sqlite } = createDatabase(dbPath);
     applyMigrations(sqlite);
     // Create a test attachment file.
     await writeFile(join(attachmentRoot, "test-file.txt"), "hello world");
 
-    const result = await createBackup(sqlite, dbPath, attachmentRoot, backupDir, "1");
+    const result = await createBackup(sqlite, backupDir, "1");
 
     expect(result.path).toBeDefined();
     expect(result.manifest.backupVersion).toBe(1);
@@ -63,7 +97,7 @@ describe("backup and restore", () => {
     applyMigrations(sqlite);
     await writeFile(join(attachmentRoot, "data.bin"), Buffer.from([0, 1, 2, 3, 4, 5]));
 
-    const result = await createBackup(sqlite, dbPath, attachmentRoot, backupDir, "1");
+    const result = await createBackup(sqlite, backupDir, "1");
     const verification = await verifyBackup(result.path);
 
     expect(verification.valid).toBe(true);
@@ -77,7 +111,7 @@ describe("backup and restore", () => {
   it("detects a corrupted database in verification", async () => {
     const { sqlite } = createDatabase(dbPath);
     applyMigrations(sqlite);
-    const result = await createBackup(sqlite, dbPath, attachmentRoot, backupDir, "1");
+    const result = await createBackup(sqlite, backupDir, "1");
     sqlite.close();
 
     // Corrupt the database file in the backup.
@@ -95,7 +129,7 @@ describe("backup and restore", () => {
     applyMigrations(sqlite);
     await writeFile(join(attachmentRoot, "restore-me.txt"), "restore content");
 
-    const backupResult = await createBackup(sqlite, dbPath, attachmentRoot, backupDir, "1");
+    const backupResult = await createBackup(sqlite, backupDir, "1");
     sqlite.close();
 
     const restoreRoot = join(testDir, "restore");
@@ -118,7 +152,7 @@ describe("backup and restore", () => {
   it("refuses to restore a corrupted backup", async () => {
     const { sqlite } = createDatabase(dbPath);
     applyMigrations(sqlite);
-    const result = await createBackup(sqlite, dbPath, attachmentRoot, backupDir, "1");
+    const result = await createBackup(sqlite, backupDir, "1");
     sqlite.close();
 
     // Corrupt the database.
@@ -131,10 +165,10 @@ describe("backup and restore", () => {
     const { sqlite } = createDatabase(dbPath);
     applyMigrations(sqlite);
 
-    const r1 = await createBackup(sqlite, dbPath, attachmentRoot, backupDir, "1");
+    const r1 = await createBackup(sqlite, backupDir, "1");
     // Small delay to ensure different timestamps.
     await new Promise((r) => setTimeout(r, 1100));
-    const r2 = await createBackup(sqlite, dbPath, attachmentRoot, backupDir, "1");
+    const r2 = await createBackup(sqlite, backupDir, "1");
 
     const backups = await listBackups(backupDir);
     expect(backups).toHaveLength(2);
@@ -152,7 +186,7 @@ describe("backup and restore", () => {
     const { sqlite } = createDatabase(dbPath);
     applyMigrations(sqlite);
 
-    const result = await createBackup(sqlite, dbPath, attachmentRoot, backupDir, "1");
+    const result = await createBackup(sqlite, backupDir, "1");
     expect(result.manifest.attachments.count).toBe(0);
     expect(result.manifest.attachments.files).toHaveLength(0);
 

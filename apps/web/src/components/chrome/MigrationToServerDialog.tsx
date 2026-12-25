@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { MAX_MASTER_PASSWORD_LENGTH } from "../../lib/client-crypto";
-import { t, type Locale } from "../../lib/i18n";
+import { MAX_MASTER_PASSWORD_LENGTH } from "@ygdria/client-core/protection/client-crypto";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 
 export function MigrationToServerDialog({
   locale,

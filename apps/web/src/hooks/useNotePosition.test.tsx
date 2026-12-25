@@ -3,27 +3,28 @@ import { act, useLayoutEffect, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { useNotePosition } from "./useNotePosition";
-import { useNoteWidth } from "./useNoteWidth";
 
 let root: Root;
 let height = 50;
 let hook: ReturnType<typeof useNotePosition>;
-let width: ReturnType<typeof useNoteWidth>;
 const key = "ygdria.position.test";
 
 function Reader({
   id = "test",
+  site,
+  editing = false,
   snippet,
   tables,
   backlink,
 }: {
   id?: string;
+  site?: string;
+  editing?: boolean;
   snippet?: string;
   tables?: boolean;
   backlink?: boolean;
 }) {
-  width = useNoteWidth(id);
-  hook = useNotePosition(id, false, snippet, width.value);
+  hook = useNotePosition(id, editing, snippet, site);
   const editor = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const dom = editor.current!;
@@ -39,11 +40,7 @@ function Reader({
     const area = hook.documentScrollRef.current!;
     Array.from(dom.children).forEach((child, index) => {
       child.getBoundingClientRect = () => {
-        const size = area.classList.contains("restore-pixels")
-          ? 100
-          : width.value === "full"
-            ? 30
-            : height;
+        const size = area.classList.contains("restore-pixels") ? 100 : height;
         return new DOMRect(0, index * size - area.scrollTop, 400, size);
       };
     });
@@ -81,27 +78,41 @@ afterEach(async () => {
   document.body.replaceChildren();
   localStorage.removeItem(key);
   localStorage.removeItem("ygdria.position.other");
-  localStorage.removeItem("ygdria.width.test");
   height = 50;
   vi.unstubAllGlobals();
 });
 
-it("keeps the same paragraph visible and remembers full width only for the current note", async () => {
+it("同一笔记标识在两个站点分别恢复阅读位置", async () => {
   const area = await open();
-  expect(width.value).toBe("auto");
+  const first = "https://notes.example/a";
+  const second = "https://notes.example/b";
+  const storage = (site: string) => "ygdria.position." + encodeURIComponent(site) + ":test";
+  try {
+    localStorage.setItem(storage(first), JSON.stringify({ top: 60, left: 0, block: { index: 1, offset: -10 } }));
+    localStorage.setItem(storage(second), JSON.stringify({ top: 140, left: 0, block: { index: 2, offset: -40 } }));
+    for (const [site, top] of [[first, 60], [second, 140], [first, 60]] as const) {
+      await act(async () => root.render(<Reader site={site} />));
+      expect(area.scrollTop).toBe(top);
+    }
+    await act(async () => root.render(<Reader site="https://notes.example/new" />));
+    expect(area.scrollTop).toBe(0);
+    await act(async () => root.render(<Reader />));
+  } finally {
+    localStorage.removeItem(storage("https://notes.example/new"));
+    localStorage.removeItem(storage(first));
+    localStorage.removeItem(storage(second));
+  }
+});
+
+it("keeps the same paragraph visible across height changes", async () => {
+  const area = await open();
   area.scrollTop = 217;
   await act(async () => {
     hook.capture();
-    width.setWidth("full");
+    height = 30;
+    root.render(<Reader id="test" editing={true} />);
   });
   expect(area.scrollTop).toBe(137);
-  await act(async () => root.render(<Reader id="other" />));
-  expect(width.value).toBe("auto");
-  await act(async () => root.unmount());
-  await open();
-  expect(width.value).toBe("full");
-  await act(async () => width.setWidth("auto"));
-  expect(localStorage.getItem("ygdria.width.test")).toBeNull();
 });
 
 it("centers the requested occurrence instead of restoring the previous reading position", async () => {

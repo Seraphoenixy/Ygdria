@@ -9,7 +9,7 @@
  */
 
 import type Database from "better-sqlite3";
-import { SYNC_PEER_MAX_INACTIVE_MS } from "@ygdria/shared";
+import { SYNC_PEER_MAX_INACTIVE_MS } from "@ygdria/contracts";
 
 export type ChangeKind = "created" | "updated" | "deleted";
 

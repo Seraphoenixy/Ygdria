@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { Archive, ArchiveRestore, Lock, X } from "lucide-react";
-import { readSettings } from "../settings/settingsStore";
-import { isPhoneLayout } from "../../lib/mobileLayout";
+import { readSettings } from "../../settings/settingsStore";
+import { isPhoneLayout } from "../../platform/mobileLayout";
 import type { FocusTarget } from "../../hooks/useNotePosition";
 import { YgdriaClient } from "@ygdria/api-client";
 import { CodeNoteEditor, YgdriaEditor } from "@ygdria/editor";
-import { t, type Locale } from "../../lib/i18n";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 import type { TreePlacement } from "../../types/workspace";
-import { treeIndex } from "../../lib/tree-index";
-import { ProtectedClientSession, normalizeProtectedPayload, type ProtectedPayload } from "../../lib/client-crypto";
+import { treeIndex } from "@ygdria/client-core/tree";
+import { ProtectedClientSession, normalizeProtectedPayload, type ProtectedPayload } from "@ygdria/client-core/protection/client-crypto";
 import { clipboardAdapter } from "../../lib/clipboard";
 import { ChildNoteList } from "./ChildNoteList";
+import { customPropertiesSchema, type CustomProperties as Properties } from "@ygdria/contracts";
+import { CustomProperties } from "./CustomProperties";
 import { TagEditor } from "./TagEditor";
 import { LinkPreview } from "./LinkPreview";
 
@@ -24,6 +26,7 @@ export type NoteContentData = {
   archivedAt?: number | null;
   isProtected?: boolean;
   tags?: string[];
+  customProperties?: Properties;
 };
 
 export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, childNotes, tree, client, onSaveContent, onSaveTitle, onOpenChild, onChildMore, onUnarchive, onEditorReady, onNavigateNote, session, markdownView, onUnlock, onUploadError, onEnterEdit, prepareInput }: {
@@ -67,6 +70,7 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
   // shown (or saved) under the newly selected note during that render.
   const [decryptedPayloadNoteId, setDecryptedPayloadNoteId] = useState<string | null>(null);
   const [title, setTitle] = useState(note.title);
+  const [propertiesDraft, setPropertiesDraft] = useState<{ id: string; values: Properties }>();
   const [tagDraft, setTagDraft] = useState<string[] | null>(null);
   // Encryption completes asynchronously. Keep the latest complete payload
   // locally and discard older crypto completions so they cannot become stale
@@ -182,6 +186,28 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
     }
   };
 
+  const savedProperties = note.isProtected
+    ? customPropertiesSchema.safeParse(safeParseProperties(activeDecryptedPayload?.propertiesJson).customProperties).data
+    : note.customProperties;
+  const displayProperties = propertiesDraft?.id === note.id ? propertiesDraft.values : savedProperties ?? {};
+  useEffect(() => setPropertiesDraft(undefined), [
+    note.id, note.customProperties, activeDecryptedPayload?.propertiesJson,
+  ]);
+
+  const handleSaveProperties = (customProperties: Properties) => {
+    if (note.isProtected) {
+      const payload = protectedPayloadRef.current;
+      if (!session?.isUnlocked || !payload) return;
+      persistProtectedPayload({
+        ...payload,
+        propertiesJson: JSON.stringify({ ...safeParseProperties(payload.propertiesJson), customProperties }),
+      });
+    } else {
+      onSaveContent({ customProperties });
+    }
+    setPropertiesDraft({ id: note.id, values: customProperties });
+  };
+
   const handleSaveTags = (tags: string[]) => {
     setTagDraft(tags);
     if (note.isProtected) {
@@ -213,13 +239,13 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
     const result = await client.uploadAttachmentByHash(hash, note.id, file.name, file);
     return result.url;
   };
-  const resolveImageSrc = useCallback(async (src: string) => {
+  const resolveImageSrc = useCallback(async (src: string, signal?: AbortSignal) => {
     const attachmentId = attachmentIdFromSource(src);
     if (!attachmentId) return src;
     // Attachment endpoints require the device credential, which an <img>
     // element cannot send. Fetch through the API client and display the
     // authenticated response as an object URL instead.
-    return URL.createObjectURL(await client.downloadAttachment(attachmentId));
+    return URL.createObjectURL(await client.downloadAttachment(attachmentId, signal));
   }, [client]);
 
   const enterAtPointer = (event: MouseEvent<HTMLElement>) => {
@@ -357,12 +383,12 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
               readClipboardHtml={clipboardAdapter.readHtml}
               writeClipboardText={clipboardAdapter.writeText}
             />}
-        {(editing && !isTrashed) || (!editing && displayTags.length > 0) ? (
+        {(editing && !isTrashed) || displayTags.length > 0 || Object.keys(displayProperties).length > 0 ? (
           <footer className="note-content-footer">
             {editing && !isTrashed ? (
               <TagEditor tags={displayTags} locale={locale} onChange={handleSaveTags} />
             ) : (
-              <div className="tag-editor tag-editor-readonly">
+              displayTags.length > 0 && <div className="tag-editor tag-editor-readonly">
                 <div className="tag-editor-tags">
                   {displayTags.slice(0, 2).map((tag) => (
                     <span key={tag} className="tag-badge">{tag}</span>
@@ -373,6 +399,8 @@ export function NoteContent({ note, searchSnippet, editing, isTrashed, locale, c
                 </div>
               </div>
             )}
+            <CustomProperties key={note.id} values={displayProperties} locale={locale}
+              onChange={editing && !isTrashed ? handleSaveProperties : undefined} />
           </footer>
         ) : null}
       </>

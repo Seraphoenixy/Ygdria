@@ -20,11 +20,12 @@ export type GraphLayout = {
   stop: () => void;
 };
 
+const WORKER_NODE_THRESHOLD = 60;
+
 export function startLayout(input: LayoutInput, update: (settled: boolean) => void): GraphLayout {
   const { points } = input;
   const local = (): GraphLayout => {
     const sim = createSimulation(input);
-    if (points.length < 400) sim.tick(35);
     sim.on("tick", () => update(false)).on("end", () => update(true));
     return {
       drag(_, fixed) {
@@ -34,7 +35,7 @@ export function startLayout(input: LayoutInput, update: (settled: boolean) => vo
       stop: () => sim.stop(),
     };
   };
-  if (points.length < 400 || typeof Worker === "undefined") return local();
+  if (points.length < WORKER_NODE_THRESHOLD || typeof Worker === "undefined") return local();
 
   let worker: Worker;
   try {

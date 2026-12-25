@@ -91,7 +91,14 @@ export const placements = sqliteTable(
   ],
 );
 
+export const trashOrigins = sqliteTable("trash_origins", {
+  noteId: text("note_id").primaryKey().references(() => notes.id, { onDelete: "cascade" }),
+  placementsJson: text("placements_json").notNull(),
+});
+
 export const revisions = sqliteTable("revisions", {
+  noteType: text("note_type", { enum: ["text", "code"] }),
+  codeLanguage: text("code_language"),
   id: text("id").primaryKey(),
   noteId: text("note_id")
     .notNull()

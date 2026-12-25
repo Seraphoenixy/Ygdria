@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { isPhoneLayout } from "../lib/mobileLayout";
+import { isPhoneLayout } from "../platform/mobileLayout";
 import { blocksWorkspaceGesture } from "./useMobileGestures";
 
 /** Pure pull math shared with the unit tests. */

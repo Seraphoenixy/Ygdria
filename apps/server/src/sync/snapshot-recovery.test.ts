@@ -1,10 +1,31 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+// REQ-037
+import { applyMigrations, createDatabase } from "@ygdria/database";
+import { syncReader } from "@ygdria/database/sync";
 import { randomUUID } from "node:crypto";
-import { buildApp } from "../app.js";
-import { createDatabase, applyMigrations } from "@ygdria/database";
-import { snapshotCache, SnapshotCache } from "./helpers.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildApp } from "../host/index.js";
+import { SnapshotCache } from "../sessions/snapshots.js";
 afterEach(() => vi.restoreAllMocks());
 describe("snapshot recovery", () => {
+  it("不同服务实例的同名快照独立分页和释放", async () => {
+    const a = buildApp({ databaseUrl: ":memory:" });
+    const b = buildApp({ databaseUrl: ":memory:" });
+    const session = randomUUID();
+    const url = `/api/v1/sync/snapshot?session=${session}&limit=1`;
+    try {
+      const first = await a.inject({ method: "GET", url });
+      expect(first.statusCode).toBe(200);
+      const continuation = url + "&cursor=" + first.json().cursor;
+      expect((await b.inject({ method: "GET", url: continuation })).statusCode).toBe(409);
+      expect((await b.inject({ method: "GET", url })).statusCode).toBe(200);
+      await a.close();
+      expect(a.snapshotCache.get(session)).toBeUndefined();
+      expect((await b.inject({ method: "GET", url: continuation })).statusCode).toBe(200);
+    } finally {
+      await Promise.all([a.close(), b.close()]);
+    }
+  });
+
   it("rejects a missing continuation instead of silently creating another snapshot", async () => {
     const app = buildApp({ databaseUrl: ":memory:" });
     const session = randomUUID();
@@ -12,7 +33,7 @@ describe("snapshot recovery", () => {
       const first = (
         await app.inject({ method: "GET", url: `/api/v1/sync/snapshot?session=${session}&limit=1` })
       ).json();
-      snapshotCache.release(session);
+      app.snapshotCache.release(session);
       const next = await app.inject({
         method: "GET",
         url: `/api/v1/sync/snapshot?session=${session}&cursor=${first.cursor}&limit=1`,
@@ -20,7 +41,7 @@ describe("snapshot recovery", () => {
       expect(next.statusCode).toBe(409);
       expect(next.json().error.code).toBe("SYNC_SNAPSHOT_EXPIRED");
     } finally {
-      snapshotCache.release(session);
+      app.snapshotCache.release(session);
       await app.close();
     }
   });
@@ -35,7 +56,7 @@ describe("snapshot recovery", () => {
         await app.inject({ method: "GET", url: `/api/v1/sync/snapshot?session=${session}` })
       ).json();
       const data = snap.changes.find((c: any) => c.entityId === note.id).data;
-      snapshotCache.release(session);
+      app.snapshotCache.release(session);
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/sync/notes/content/batch",
@@ -43,7 +64,7 @@ describe("snapshot recovery", () => {
       });
       expect(response.statusCode).toBe(409);
     } finally {
-      snapshotCache.release(session);
+      app.snapshotCache.release(session);
       await app.close();
     }
   });
@@ -53,9 +74,9 @@ describe("snapshot recovery", () => {
     try {
       await app.inject({ method: "GET", url: `/api/v1/sync/snapshot?session=${session}` });
       vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6 * 60 * 1000);
-      expect(() => snapshotCache.getNoteContents(session, [], [])).toThrow();
+      expect(() => app.snapshotCache.getNoteContents(session, [], [])).toThrow();
     } finally {
-      snapshotCache.release(session);
+      app.snapshotCache.release(session);
       await app.close();
     }
   });
@@ -70,7 +91,6 @@ describe("snapshot permanent note deletions", () => {
     await client.ready();
     clock.mockReturnValue(start + 1_000);
     const server = buildApp({ databaseUrl: ":memory:" });
-    const sessions: string[] = [];
     type SnapshotChange = {
       entityType: string;
       entityId: string;
@@ -79,7 +99,6 @@ describe("snapshot permanent note deletions", () => {
     };
     async function downloadSnapshot(peerId: string, source = server) {
       const session = randomUUID();
-      sessions.push(session);
       const changes: SnapshotChange[] = [];
       const presentIds = new Set<string>();
       let generation = 0;
@@ -163,6 +182,10 @@ describe("snapshot permanent note deletions", () => {
       await downloadSnapshot("first");
       expect((await trash(client, purged.id)).statusCode).toBe(200);
       for (const id of [purged.id, active.id, edited.id]) {
+        if (id !== purged.id)
+          expect(
+            (await server.inject({ method: "DELETE", url: `/api/v1/notes/${id}` })).statusCode,
+          ).toBe(200);
         expect(
           (await server.inject({ method: "DELETE", url: `/api/v1/notes/${id}/permanent` }))
             .statusCode,
@@ -255,7 +278,6 @@ describe("snapshot permanent note deletions", () => {
         await secondServer.close();
       }
     } finally {
-      for (const session of sessions) snapshotCache.release(session);
       await Promise.all([client.close(), server.close()]);
     }
   });
@@ -272,7 +294,7 @@ describe("snapshot resource lifecycle", () => {
           url: `/api/v1/sync/snapshot?session=${session}&peerId=resource-reader`,
         })
       ).json();
-      expect(() => snapshotCache.getNoteContents(session, [], [])).not.toThrow();
+      expect(() => app.snapshotCache.getNoteContents(session, [], [])).not.toThrow();
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/sync/advance",
@@ -283,9 +305,9 @@ describe("snapshot resource lifecycle", () => {
         },
       });
       expect(response.statusCode).toBe(200);
-      expect(() => snapshotCache.getNoteContents(session, [], [])).toThrow();
+      expect(() => app.snapshotCache.getNoteContents(session, [], [])).toThrow();
     } finally {
-      snapshotCache.release(session);
+      app.snapshotCache.release(session);
       await app.close();
     }
   });
@@ -294,7 +316,7 @@ describe("snapshot resource lifecycle", () => {
     applyMigrations(db.sqlite);
     try {
       const cache = new (SnapshotCache as any)({ maxBytes: 1 });
-      expect(() => cache.getOrCreate(randomUUID(), db.sqlite, "")).toThrow();
+      expect(() => cache.getOrCreate(randomUUID(), syncReader(db.sqlite), true, "local")).toThrow();
     } finally {
       db.sqlite.close();
     }
@@ -305,7 +327,7 @@ describe("snapshot resource lifecycle", () => {
     try {
       const cache = new SnapshotCache();
       const id = randomUUID();
-      const session = cache.getOrCreate(id, db.sqlite, "");
+      const session = cache.getOrCreate(id, syncReader(db.sqlite), true, "local");
       expect(session.serializedBytes).toBe(Buffer.byteLength(JSON.stringify(session.changes)));
       const scan = vi.spyOn(session.changes, "filter");
       cache.getNoteContents(id, [], []);
@@ -315,4 +337,60 @@ describe("snapshot resource lifecycle", () => {
       db.sqlite.close();
     }
   });
+});
+
+it("跳页、未完成和过期的快照不能确认，已确认回执可以重试", async () => {
+  const app = buildApp({ databaseUrl: ":memory:" });
+  try {
+    const session = randomUUID();
+    const url = "/api/v1/sync/snapshot?session=" + session + "&peerId=peer&limit=1";
+    const first = (await app.inject({ url })).json();
+    const confirm = (snapshotSession: string) =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/sync/advance",
+        payload: { snapshotSession, peerId: "peer", cursor: first.maxChangeId },
+      });
+    expect(first.hasMore).toBe(true);
+    expect((await app.inject({ url: url + "&cursor=2" })).statusCode).toBe(400);
+    expect((await confirm(session)).statusCode).toBe(400);
+    expect((await confirm(randomUUID())).statusCode).toBe(409);
+    const last = await app.inject({ url: url.replace("limit=1", "limit=500") + "&cursor=1" });
+    expect(last.json().hasMore).toBe(false);
+    expect((await confirm(session)).statusCode).toBe(200);
+    expect((await confirm(session)).statusCode).toBe(200);
+  } finally {
+    await app.close();
+  }
+});
+
+it("桌面已绑定站点时拒绝本地改密", async () => {
+  const app = buildApp({ databaseUrl: ":memory:", passwordManagedBySite: () => true });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/protected-session/change-password",
+      payload: { salt: "a", verifier: "b", notes: [] },
+    });
+    expect(response.statusCode).toBe(409);
+  } finally {
+    await app.close();
+  }
+});
+
+it("分页会话固定创建时的压缩代次", () => {
+  const { sqlite } = createDatabase(":memory:");
+  try {
+    applyMigrations(sqlite);
+    const cache = new SnapshotCache();
+    const reader = syncReader(sqlite);
+    const id = randomUUID();
+    const start = cache.getOrCreate(id, reader, true, "peer");
+    sqlite.exec("UPDATE sync_metadata_state SET generation=generation+1");
+    expect(cache.getOrCreate(id, reader, false, "peer").generation).toBe(start.generation);
+    expect(reader.generation()).toBe(start.generation + 1);
+    expect(() => cache.getOrCreate(id, reader, false, "other")).toThrow();
+  } finally {
+    sqlite.close();
+  }
 });

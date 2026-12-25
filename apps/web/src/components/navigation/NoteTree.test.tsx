@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NoteTree } from "./NoteTree";
 import type { TreePlacement } from "../../types/workspace";
 
+(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
 const placements: TreePlacement[] = [
   {
     placementId: "root",
@@ -27,7 +29,8 @@ const placements: TreePlacement[] = [
     position: 0,
     title: "Folder",
     type: "text",
-    isProtected: false,
+    // The tree endpoint returns SQLite's numeric flag for unprotected notes.
+    isProtected: 0 as unknown as boolean,
     isSystem: false,
     isTrash: false,
     isTrashed: false,
@@ -48,6 +51,28 @@ const placements: TreePlacement[] = [
     isArchived: false,
     isCalendar: false,
   },
+  {
+    placementId: "calendar",
+    noteId: "calendar-note",
+    parentPlacementId: "root",
+    position: -2,
+    title: "Calendar",
+    isCalendar: true,
+  },
+  {
+    placementId: "second",
+    noteId: "second-note",
+    parentPlacementId: "root",
+    position: 1,
+    title: "Second",
+  },
+  {
+    placementId: "third",
+    noteId: "third-note",
+    parentPlacementId: "root",
+    position: 2,
+    title: "Third",
+  },
 ];
 
 describe("NoteTree", () => {
@@ -57,7 +82,7 @@ describe("NoteTree", () => {
     while (cleanups.length) cleanups.pop()?.();
   });
 
-  it("scrolls the active note item into view once its ancestor path expands", async () => {
+  function setup(selectedPlacementIds = new Set<string>()) {
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = createRoot(host);
@@ -66,13 +91,7 @@ describe("NoteTree", () => {
       host.remove();
     });
 
-    const scrollIntoView = vi.fn();
-    const original = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scrollIntoView;
-    cleanups.push(() => {
-      Element.prototype.scrollIntoView = original;
-    });
-
+    const onMove = vi.fn();
     const renderTree = (expanded: Set<string>, selectedPlacementId?: string) =>
       act(() => {
         root.render(
@@ -82,7 +101,7 @@ describe("NoteTree", () => {
             search=""
             selectedNoteId={selectedPlacementId === "child" ? "child-note" : undefined}
             selectedPlacementId={selectedPlacementId}
-            selectedPlacementIds={new Set()}
+            selectedPlacementIds={selectedPlacementIds}
             locale="zh-CN"
             matchesSearch={() => true}
             decryptedTitles={new Map()}
@@ -90,11 +109,81 @@ describe("NoteTree", () => {
             onToggle={vi.fn()}
             onCreateChild={vi.fn()}
             onContextMenu={vi.fn()}
-            onMove={vi.fn()}
+            onMove={onMove}
             creatingNote={false}
           />,
         );
       });
+
+    const row = (title: string) =>
+      host.querySelector<HTMLElement>(`[aria-label="${title}"]`)!.closest<HTMLElement>(".tree-item")!;
+    const drag = async (from: string, to: string, clientY: number) => {
+      const target = row(to);
+      vi.spyOn(target, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 32));
+      const dataTransfer = { setData: vi.fn() };
+      const dispatch = (item: HTMLElement, type: string) => {
+        const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY });
+        Object.assign(event, { dataTransfer });
+        act(() => {
+          item.dispatchEvent(event);
+        });
+        return event.defaultPrevented;
+      };
+      dispatch(row(from), "dragstart");
+      const accepted = dispatch(target, "dragover");
+      dispatch(target, "drop");
+      return accepted;
+    };
+    return { renderTree, row, drag, onMove };
+  }
+
+  it("renders only the title when the protection flag is zero", async () => {
+    const { renderTree, row } = setup();
+    await renderTree(new Set(["root"]));
+    expect(row("Folder").textContent).toBe("Folder");
+  });
+
+  it.each([
+    ["Second", "Folder", 2, "root", 0],
+    ["Third", "Calendar", 30, "root", 0],
+    ["Folder", "Second", 30, "root", 1],
+    ["Child", "Second", 2, "root", 1],
+    ["Second", "Folder", 16, "folder", 1],
+    ["Second", "Calendar", 16, "calendar", 0],
+  ] as const)("moves %s relative to %s at y=%i", async (from, to, y, parent, position) => {
+    const { renderTree, drag, onMove } = setup();
+    await renderTree(new Set(["root", "folder"]));
+    expect(await drag(from, to, y)).toBe(true);
+    expect(onMove).toHaveBeenCalledExactlyOnceWith([from.toLowerCase()], parent, position);
+  });
+
+  it("excludes the fixed calendar from a multi-selection and the insertion index", async () => {
+    const { renderTree, row, drag, onMove } = setup(new Set(["calendar", "folder", "second"]));
+    await renderTree(new Set(["root"]));
+    expect(row("Calendar").draggable).toBe(false);
+    expect(await drag("Second", "Third", 30)).toBe(true);
+    expect(onMove).toHaveBeenCalledExactlyOnceWith(["folder", "second"], "root", 1);
+  });
+
+  it.each([
+    ["Second", "Calendar", 2],
+    ["Second", "Second", 30],
+    ["Folder", "Child", 16],
+  ] as const)("rejects a drop from %s onto %s at y=%i", async (from, to, y) => {
+    const { renderTree, drag, onMove } = setup();
+    await renderTree(new Set(["root", "folder"]));
+    expect(await drag(from, to, y)).toBe(false);
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("scrolls the active note item into view once its ancestor path expands", async () => {
+    const { renderTree } = setup();
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    cleanups.push(() => {
+      Element.prototype.scrollIntoView = original;
+    });
 
     await renderTree(new Set(["root"]), "child");
     expect(scrollIntoView).not.toHaveBeenCalled();

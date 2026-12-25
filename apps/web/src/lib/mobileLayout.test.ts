@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it } from "vitest";
-import { statusBarColor } from "./capacitor";
+import { statusBarColor } from "../platform/capacitor";
 import { blocksWorkspaceGesture } from "../hooks/useMobileGestures";
 
 it("expands minified theme tokens for the Android status bar", () => {

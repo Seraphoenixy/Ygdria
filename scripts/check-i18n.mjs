@@ -1,4 +1,4 @@
-// Scans apps/web/src for hardcoded Chinese (CJK) string literals that bypass
+// Scans the web and reader sources for hardcoded Chinese (CJK) strings that bypass
 // the i18n t() system, so user-facing copy cannot silently regress to
 // untranslated text. This replaces the eslint flat-config rule that previously
 // lived in eslint.config.js, and is runnable without any lint dependencies.
@@ -6,7 +6,7 @@
 // Usage: node scripts/check-i18n.mjs
 //
 // Guesses:
-//   * Strings inside the translation dictionary (apps/web/src/lib/i18n.ts) are
+//   * Strings inside the translation dictionary (packages/workspace-ui/src/i18n.ts) are
 //     the source of truth, so that file is skipped (its keys are ASCII and the
 //     values are the intended Chinese strings).
 //   * Recognizes the localizers t(), translate() and i18n() — string/template
@@ -20,8 +20,9 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const ROOT = process.cwd();
-const SRC = join(ROOT, "apps", "web", "src");
+const sources = ["web", "reader"].map((app) => join(ROOT, "apps", app, "src"));
 const CJK = /[㐀-鿿]/;
+sources.push(join(ROOT, "packages", "workspace-ui", "src"));
 const LOCALIZER = new Set(["t", "translate", "i18n"]);
 
 function collect(dir) {
@@ -84,7 +85,7 @@ function scriptKindFor(file) {
 }
 
 let violations = 0;
-for (const file of collect(SRC)) {
+for (const file of sources.flatMap(collect)) {
   const rel = relative(ROOT, file).replace(/\\/g, "/");
   if (rel.endsWith("/i18n.ts")) continue;
   if (/\.(test|spec)\.[a-z0-9]+$/.test(file)) continue;

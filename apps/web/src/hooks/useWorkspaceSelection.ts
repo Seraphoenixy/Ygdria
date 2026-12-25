@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo } from "react";
 import type { YgdriaClient } from "@ygdria/api-client";
-import type { Locale } from "../lib/i18n";
-import { t } from "../lib/i18n";
+import type { Locale } from "@ygdria/workspace-ui/i18n";
+import { t } from "@ygdria/workspace-ui/i18n";
 import { effectiveSelectedPlacementIds, toggleSelectedPlacementId } from "../lib/tree-selection";
 import { resolveActivePlacement } from "../lib/tree-paths";
-import { treeIndex } from "../lib/tree-index";
+import { treeIndex } from "@ygdria/client-core/tree";
 import type { TreePlacement, WorkspaceTab } from "../types/workspace";
 
 type UseWorkspaceSelectionOptions = {

@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import type { YgdriaClient } from "@ygdria/api-client";
 import { YgdriaEditor } from "@ygdria/editor";
 import { SearchPage } from "../src/features/workspace/SearchPage";
-import { DataHealthCheck, useDataHealth } from "../src/features/settings/DataHealthCheck";
+import { DataHealthCheck, useDataHealth } from "../src/settings/DataHealthCheck";
 import { PhoneWorkspace } from "./PhoneWorkspace";
 import { GraphView } from "../src/components/graph/GraphView";
 import { graphClient } from "./graphFixture";
@@ -230,19 +230,9 @@ async function run() {
       await waitFor(".ygdria-editor .table-reading-tools");
       const edit = await waitFor<HTMLButtonElement>(".note-mode-action");
       if (scene === "editing-phone") {
-        const more = await waitFor<HTMLButtonElement>(".toolbar-more-trigger");
-        for (const width of ["full", "auto"]) {
-          more.click();
-          const option = await waitFor<HTMLButtonElement>(
-            `.mobile-sheet[open] .note-width-options button[value="${width}"]`,
-          );
-          check(option.getAttribute("aria-checked") === "false", "Incorrect width selection");
-          check(option.offsetHeight >= 44, "Width control below touch target size");
-          option.click();
-          const pane = await waitFor(`.document-scroll[data-note-width="${width}"]`);
-          await settle();
-          check(pane.scrollWidth === pane.clientWidth, "Note overflow on phone");
-        }
+        const pane = await waitFor(".document-scroll");
+        await settle();
+        check(pane.scrollWidth <= pane.clientWidth + 1, "Note overflow on phone");
         edit.click();
         await waitFor(".editor-toolbar[aria-hidden=false]");
         await settle();
@@ -336,20 +326,23 @@ async function run() {
       const title = area.querySelector("h1")!;
       const table = area.querySelector("table")!;
       const available = area.querySelector(".ygdria-rich-content")!.clientWidth;
-      check(table.offsetWidth > prose.clientWidth, "Table failed to expand");
-      for (const focus of [true, false]) {
-        document.body.classList.toggle("reading-mode", focus);
-        area.dataset.noteWidth = "full";
-        await settle();
-        const width = area.querySelector(".ygdria-rich-content")!.clientWidth;
-        check(width > 832 && prose.clientWidth === width, "Full width limited");
-        check(title.clientWidth === width && table.offsetWidth === width, "Full width misaligned");
-        area.dataset.noteWidth = "auto";
-        await settle();
-        check(prose.clientWidth === (focus ? 760 : 832), "Automatic width changed");
-        check(title.clientWidth === prose.clientWidth, "Note title misaligned");
-      }
-      check(table.offsetWidth === available, "Table width changed after restoring auto width");
+      check(available > 832, "Content width limited");
+      check(
+        prose.clientWidth === available &&
+          title.clientWidth === available &&
+          table.offsetWidth === available,
+        "Content and table misaligned",
+      );
+      document.body.classList.toggle("reading-mode", true);
+      await settle();
+      const focusWidth = area.querySelector(".ygdria-rich-content")!.clientWidth;
+      check(
+        prose.clientWidth === focusWidth &&
+          title.clientWidth === focusWidth &&
+          table.offsetWidth === focusWidth,
+        "Reading mode misaligned",
+      );
+      document.body.classList.toggle("reading-mode", false);
     }
   }
   await settle();

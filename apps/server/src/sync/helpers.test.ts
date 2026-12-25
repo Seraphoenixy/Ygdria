@@ -1,11 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
-import {
-  applyMigrations,
-  createDatabase,
-  getCoalescedChangesSince,
-  readAttachmentIds,
-} from "@ygdria/database";
-import { NoteService, RelationService } from "@ygdria/domain";
+import { applySyncChanges, createNoteService } from "@ygdria/application";
 import {
   CALENDAR_NOTE_ID,
   CALENDAR_PLACEMENT_ID,
@@ -13,12 +6,40 @@ import {
   SYSTEM_ROOT_PLACEMENT_ID,
   SYSTEM_TRASH_NOTE_ID,
   SYSTEM_TRASH_PLACEMENT_ID,
-} from "@ygdria/shared";
+} from "@ygdria/contracts";
 import {
-  fullSnapshotChanges,
-  applySyncChanges,
-  resolveChangeEntities,
-} from "./helpers.js";
+  applyMigrations,
+  createDatabase,
+  getCoalescedChangesSince,
+  notebook,
+  readAttachmentIds,
+  RelationService,
+} from "@ygdria/database";
+import { fullSnapshotChanges, resolveChangeEntities, syncWriter } from "@ygdria/database/sync";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+it("登记对端归属失败时回滚已接纳的对象", () => {
+  const source = freshDb(),
+    target = freshDb();
+  try {
+    const note = createNoteService(notebook(source.sqlite)).create({ title: "source" });
+    const batch = resolveChangeEntities(
+      source.sqlite,
+      "",
+      getCoalescedChangesSince(source.sqlite, 0),
+    );
+    target.sqlite.exec(
+      "CREATE TRIGGER fail_peer BEFORE INSERT ON sync_peer_objects BEGIN SELECT RAISE(ABORT,'peer failure'); END",
+    );
+    expect(() =>
+      applySyncChanges(syncWriter(target.sqlite), batch, false, undefined, "remote"),
+    ).toThrow("peer failure");
+    expect(createNoteService(notebook(target.sqlite)).get(note.id)).toBeNull();
+  } finally {
+    source.sqlite.close();
+    target.sqlite.close();
+  }
+});
 
 function freshDb() {
   const store = createDatabase(":memory:");
@@ -34,16 +55,24 @@ describe("sync attachment references", () => {
   it("returns the same attachment references when sync omits note payloads", () => {
     const db = freshDb();
     try {
-      const note = new NoteService(db).create({
+      const note = createNoteService(notebook(db.sqlite)).create({
         title: "Image",
-        content: { type: "doc", content: [
-          { type: "image", attrs: { src: "/api/v1/attachments/" + IMAGE_ID } },
-        ] },
+        content: {
+          type: "doc",
+          content: [{ type: "image", attrs: { src: "/api/v1/attachments/" + IMAGE_ID } }],
+        },
       });
-      const change = { id: 1, entityId: note.id, entityType: "note", changeKind: "updated", createdAt: 1 };
+      const change = {
+        id: 1,
+        entityId: note.id,
+        entityType: "note",
+        changeKind: "updated",
+        createdAt: 1,
+      };
       const read = (full: boolean) => resolveChangeEntities(db.sqlite, "", [change], full)[0].data!;
       expect(read(false).attachmentRefs).toEqual([]);
-      db.sqlite.prepare("INSERT INTO attachments VALUES (?,?,?,?,?,?,?)")
+      db.sqlite
+        .prepare("INSERT INTO attachments VALUES (?,?,?,?,?,?,?)")
         .run(IMAGE_ID, "a.png", "image/png", 1, "attachments/a", "hash", 0);
       const { contentData, plainText, ...metadata } = read(true);
       expect(contentData).toBeTruthy();
@@ -68,9 +97,9 @@ describe("sync attachment references", () => {
       ],
     };
 
-    expect(
-      readAttachmentIds(Buffer.from(JSON.stringify(document)), "identity"),
-    ).toEqual(new Set([IMAGE_ID]));
+    expect(readAttachmentIds(Buffer.from(JSON.stringify(document)), "identity")).toEqual(
+      new Set([IMAGE_ID]),
+    );
   });
 });
 
@@ -96,7 +125,7 @@ function sync(
   // endpoint does, so creations actually materialize on the receiver.
   const resolved = resolveChangeEntities(peerA.sqlite, "", raw, true);
   applySyncChanges(
-    peerB.sqlite,
+    syncWriter(peerB.sqlite),
     resolved.map((c) => ({
       changeId: c.changeId,
       entityType: c.entityType,
@@ -113,8 +142,8 @@ describe("cross-device purge propagation", () => {
   it("uses one calendar day when two desktops create it before syncing", () => {
     const peerA = freshDb();
     const peerB = freshDb();
-    const dayA = new NoteService(peerA).ensureTodayNote();
-    const dayB = new NoteService(peerB).ensureTodayNote();
+    const dayA = createNoteService(notebook(peerA.sqlite)).ensureTodayNote();
+    const dayB = createNoteService(notebook(peerB.sqlite)).ensureTodayNote();
 
     // Both peers were offline while creating the hierarchy. Stable calendar
     // IDs make their independently-created year/month/day nodes converge.
@@ -135,7 +164,7 @@ describe("cross-device purge propagation", () => {
   it("treats a repeated latest note snapshot as an idempotent sync retry", () => {
     const peerA = freshDb();
     const peerB = freshDb();
-    const notesA = new NoteService(peerA);
+    const notesA = createNoteService(notebook(peerA.sqlite));
     const note = notesA.create({ title: "Draft" });
     notesA.update(note.id, { title: "Saved", expectedVersion: note.version });
 
@@ -154,7 +183,7 @@ describe("cross-device purge propagation", () => {
       createdAt: number;
     }>;
     const resolved = resolveChangeEntities(peerA.sqlite, "", raw, true);
-    const result = applySyncChanges(peerB.sqlite, resolved, false);
+    const result = applySyncChanges(syncWriter(peerB.sqlite), resolved, false);
 
     expect(result.rejected).toEqual([]);
     expect(
@@ -166,31 +195,44 @@ describe("cross-device purge propagation", () => {
   it("only reports older note snapshots that differ in user-visible state", () => {
     const source = freshDb();
     const destination = freshDb();
-    const note = new NoteService(source).create({ title: "Shared note" });
+    const note = createNoteService(notebook(source.sqlite)).create({ title: "Shared note" });
     sync(source, destination, { id: 0 });
     destination.sqlite
       .prepare("UPDATE notes SET version=9,updated_at=updated_at+100,properties_json=? WHERE id=?")
       .run('{"tags":["shared"],"codeLanguage":"text"}', note.id);
-    source.sqlite.prepare("UPDATE notes SET properties_json=? WHERE id=?")
+    source.sqlite
+      .prepare("UPDATE notes SET properties_json=? WHERE id=?")
       .run('{"codeLanguage":"text","tags":["shared"]}', note.id);
-    const snapshot = resolveChangeEntities(source.sqlite, "", getCoalescedChangesSince(source.sqlite, 0))
-      .find((change) => change.entityId === note.id && change.entityType === "note")!;
+    const snapshot = resolveChangeEntities(
+      source.sqlite,
+      "",
+      getCoalescedChangesSince(source.sqlite, 0),
+    ).find((change) => change.entityId === note.id && change.entityType === "note")!;
 
-    expect(applySyncChanges(destination.sqlite, [snapshot], false)).toEqual({
-      applied: 0, rejected: [],
+    expect(applySyncChanges(syncWriter(destination.sqlite), [snapshot], false)).toEqual({
+      applied: 0,
+      rejected: [],
     });
-    expect(applySyncChanges(destination.sqlite, [
-      { ...snapshot, data: { ...snapshot.data, title: "Different title" } },
-    ], false).rejected).toMatchObject([{ entityId: note.id, localVersion: 9 }]);
-    expect(applySyncChanges(destination.sqlite, [
-      { ...snapshot, data: { ...snapshot.data, propertiesJson: '{"tags":["different"]}' } },
-    ], false).rejected).toMatchObject([{ entityId: note.id, localVersion: 9 }]);
+    expect(
+      applySyncChanges(
+        syncWriter(destination.sqlite),
+        [{ ...snapshot, data: { ...snapshot.data, title: "Different title" } }],
+        false,
+      ).rejected,
+    ).toMatchObject([{ entityId: note.id, localVersion: 9 }]);
+    expect(
+      applySyncChanges(
+        syncWriter(destination.sqlite),
+        [{ ...snapshot, data: { ...snapshot.data, propertiesJson: '{"tags":["different"]}' } }],
+        false,
+      ).rejected,
+    ).toMatchObject([{ entityId: note.id, localVersion: 9 }]);
   });
 
   it("hard-deletes a locally-trashed note when the peer purges its trash", () => {
     const peerA = freshDb();
     const peerB = freshDb();
-    const notesA = new NoteService(peerA);
+    const notesA = createNoteService(notebook(peerA.sqlite));
     const cursor = { id: 0 };
 
     // Real incremental sync: A creates -> B gets it, A trashes -> B trashes it.
@@ -223,8 +265,8 @@ describe("cross-device purge propagation", () => {
   it("keeps an active (restored) note recoverable instead of hard-deleting on a peer deletion", () => {
     const peerA = freshDb();
     const peerB = freshDb();
-    const notesA = new NoteService(peerA);
-    const notesB = new NoteService(peerB);
+    const notesA = createNoteService(notebook(peerA.sqlite));
+    const notesB = createNoteService(notebook(peerB.sqlite));
     const cursor = { id: 0 };
 
     const note = notesA.create({ title: "Conflict" });
@@ -250,7 +292,7 @@ describe("cross-device purge propagation", () => {
   it("removes the trashed note's former tree positions on the peer", () => {
     const peerA = freshDb();
     const peerB = freshDb();
-    const notesA = new NoteService(peerA);
+    const notesA = createNoteService(notebook(peerA.sqlite));
     const cursor = { id: 0 };
 
     const note = notesA.create({ title: "Trashed note" });
@@ -291,7 +333,7 @@ describe("cross-device purge propagation", () => {
   it("restores a trashed note on the peer without leaving stale placements", () => {
     const peerA = freshDb();
     const peerB = freshDb();
-    const notesA = new NoteService(peerA);
+    const notesA = createNoteService(notebook(peerA.sqlite));
     const cursor = { id: 0 };
 
     const note = notesA.create({ title: "Restore me" });
@@ -326,7 +368,7 @@ describe("atomic sibling-order sync", () => {
   it("moves placements to a different parent on the peer", () => {
     const peerA = freshDb();
     const peerB = freshDb();
-    const notesA = new NoteService(peerA);
+    const notesA = createNoteService(notebook(peerA.sqlite));
     const cursor = { id: 0 };
     const parent = notesA.create({ title: "Parent" });
     const firstChild = notesA.create({ title: "First child" });
@@ -360,7 +402,7 @@ describe("atomic sibling-order sync", () => {
   it("converges every sibling after a desktop-style reorder", () => {
     const peerA = freshDb();
     const peerB = freshDb();
-    const notesA = new NoteService(peerA);
+    const notesA = createNoteService(notebook(peerA.sqlite));
     const cursor = { id: 0 };
     const a = notesA.create({ title: "A" });
     const b = notesA.create({ title: "B" });
@@ -406,7 +448,7 @@ describe("cross-device attachment deletion", () => {
     insertAttachment(peerB, ORPHAN_ID, "attachments/orphan");
 
     applySyncChanges(
-      peerB.sqlite,
+      syncWriter(peerB.sqlite),
       [
         {
           changeId: 1,
@@ -431,7 +473,7 @@ describe("cross-device attachment deletion", () => {
     const peer = freshDb();
     try {
       insertAttachment(peer, ORPHAN_ID, "attachments/orphan");
-      const notes = new NoteService(peer);
+      const notes = createNoteService(notebook(peer.sqlite));
       const note = notes.create({ title: "Attachment in trash" });
       notes.remove(note.id);
       const content = JSON.stringify({
@@ -442,7 +484,7 @@ describe("cross-device attachment deletion", () => {
         .prepare("UPDATE notes SET content_data=?,content_codec='identity' WHERE id=?")
         .run(Buffer.from(content), note.id);
       applySyncChanges(
-        peer.sqlite,
+        syncWriter(peer.sqlite),
         [
           {
             changeId: 1,
@@ -471,7 +513,7 @@ describe("cross-device attachment deletion", () => {
 
   it("retains a still-referenced attachment despite a peer deletion change", () => {
     const peerB = freshDb();
-    const notesB = new NoteService(peerB);
+    const notesB = createNoteService(notebook(peerB.sqlite));
     const note = notesB.create({ title: "Keeps its attachment" });
     insertAttachment(peerB, KEEP_ID, "attachments/keep");
 
@@ -485,7 +527,7 @@ describe("cross-device attachment deletion", () => {
       .run(Buffer.from(content), "identity", `sha256:${KEEP_ID}`, note.id);
 
     applySyncChanges(
-      peerB.sqlite,
+      syncWriter(peerB.sqlite),
       [
         {
           changeId: 1,
@@ -508,16 +550,18 @@ describe("cross-device body links", () => {
   it("rebuilds backlinks from synced documents and ignores legacy relation events", () => {
     const peerA = freshDb();
     const peerB = freshDb();
-    const notes = new NoteService(peerA);
+    const notes = createNoteService(notebook(peerA.sqlite));
     const target = notes.create({ title: "Target" });
     const source = notes.create({
       title: "Source",
       content: {
         type: "doc",
-        content: [{
-          type: "paragraph",
-          content: [{ type: "noteReference", attrs: { noteId: target.id, title: "Target" } }],
-        }],
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "noteReference", attrs: { noteId: target.id, title: "Target" } }],
+          },
+        ],
       },
     });
     const cursor = { id: 0 };
@@ -525,13 +569,24 @@ describe("cross-device body links", () => {
     const links = new RelationService(peerB);
     expect(links.listRelations(target.id).backlinks).toMatchObject([{ noteId: source.id }]);
     const legacy = {
-      changeId: 1, entityType: "relation", entityId: "retired", changeKind: "created",
-      createdAt: 1, data: { id: "retired", sourceNoteId: target.id, targetNoteId: source.id,
-        relationType: "uses", createdAt: 1 },
+      changeId: 1,
+      entityType: "relation",
+      entityId: "retired",
+      changeKind: "created",
+      createdAt: 1,
+      data: {
+        id: "retired",
+        sourceNoteId: target.id,
+        targetNoteId: source.id,
+        relationType: "uses",
+        createdAt: 1,
+      },
     };
-    expect(applySyncChanges(peerB.sqlite, [legacy]).applied).toBe(0);
+    expect(applySyncChanges(syncWriter(peerB.sqlite), [legacy]).applied).toBe(0);
     expect(links.graph().edges).toEqual([{ source: source.id, target: target.id, kind: "link" }]);
-    expect(fullSnapshotChanges(peerB.sqlite).some((row) => row.entityType === "relation")).toBe(false);
+    expect(fullSnapshotChanges(peerB.sqlite).some((row) => row.entityType === "relation")).toBe(
+      false,
+    );
     notes.update(source.id, {
       content: { type: "doc", content: [{ type: "paragraph" }] },
       expectedVersion: source.version,
@@ -567,7 +622,7 @@ describe("soft-deleted note sync", () => {
   it("transfers a note first seen in trash and keeps repeated delivery recoverable", () => {
     const a = freshDb();
     const b = freshDb();
-    const service = new NoteService(a);
+    const service = createNoteService(notebook(a.sqlite));
     const note = service.create({ title: "Recoverable" });
     service.remove(note.id);
     sync(a, b, { id: 0 });
@@ -582,7 +637,7 @@ describe("soft-deleted note sync", () => {
     const a = freshDb();
     const b = freshDb();
     const empty = freshDb();
-    const service = new NoteService(a);
+    const service = createNoteService(notebook(a.sqlite));
     const note = service.create({ title: "Recoverable" });
     sync(a, b, { id: 0 });
     service.remove(note.id);
@@ -590,7 +645,7 @@ describe("soft-deleted note sync", () => {
     const changes = resolveChangeEntities(a.sqlite, "", fullSnapshotChanges(a.sqlite), true);
     expect(changes.find((c) => c.entityId === note.id)?.data?.deletedAt).toBeTypeOf("number");
     for (const target of [b, empty]) {
-      applySyncChanges(target.sqlite, changes, false);
+      applySyncChanges(syncWriter(target.sqlite), changes, false);
       expect(read(target, note.id)).toEqual(read(a, note.id));
       assertTrash(target, note.id);
     }
@@ -599,7 +654,7 @@ describe("soft-deleted note sync", () => {
   it("does not replace a newer local restore with an older trash state", () => {
     const a = freshDb();
     const b = freshDb();
-    const service = new NoteService(a);
+    const service = createNoteService(notebook(a.sqlite));
     const note = service.create({ title: "Recoverable" });
     sync(a, b, { id: 0 });
     service.remove(note.id);
@@ -607,7 +662,7 @@ describe("soft-deleted note sync", () => {
     b.sqlite
       .prepare("UPDATE notes SET updated_at=?,deleted_at=NULL WHERE id=?")
       .run(Date.now() + 10000, note.id);
-    applySyncChanges(b.sqlite, changes, false);
+    applySyncChanges(syncWriter(b.sqlite), changes, false);
     expect((read(b, note.id) as { deletedAt: number | null }).deletedAt).toBeNull();
   });
 });
@@ -629,24 +684,26 @@ describe("LWW clock arbitration", () => {
     source.sqlite
       .prepare("UPDATE notes SET title='Remote root' WHERE id=?")
       .run(SYSTEM_ROOT_NOTE_ID);
-    const changes = resolveChangeEntities(source.sqlite, "", fullSnapshotChanges(source.sqlite), true)
-      .filter((change) =>
-        [SYSTEM_ROOT_NOTE_ID, SYSTEM_TRASH_NOTE_ID, CALENDAR_NOTE_ID].includes(change.entityId),
-      );
+    const changes = resolveChangeEntities(
+      source.sqlite,
+      "",
+      fullSnapshotChanges(source.sqlite),
+      true,
+    ).filter((change) =>
+      [SYSTEM_ROOT_NOTE_ID, SYSTEM_TRASH_NOTE_ID, CALENDAR_NOTE_ID].includes(change.entityId),
+    );
     expect(changes).toHaveLength(3);
-    const result = applySyncChanges(target.sqlite, changes, false);
+    const result = applySyncChanges(syncWriter(target.sqlite), changes, false);
     expect(result.rejected).toEqual([]);
     expect(
-      target.sqlite
-        .prepare("SELECT title FROM notes WHERE id=?")
-        .get(SYSTEM_ROOT_NOTE_ID),
+      target.sqlite.prepare("SELECT title FROM notes WHERE id=?").get(SYSTEM_ROOT_NOTE_ID),
     ).toEqual({ title: "Root" });
   });
 
   it("caps incoming records that claim to be from the future", () => {
     const a = freshDb();
     const b = freshDb();
-    const service = new NoteService(a);
+    const service = createNoteService(notebook(a.sqlite));
     const note = service.create({ title: "Time traveller" });
     // The sending device's clock runs a year ahead.
     const future = Date.now() + 365 * 24 * 60 * 60 * 1000;
@@ -660,7 +717,7 @@ describe("LWW clock arbitration", () => {
       [{ id: 1, entityType: "note", entityId: note.id, changeKind: "updated", createdAt: future }],
       true,
     );
-    applySyncChanges(b.sqlite, [change], false);
+    applySyncChanges(syncWriter(b.sqlite), [change], false);
 
     const stored = b.sqlite.prepare("SELECT updated_at FROM notes WHERE id=?").get(note.id) as {
       updated_at: number;
@@ -687,7 +744,7 @@ describe("LWW clock arbitration", () => {
       ],
       true,
     );
-    applySyncChanges(b.sqlite, [later], false);
+    applySyncChanges(syncWriter(b.sqlite), [later], false);
     const title = b.sqlite.prepare("SELECT title FROM notes WHERE id=?").get(note.id) as {
       title: string;
     };
@@ -699,7 +756,7 @@ describe("incremental tree dependencies", () => {
   it("syncs a child moved into a new folder whose latest change was reordered later", () => {
     const source = freshDb(),
       target = freshDb();
-    const notes = new NoteService(source);
+    const notes = createNoteService(notebook(source.sqlite));
     try {
       const child = notes.create({ title: "existing child" });
       const childPlacement = notes.tree().find((p) => p.noteId === child.id)!.placementId;
@@ -717,7 +774,7 @@ describe("incremental tree dependencies", () => {
       expect(changes.findIndex((c) => c.entityId === childPlacement)).toBeLessThan(
         changes.findIndex((c) => c.entityId === folderPlacement),
       );
-      expect(() => applySyncChanges(target.sqlite, changes, false)).not.toThrow();
+      expect(() => applySyncChanges(syncWriter(target.sqlite), changes, false)).not.toThrow();
       expect(
         target.sqlite
           .prepare("SELECT parent_placement_id parent FROM placements WHERE id=?")
@@ -734,7 +791,7 @@ describe("incremental tree dependencies", () => {
     const server = freshDb();
     const client = freshDb();
     try {
-      const serverNotes = new NoteService(server);
+      const serverNotes = createNoteService(notebook(server.sqlite));
       const created = serverNotes.create({ title: "From server" });
       // Exercise the update of both system placements and unindexed system notes.
       const newerAt = Date.now() + 10_000;
@@ -750,7 +807,7 @@ describe("incremental tree dependencies", () => {
         fullSnapshotChanges(server.sqlite),
         true,
       );
-      expect(() => applySyncChanges(client.sqlite, snapshot, false)).not.toThrow();
+      expect(() => applySyncChanges(syncWriter(client.sqlite), snapshot, false)).not.toThrow();
       const noteRow = client.sqlite
         .prepare("SELECT title FROM notes WHERE id=?")
         .get(created.id) as { title: string } | undefined;

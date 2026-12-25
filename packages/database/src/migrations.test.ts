@@ -1,12 +1,133 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { applyMigrations } from "./migrations.js";
+import { applyMigrations, verifySchema } from "./migrations/index.js";
 
 function createDb() {
   return new Database(":memory:");
 }
 
+const trashCheckV26 = {
+  description: "记录当前知识库上次完成回收站检查的时间",
+  checksum: "be347f4fad731c1c",
+};
+
+function existingV26(trashCheck: boolean) {
+  const sqlite = createDb();
+  applyMigrations(sqlite);
+  sqlite.exec(`
+    DELETE FROM schema_migrations WHERE version>26;
+    UPDATE maintenance_policy SET revision_limit=8, trash_retention_ms=0, last_daily_cleanup_at=123456;
+  `);
+  if (trashCheck) {
+    sqlite.exec(`
+      ALTER TABLE maintenance_policy RENAME COLUMN last_daily_cleanup_at TO last_trash_check_at;
+      ALTER TABLE maintenance_policy ADD COLUMN attachment_retention_ms integer NOT NULL DEFAULT 0;
+      UPDATE maintenance_policy SET attachment_retention_ms=2000;
+    `);
+    sqlite
+      .prepare("UPDATE schema_migrations SET description=?, checksum=? WHERE version=26")
+      .run(trashCheckV26.description, trashCheckV26.checksum);
+  }
+  return sqlite;
+}
+
 describe("migration integrity", () => {
+  it.each([true, false])(
+    "两种 v26 记录升级后保留策略、清理时间和原迁移记录，旧回收站结构为 %s",
+    (trashCheck) => {
+      const sqlite = existingV26(trashCheck);
+      try {
+        const history = () =>
+          sqlite.prepare("SELECT * FROM schema_migrations WHERE version=26").get();
+        const before = history();
+        expect(() => verifySchema(sqlite)).toThrow(/v27/);
+        applyMigrations(sqlite);
+        applyMigrations(sqlite);
+        verifySchema(sqlite);
+        expect(history()).toEqual(before);
+        expect(sqlite.prepare("SELECT * FROM maintenance_policy").get()).toEqual({
+          id: 1,
+          revision_limit: 8,
+          trash_retention_ms: 0,
+          last_daily_cleanup_at: 123456,
+        });
+      } finally {
+        sqlite.close();
+      }
+    },
+  );
+
+  it("拒绝未知的 v26 校验值，不能将其登记为 v27", () => {
+    const sqlite = existingV26(true);
+    try {
+      sqlite.exec("UPDATE schema_migrations SET checksum='unknown' WHERE version=26");
+      expect(() => applyMigrations(sqlite)).toThrow(/v26.*checksum mismatch/);
+      expect(() => verifySchema(sqlite)).toThrow(/v26/);
+      expect(
+        sqlite.prepare("SELECT 1 FROM schema_migrations WHERE version=27").get(),
+      ).toBeUndefined();
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("不能用旧校验值冒充其他版本或未识别的 v26 记录", () => {
+    const sqlite = existingV26(true);
+    try {
+      sqlite.exec("UPDATE schema_migrations SET description='unexpected' WHERE version=26");
+      expect(() => applyMigrations(sqlite)).toThrow(/v26.*checksum mismatch/);
+      sqlite
+        .prepare("UPDATE schema_migrations SET checksum=? WHERE version=25")
+        .run(trashCheckV26.checksum);
+      expect(() => applyMigrations(sqlite)).toThrow(/v25.*checksum mismatch/);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it.each([true, false])("拒绝与 v26 记录不符的策略表，旧回收站结构为 %s", (trashCheck) => {
+    const sqlite = existingV26(trashCheck);
+    try {
+      sqlite.exec(
+        trashCheck
+          ? "ALTER TABLE maintenance_policy ADD COLUMN last_daily_cleanup_at integer"
+          : "ALTER TABLE maintenance_policy ADD COLUMN last_trash_check_at integer",
+      );
+      const policy = () => sqlite.prepare("SELECT * FROM maintenance_policy").get();
+      const before = policy();
+      expect(() => applyMigrations(sqlite)).toThrow(/maintenance_policy/);
+      expect(policy()).toEqual(before);
+      expect(
+        sqlite.prepare("SELECT 1 FROM schema_migrations WHERE version=27").get(),
+      ).toBeUndefined();
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("升级后保留回收站和修订策略，移除附件期限", () => {
+    const sqlite = createDb();
+    try {
+      applyMigrations(sqlite);
+      sqlite.exec(`
+        DELETE FROM schema_migrations WHERE version>=26;
+        ALTER TABLE maintenance_policy DROP COLUMN last_daily_cleanup_at;
+        ALTER TABLE maintenance_policy ADD COLUMN attachment_retention_ms integer NOT NULL DEFAULT 0;
+        UPDATE maintenance_policy SET revision_limit=8, trash_retention_ms=0, attachment_retention_ms=2000;
+      `);
+      applyMigrations(sqlite);
+      applyMigrations(sqlite);
+      expect(sqlite.prepare("SELECT * FROM maintenance_policy").get()).toEqual({
+        id: 1,
+        revision_limit: 8,
+        trash_retention_ms: 0,
+        last_daily_cleanup_at: null,
+      });
+    } finally {
+      sqlite.close();
+    }
+  });
+
   it("backfills the Han index from v24 without changing content or sync history", () => {
     const sqlite = createDb();
     applyMigrations(sqlite);
@@ -29,8 +150,14 @@ describe("migration integrity", () => {
     applyMigrations(sqlite);
     applyMigrations(sqlite);
     expect(state()).toEqual(before);
-    expect(sqlite.prepare(`SELECT n.id FROM notes_han JOIN notes n ON n.rowid=notes_han.rowid
-      WHERE notes_han MATCH '软件 AND 审计'`).all()).toEqual([{ id: "active" }]);
+    expect(
+      sqlite
+        .prepare(
+          `SELECT n.id FROM notes_han JOIN notes n ON n.rowid=notes_han.rowid
+      WHERE notes_han MATCH '软件 AND 审计'`,
+        )
+        .all(),
+    ).toEqual([{ id: "active" }]);
     sqlite.close();
   });
 
@@ -51,14 +178,20 @@ describe("migration integrity", () => {
         .get(),
     ).toEqual({ value: "stable-v1" });
     expect(sqlite.prepare("SELECT COUNT(*) count FROM schema_migrations").get()).toEqual({
-      count: 14,
+      count: 17,
     });
   });
 
   it("retires manual edges without changing notes, body links or cursor numbering", () => {
     const sqlite = createDb();
     applyMigrations(sqlite);
-    expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE name IN ('relations','legacy_relations_v22')").all()).toEqual([]);
+    expect(
+      sqlite
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE name IN ('relations','legacy_relations_v22')",
+        )
+        .all(),
+    ).toEqual([]);
     sqlite.exec(`
       DELETE FROM schema_migrations WHERE version=23;
       CREATE TABLE relations(id TEXT,source_note_id TEXT,relation_type TEXT,target_note_id TEXT,created_at INTEGER);
@@ -67,15 +200,23 @@ describe("migration integrity", () => {
       INSERT INTO sync_change_log(entity_type,entity_id,change_kind,created_at)
         VALUES ('note','a','updated',1),('relation','edge','created',2);
     `);
-    const head = sqlite.prepare("SELECT seq FROM sqlite_sequence WHERE name='sync_change_log'").pluck();
+    const head = sqlite
+      .prepare("SELECT seq FROM sqlite_sequence WHERE name='sync_change_log'")
+      .pluck();
     const previous = head.get();
     const notes = sqlite.prepare("SELECT id,content_hash,version FROM notes ORDER BY id").all();
     applyMigrations(sqlite);
     applyMigrations(sqlite);
-    expect(sqlite.prepare("SELECT id,content_hash,version FROM notes ORDER BY id").all()).toEqual(notes);
-    expect(sqlite.prepare("SELECT * FROM legacy_relations_v22").all()).toMatchObject([{ id: "edge", relation_type: "uses" }]);
+    expect(sqlite.prepare("SELECT id,content_hash,version FROM notes ORDER BY id").all()).toEqual(
+      notes,
+    );
+    expect(sqlite.prepare("SELECT * FROM legacy_relations_v22").all()).toMatchObject([
+      { id: "edge", relation_type: "uses" },
+    ]);
     expect(sqlite.prepare("SELECT * FROM note_links WHERE target_note_id='b'").get()).toBeDefined();
-    expect(sqlite.prepare("SELECT 1 FROM sync_change_log WHERE entity_type='relation'").get()).toBeUndefined();
+    expect(
+      sqlite.prepare("SELECT 1 FROM sync_change_log WHERE entity_type='relation'").get(),
+    ).toBeUndefined();
     expect(sqlite.prepare("SELECT 1 FROM sync_change_log WHERE entity_id='a'").get()).toBeDefined();
     expect(head.get()).toBe(previous);
     sqlite.close();
@@ -116,7 +257,7 @@ describe("migration integrity", () => {
         .get("00000000-0000-4000-8000-000000000001"),
     ).toEqual({ title: "v11 data survives" });
     expect(sqlite.prepare("SELECT COUNT(*) count FROM schema_migrations").get()).toEqual({
-      count: 14,
+      count: 17,
     });
     expect(sqlite.prepare("PRAGMA table_info(sync_rebaseline_required)").all()).toContainEqual(
       expect.objectContaining({ name: "snapshot_max_change_id" }),

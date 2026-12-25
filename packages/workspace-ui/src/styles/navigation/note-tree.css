@@ -1,0 +1,127 @@
+@import "./tree-branch.css";
+
+.note-tree {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  padding: 1px 2px 16px;
+}
+.language-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: auto 3px 2px;
+  padding: 9px 7px 2px;
+  border-top: 1px solid #e6e6e9;
+  color: #6e7178;
+  font-size: 12px;
+}
+.language-picker span {
+  flex: 1;
+}
+.language-picker select {
+  max-width: 92px;
+  border: 0;
+  outline: 0;
+  color: #51545a;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.tree-item.multi-selected {
+  background: var(--color-accent-soft);
+}
+.tree-item[draggable="true"] {
+  cursor: grab;
+}
+.tree-item.dragging {
+  opacity: 0.45;
+}
+.tree-item.drop-before::before,
+.tree-item.drop-after::after {
+  position: absolute;
+  z-index: 3;
+  right: 4px;
+  left: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--color-accent);
+  content: "";
+}
+.tree-item.drop-before::before { top: -2px; }
+.tree-item.drop-after::after { bottom: -2px; }
+.tree-item.drop-inside {
+  background: #d7ebf9;
+  outline: 1px solid var(--color-accent);
+}
+.tree-label.clone-related {
+  font-weight: 650;
+}
+.tree-clone-mark {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  color: #7a7d85;
+  pointer-events: none;
+}
+.tree-add {
+  display: grid;
+  width: 25px;
+  height: 25px;
+  margin-right: 5px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--color-fg-muted);
+  opacity: 0;
+}
+.tree-item:hover .tree-add,
+.tree-item.active .tree-add {
+  opacity: 1;
+}
+.tree-add:hover {
+  background: #d1d2d5;
+}
+.tree-no-match {
+  padding: 16px 14px;
+  color: #888a90;
+  font-size: 0.9rem;
+}
+
+/* ── Focused subtree (hoisting) breadcrumb ─────────────────────────── */
+.tree-focus-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-2);
+  font-size: 0.82rem;
+}
+.tree-focus-bar .tree-focus-segment {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.tree-focus-bar .tree-focus-sep {
+  margin: 0 3px;
+  color: #9a9aa1;
+}
+.tree-focus-crumb {
+  max-width: 140px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  overflow: hidden;
+  color: var(--color-fg-muted);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-focus-crumb:hover:not(:disabled) {
+  background: var(--color-accent-soft);
+}
+.tree-focus-crumb.current {
+  color: var(--color-fg);
+  font-weight: 600;
+}

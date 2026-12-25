@@ -12,7 +12,7 @@ import {
   SYNC_TOMBSTONE_WARN_ROWS,
   type SyncMaintenanceStats,
   type SyncMaintenanceWarning,
-} from "@ygdria/shared";
+} from "@ygdria/contracts";
 import {
   activeSyncBoundary,
   compactUnobservedHistory,
@@ -20,7 +20,7 @@ import {
   expireInactivePeers,
 } from "./sync-change-log.js";
 
-// The report shape lives in @ygdria/shared so the HTTP client can describe the
+// The report shape lives in @ygdria/contracts so the HTTP client can describe the
 // status endpoint without pulling in SQLite. Re-exported here because this
 // module is where it is produced.
 export type { SyncMaintenanceStats, SyncMaintenanceWarning };

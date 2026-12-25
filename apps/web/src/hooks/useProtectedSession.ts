@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { YgdriaClient } from "@ygdria/api-client";
 import { Capacitor } from "@capacitor/core";
+import type { YgdriaClient } from "@ygdria/api-client";
+import { changeSubtreeProtection } from "@ygdria/client-core/protection";
 import {
   DEFAULT_PROTECTED_SESSION_TIMEOUT_MS,
   MIN_PROTECTED_SESSION_TIMEOUT_MS,
@@ -13,13 +13,13 @@ import {
   srpRegister,
   srpVerifyServer,
   type ProtectedPayload,
-  normalizeProtectedPayload,
-} from "../lib/client-crypto";
-import type { Locale } from "../lib/i18n";
-import { t } from "../lib/i18n";
-import { clearRemoteCredential } from "../lib/credentialStorage";
+} from "@ygdria/client-core/protection/client-crypto";
+import type { Locale } from "@ygdria/workspace-ui/i18n";
+import { t } from "@ygdria/workspace-ui/i18n";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { clearRemoteCredential } from "../platform/credentialStorage";
+import { treeIndex } from "@ygdria/client-core/tree";
 import type { TreePlacement } from "../types/workspace";
-import { treeIndex } from "../lib/tree-index";
 
 const SESSION_DEVICE_TOKEN_KEY = "ygdria.device-token";
 
@@ -44,9 +44,11 @@ export type PasswordDialogMode = "setup" | "unlock" | "change" | null;
 function collectSubtreeNoteIds(tree: TreePlacement[], rootNoteId: string): string[] {
   const { childrenByParent: byParent, byNoteId } = treeIndex(tree);
   const visited = new Set<string>();
+  const seenPlacements = new Set<string>();
   const queue = (byNoteId.get(rootNoteId) ?? []).filter((placement) => !placement.isSystem);
   for (const current of queue) {
-    if (visited.has(current.noteId)) continue;
+    if (seenPlacements.has(current.placementId)) continue;
+    seenPlacements.add(current.placementId);
     visited.add(current.noteId);
     for (const child of byParent.get(current.placementId) ?? []) queue.push(child);
   }
@@ -86,12 +88,19 @@ export function useProtectedSession({
   const [passwordDialog, setPasswordDialog] = useState<PasswordDialogMode>(null);
   const pendingProtectRef = useRef<{ rootNoteId: string; protect: boolean } | null>(null);
 
+  useEffect(() => {
+    if (protectedSession.timeoutMs !== session.timeoutMs)
+      session.setTimeoutMs(protectedSession.timeoutMs);
+  }, [protectedSession.timeoutMs, session]);
+
   // Fetch server session config on mount to initialise client-side session state
   useEffect(() => {
     if (deviceAccess !== "ready") return;
+    let cancelled = false;
     void client
       .protectedSession()
       .then((state) => {
+        if (cancelled) return;
         setProtectedSession((prev) => ({
           ...prev,
           configured: state.configured,
@@ -99,6 +108,7 @@ export function useProtectedSession({
         }));
       })
       .catch(() => undefined);
+    return () => { cancelled = true; };
   }, [client, deviceAccess]);
 
   // Auto-lock callback: when the client session locks, update UI state
@@ -117,13 +127,13 @@ export function useProtectedSession({
   // Decrypt protected note titles for the tree when the session is unlocked.
   useEffect(() => {
     if (!protectedSession.unlocked) {
-      setDecryptedTitles((titles) => titles.size ? new Map() : titles);
+      setDecryptedTitles((titles) => (titles.size ? new Map() : titles));
       return;
     }
     const placements = treeData ?? [];
     const protectedPlacements = placements.filter((p) => p.isProtected && p.contentJson);
     if (protectedPlacements.length === 0) {
-      setDecryptedTitles((titles) => titles.size ? new Map() : titles);
+      setDecryptedTitles((titles) => (titles.size ? new Map() : titles));
       return;
     }
     let cancelled = false;
@@ -156,25 +166,24 @@ export function useProtectedSession({
 
   const handleProtectedSessionTimeoutChange = useCallback(
     (minutes: number) => {
-      const timeoutMs =
-        Math.max(
-          Math.ceil(MIN_PROTECTED_SESSION_TIMEOUT_MS / 60_000),
-          Math.floor(minutes),
-        ) * 60_000;
-      session.setTimeoutMs(timeoutMs);
+      const timeoutMs = minutes * 60_000;
+      if (!Number.isSafeInteger(minutes) || !Number.isSafeInteger(timeoutMs) ||
+          timeoutMs < MIN_PROTECTED_SESSION_TIMEOUT_MS) return;
       void client
         .setProtectedSessionTimeout(timeoutMs)
         .then((result) =>
           setProtectedSession((current) => ({ ...current, timeoutMs: result.timeoutMs })),
-        );
+        ).catch((error: unknown) => showToast(String(error)));
     },
-    [client, session],
+    [client, showToast],
   );
 
   const handlePasswordSubmit = useCallback(
     async (password: string, currentPassword?: string) => {
       try {
         if (passwordDialog === "change") {
+          if (window.ygdria?.remote && (await window.ygdria.remote.status()).serverUrl)
+            throw new Error(t(locale, "changePasswordOnSite"));
           const config = await client.protectedSession();
           if (!currentPassword || !config.salt || !config.verifier)
             throw new Error("Session not configured on server");
@@ -186,7 +195,9 @@ export function useProtectedSession({
           >();
           for (const placement of treeData ?? []) {
             if (!placement.isProtected || protectedNotes.has(placement.noteId)) continue;
-            const protectedNote = await client.getNote(placement.noteId);
+            const protectedNote = placement.isTrashed
+              ? await client.getTrashedNote(placement.noteId)
+              : await client.getNote(placement.noteId);
             if (!protectedNote.contentCiphertext) continue;
             protectedNotes.set(placement.noteId, {
               payload: await currentSession.decrypt<ProtectedPayload>(
@@ -216,10 +227,7 @@ export function useProtectedSession({
             assertAuthConfigSupported(config);
             if (!config.accessSalt || !config.srpSalt)
               throw new Error(t(locale, "protectedNoMasterPassword"));
-            const accessSecret = await deriveAccessSecret(
-              currentPassword!,
-              config.accessSalt,
-            );
+            const accessSecret = await deriveAccessSecret(currentPassword!, config.accessSalt);
             const clientEphemeral = srpBeginLogin();
             const challenge = await client.srpLoginChallenge(clientEphemeral.public);
             const clientSession = srpDeriveClientSession(
@@ -250,14 +258,14 @@ export function useProtectedSession({
             reauthToken,
           );
           session.lock();
-          discardDeviceToken(client);
+          if (requiresDeviceAuth) discardDeviceToken(client);
           setProtectedSession((current) => ({
             ...current,
             configured: true,
             unlocked: false,
           }));
-          setPasswordDialog(null);
-          setDeviceAccess("login");
+          setPasswordDialog(requiresDeviceAuth ? null : "unlock");
+          if (requiresDeviceAuth) setDeviceAccess("login");
           refreshTree();
           return;
         } else if (passwordDialog === "setup") {
@@ -298,8 +306,8 @@ export function useProtectedSession({
           }
         } else {
           const config = await client.protectedSession();
-          if (!config.salt || !config.verifier)
-            throw new Error("Session not configured on server");
+          if (!config.salt || !config.verifier) throw new Error("Session not configured on server");
+          session.setTimeoutMs(config.timeoutMs);
           await session.unlock(password, config.salt, config.verifier);
         }
         setProtectedSession((current) => ({
@@ -329,52 +337,20 @@ export function useProtectedSession({
   const runProtectSubtree = useCallback(
     async (rootNoteId: string, protect: boolean) => {
       const ids = collectSubtreeNoteIds(treeData ?? [], rootNoteId);
-      let changed = 0;
-      const skipped: string[] = [];
-      for (const id of ids) {
-        let note: any;
-        try {
-          note = await client.getNote(id);
-        } catch {
-          continue;
-        }
-        if (note.isProtected === protect) continue;
-        if (note.deletedAt) continue;
-        try {
-          if (protect) {
-            const payload: ProtectedPayload = {
-              title: note.title,
-              content: note.content,
-              propertiesJson: JSON.stringify({
-                tags: note.tags,
-                codeLanguage: note.type === "code" ? note.codeLanguage : undefined,
-              }),
-            };
-            const ciphertext = await session.encrypt(payload);
-            const updated = await client.setProtected(id, { protected: true, contentCiphertext: ciphertext });
-            await publishExternalNoteUpdate(updated);
-          } else {
-            const payload = normalizeProtectedPayload(
-              await session.decrypt<ProtectedPayload>(note.contentCiphertext),
-            );
-            const unprotectInput = { protected: false as const, ...payload };
-            const updated = await client.setProtected(id, unprotectInput);
-            await publishExternalNoteUpdate(updated);
-          }
-          changed++;
-        } catch {
-          skipped.push(note.title || id);
-        }
-      }
+      const { changed, failed } = await changeSubtreeProtection(
+        ids,
+        protect,
+        client,
+        session,
+        publishExternalNoteUpdate,
+      );
       refreshTree();
       showToast(
-        protect
-          ? t(locale, "protectedSubtreeDone", { count: String(changed) })
-          : t(locale, "unprotectedSubtreeDone", { count: String(changed) }),
+        t(locale, protect ? "protectedSubtreeDone" : "unprotectedSubtreeDone", {
+          count: String(changed),
+          failed: String(failed),
+        }),
       );
-      if (skipped.length) {
-        showToast(t(locale, "protectedSubtreeSkipped", { count: String(skipped.length) }));
-      }
     },
     [client, session, treeData, locale, refreshTree, showToast, publishExternalNoteUpdate],
   );

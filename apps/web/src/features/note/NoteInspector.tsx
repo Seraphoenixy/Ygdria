@@ -1,9 +1,10 @@
+import { InspectorPanel } from "@ygdria/workspace-ui/InspectorPanel";
 import { Info, Clock3, ListTree } from "lucide-react";
-import { useId, type RefObject } from "react";
-import { NoteOutline } from "./NoteOutline";
+import { type RefObject } from "react";
+import { NoteOutline } from "@ygdria/workspace-ui/NoteOutline";
 import { useQuery } from "@tanstack/react-query";
 import type { YgdriaClient } from "@ygdria/api-client";
-import { t, type Locale } from "../../lib/i18n";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 import { RelationsPanel } from "./RelationsPanel";
 
 function formatBytes(bytes: number, locale: Locale) {
@@ -61,7 +62,6 @@ export function NoteInspector({
   openNote,
   openBacklink,
 }: NoteInspectorProps) {
-  const id = useId();
   const relations = useQuery({
     queryKey: ["relations", note.id],
     queryFn: () => client.listRelations(note.id),
@@ -78,128 +78,90 @@ export function NoteInspector({
     enabled: visible && tab === "info" && Boolean(placementId) && !editing,
   });
   return (
-    <aside className="note-inspector tabbed-inspector" aria-label={t(locale, "noteInfo")}>
-      <div className="inspector-tabs" role="tablist" aria-label={t(locale, "noteInfo")}>
-        {tabs.map((key, index) => (
-          <button
-            key={key}
-            id={`${id}-${key}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            aria-controls={`${id}-panel`}
-            tabIndex={tab === key ? 0 : -1}
-            onClick={() => onTabChange(key)}
-            onKeyDown={(event) => {
-              let next: number;
-              switch (event.key) {
-                case "ArrowLeft":
-                  next = (index + tabs.length - 1) % tabs.length;
-                  break;
-                case "ArrowRight":
-                  next = (index + 1) % tabs.length;
-                  break;
-                case "Home":
-                  next = 0;
-                  break;
-                case "End":
-                  next = tabs.length - 1;
-                  break;
-                default:
-                  return;
-              }
-              event.preventDefault();
-              onTabChange(tabs[next]);
-              document.getElementById(`${id}-${tabs[next]}`)?.focus();
-            }}
-          >
-            {t(locale, key)}
-            {key === "links" && linkCount > 0 && (
-              <span className="inspector-count" title={String(linkCount)}>
-                {linkCount > 99 ? "99+" : linkCount}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-      <div
-        key={tab}
-        className="inspector-body"
-        id={`${id}-panel`}
-        role="tabpanel"
-        aria-labelledby={`${id}-${tab}`}
-        tabIndex={0}
-      >
-        {tab === "outline" &&
-          (locked ? (
-            <p>{t(locale, "protectedNoteLocked")}</p>
-          ) : markdownView ? (
-            <p>{t(locale, "outlineMarkdown")}</p>
-          ) : (
-            <NoteOutline
-              documentScrollRef={documentScrollRef}
-              visible={visible && editorReady}
-              locale={locale}
-              onNavigate={onNavigate}
-            />
-          ))}
-        {tab === "links" && (
-          <RelationsPanel
-            relations={relations}
+    <InspectorPanel
+      tabs={tabs}
+      tab={tab}
+      onTabChange={onTabChange}
+      label={t(locale, "noteInfo")}
+      titleFor={(key) => (
+        <>
+          {t(locale, key)}
+          {key === "links" && linkCount > 0 && (
+            <span className="inspector-count" title={String(linkCount)}>
+              {linkCount > 99 ? "99+" : linkCount}
+            </span>
+          )}
+        </>
+      )}
+    >
+      {tab === "outline" &&
+        (locked ? (
+          <p>{t(locale, "protectedNoteLocked")}</p>
+        ) : markdownView ? (
+          <p>{t(locale, "outlineMarkdown")}</p>
+        ) : (
+          <NoteOutline
+            documentScrollRef={documentScrollRef}
+            visible={visible && editorReady}
             locale={locale}
-            openNote={(noteId) => {
-              openNote(noteId);
-              onNavigate();
-            }}
-            openBacklink={(sourceId, occurrence) => {
-              openBacklink(sourceId, occurrence);
-              onNavigate();
-            }}
+            onNavigate={onNavigate}
           />
-        )}
-        {tab === "info" && (
-          <>
+        ))}
+      {tab === "links" && (
+        <RelationsPanel
+          relations={relations}
+          locale={locale}
+          openNote={(noteId) => {
+            openNote(noteId);
+            onNavigate();
+          }}
+          openBacklink={(sourceId, occurrence) => {
+            openBacklink(sourceId, occurrence);
+            onNavigate();
+          }}
+        />
+      )}
+      {tab === "info" && (
+        <>
+          <section className="inspector-section">
+            <div className="inspector-label">
+              <Clock3 size={14} /> {t(locale, "created")}
+            </div>
+            <time>{new Date(note.createdAt).toLocaleString()}</time>
+          </section>
+          <section className="inspector-section">
+            <div className="inspector-label">
+              <Clock3 size={14} /> {t(locale, "updated")}
+            </div>
+            <time>{new Date(note.updatedAt).toLocaleString()}</time>
+          </section>
+          {!editing && size.data && (
             <section className="inspector-section">
               <div className="inspector-label">
-                <Clock3 size={14} /> {t(locale, "created")}
+                <Info size={14} /> {t(locale, "noteSize")}
               </div>
-              <time>{new Date(note.createdAt).toLocaleString()}</time>
-            </section>
-            <section className="inspector-section">
+              <p>
+                {t(locale, "logicalSize")}: {formatBytes(size.data.note.totalBytes, locale)}
+              </p>
+              <p>
+                {t(locale, "storedSize")}: {formatBytes(size.data.note.storedTotalBytes, locale)}
+              </p>
               <div className="inspector-label">
-                <Clock3 size={14} /> {t(locale, "updated")}
+                <ListTree size={14} /> {t(locale, "subtreeSize")}
               </div>
-              <time>{new Date(note.updatedAt).toLocaleString()}</time>
+              <p>
+                {t(locale, "logicalSize")}: {formatBytes(size.data.subtree.totalBytes, locale)}
+              </p>
+              <p>
+                {t(locale, "storedSize")}: {formatBytes(size.data.subtree.storedTotalBytes, locale)}
+              </p>
+              <p>{t(locale, "subtreeNotes", { count: String(size.data.subtree.noteCount) })}</p>
             </section>
-            {!editing && size.data && (
-              <section className="inspector-section">
-                <div className="inspector-label">
-                  <Info size={14} /> {t(locale, "noteSize")}
-                </div>
-                <p>
-                  {t(locale, "logicalSize")}: {formatBytes(size.data.note.totalBytes, locale)}
-                </p>
-                <p>
-                  {t(locale, "storedSize")}: {formatBytes(size.data.note.storedTotalBytes, locale)}
-                </p>
-                <div className="inspector-label">
-                  <ListTree size={14} /> {t(locale, "subtreeSize")}
-                </div>
-                <p>
-                  {t(locale, "logicalSize")}: {formatBytes(size.data.subtree.totalBytes, locale)}
-                </p>
-                <p>
-                  {t(locale, "storedSize")}:{" "}
-                  {formatBytes(size.data.subtree.storedTotalBytes, locale)}
-                </p>
-                <p>{t(locale, "subtreeNotes", { count: String(size.data.subtree.noteCount) })}</p>
-              </section>
-            )}
-            {size.isLoading && <p role="status">{t(locale, "loading")}</p>}
-            {size.isError && <p role="alert">{t(locale, "sizeLoadFailed")}</p>}
-          </>
-        )}
-      </div>
-    </aside>
+          )}
+          {size.isLoading && <p role="status">{t(locale, "loading")}</p>}
+          {size.isError && <p role="alert">{t(locale, "sizeLoadFailed")}</p>}
+        </>
+      )}
+    </InspectorPanel>
   );
 }

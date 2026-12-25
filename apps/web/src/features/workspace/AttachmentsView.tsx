@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Image, FileText, File, Music, Video, Trash2, X } from "lucide-react";
-import { t, type Locale } from "../../lib/i18n";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 
 export interface AttachmentItem {
   id: string;

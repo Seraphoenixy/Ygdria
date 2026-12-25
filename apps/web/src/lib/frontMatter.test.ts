@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseFrontMatter } from "./frontMatter.js";
+import { parseFrontMatter } from "@ygdria/client-core/transfer/frontMatter";
 
 describe("parseFrontMatter", () => {
   it("returns the input untouched when no fence is present", () => {

@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Editor, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
-import { markdownToTiptap } from "./markdown.js";
+import { markdownToTiptap } from "@ygdria/document/markdown";
 import { NoteReference } from "./NoteReference.js";
 import { YgdriaEditor } from "./YgdriaEditor.js";
 import { StaticDocument } from "./renderer.js";
@@ -51,6 +51,46 @@ describe("note reference navigation", () => {
     await activate(true);
     expect(navigate.mock.calls).toEqual([["target-id"], ["target-id"]]);
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each(["editor", "preview"])("keeps footnotes and masks local to the %s", async (mode) => {
+    const note = markdownToTiptap(
+      'Body[^a] and <span data-ygdria-redacted>hidden</span>.\n\n[^a]: **Detail**',
+    ).document;
+    const save = vi.fn();
+    await mount(mode === "editor" ? <YgdriaEditor content={note} readOnly onSave={save} /> : <StaticDocument document={note} />);
+    save.mockClear();
+    const ref = host.querySelector<HTMLElement>(".ygdria-footnote-ref")!;
+    const def = host.querySelector<HTMLElement>(".ygdria-footnote-def")!;
+    const mask = host.querySelector<HTMLElement>("[data-ygdria-redacted]")!;
+    ref.scrollIntoView = vi.fn();
+    def.scrollIntoView = vi.fn();
+    expect(def.querySelector("strong")?.textContent).toBe("Detail");
+    await act(async () => mask.click());
+    expect(mask.classList.contains("is-revealed")).toBe(true);
+    await act(async () => ref.click());
+    expect(mask.classList.contains("is-revealed")).toBe(false);
+    expect(def.scrollIntoView).toHaveBeenCalledOnce();
+    await act(async () => def.querySelector("button")!.click());
+    expect(ref.scrollIntoView).toHaveBeenCalledOnce();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("measures static preview tables and retains a single column group after a resize", async () => {
+    const auto = markdownToTiptap("| A | Description |\n|---|---|\n| a | b |").document;
+    const fixed = markdownToTiptap(
+      '<table><tr><th data-colwidth="120">A</th><th data-colwidth="240">B</th></tr></table>',
+    ).document;
+    await mount(<StaticDocument document={auto} />);
+    const widths = () => Array.from(host.querySelectorAll("col"), (col) => col.style.width);
+    expect(widths()).toHaveLength(2);
+    expect(widths()[0]).toBe("64px");
+    await act(async () => root!.render(<StaticDocument document={fixed} />));
+    expect(widths()).toEqual(["120px", "240px"]);
+    expect(host.querySelector("table")!.style.width).toBe("360px");
+    await act(async () => root!.render(<StaticDocument document={auto} />));
+    expect(widths()).toHaveLength(2);
+    expect(widths()[0]).toBe("64px");
   });
 
   it("uses the current navigation callback after rerendering", async () => {

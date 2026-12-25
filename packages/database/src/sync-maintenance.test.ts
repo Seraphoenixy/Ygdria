@@ -14,8 +14,8 @@ import {
   STORAGE_CLEANUP_JOB_FAILURE_ATTEMPTS,
   STORAGE_CLEANUP_JOB_WARN_PENDING,
   SYNC_CHANGE_LOG_WARN_ROWS,
-} from "@ygdria/shared";
-import { applyMigrations } from "./migrations.js";
+} from "@ygdria/contracts";
+import { applyMigrations } from "./migrations/index.js";
 import {
   activeSyncBoundary,
   advanceCursor,
@@ -610,6 +610,7 @@ function downgradeToV11(sqlite: Database.Database) {
       relation_type TEXT, target_note_id TEXT REFERENCES notes(id) ON DELETE CASCADE,
       created_at INTEGER
     );
+    DROP TABLE maintenance_policy;
     DELETE FROM schema_migrations WHERE version >= 12;
   `);
 }
@@ -683,10 +684,12 @@ describe("upgrading a v11 database", () => {
     downgradeToV11(sqlite);
     applyMigrations(sqlite);
     syncTo(sqlite, "desktop", 3);
-
+    const versions = sqlite.prepare("SELECT version,checksum FROM schema_migrations ORDER BY version");
+    const prior = versions.all();
+    expect(prior).toContainEqual(expect.objectContaining({ version: 27 }));
     applyMigrations(sqlite);
 
     expect(getCursor(sqlite, "desktop")).toMatchObject({ lastAdvanceId: 3 });
-    expect(sqlite.prepare("SELECT COUNT(*) c FROM schema_migrations").get()).toEqual({ c: 14 });
+    expect(versions.all()).toEqual(prior);
   });
 });

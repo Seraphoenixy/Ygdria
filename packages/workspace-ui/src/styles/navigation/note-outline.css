@@ -1,0 +1,68 @@
+.note-outline li:hover {
+  background: var(--color-surface);
+}
+
+.note-outline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  color: var(--color-fg);
+}
+
+.note-outline li {
+  display: flex;
+  align-items: stretch;
+  border-radius: var(--radius-sm);
+}
+
+.note-outline li.is-current {
+  color: var(--color-accent-strong);
+  background: var(--color-accent-soft);
+  box-shadow: inset 2px 0 currentColor;
+}
+
+.note-outline button {
+  padding: 0;
+  min-height: 30px;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.outline-toggle {
+  display: grid;
+  flex: 0 0 24px;
+  place-items: center;
+}
+
+.outline-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.note-outline .outline-jump {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  padding-inline-end: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.outline-jump:only-child {
+  margin-inline-start: 24px;
+}
+
+@media (pointer: coarse) {
+  .note-outline button {
+    min-height: 40px;
+  }
+  .outline-toggle {
+    flex-basis: 36px;
+  }
+  .outline-jump:only-child {
+    margin-inline-start: 36px;
+  }
+}

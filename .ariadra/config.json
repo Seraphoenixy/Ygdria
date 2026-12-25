@@ -1,0 +1,59 @@
+{
+  "items": ["Windows 端", "移动端", "Linux 端"],
+  "documents": [
+    "docs/requirements",
+    "docs/design",
+    "docs/decisions"
+  ],
+  "instructions": [
+    "AGENTS.md"
+  ],
+  "coverage": {
+    "sources": [
+      {
+        "root": "apps/desktop/scripts",
+        "include": ["*reader*.cjs", "reader-*.cpp", "reader-*.rc", "reader.nsh", "*reader*.ps1"],
+        "document": "docs/design/02-详细设计/2.2-工作区与阅读.md"
+      },
+      {
+        "root": "apps/reader/src",
+        "include": ["*.ts", "*.tsx", "*.mts", "*.cts"],
+        "exclude": ["*.d.ts", "*.d.mts", "*.d.cts"],
+        "document": "docs/design/02-详细设计/2.2-工作区与阅读.md"
+      },
+      {
+        "root": "packages/editor/src/diagram",
+        "include": ["*.ts", "*.tsx", "*.mts", "*.cts"],
+        "exclude": ["*.d.ts", "*.d.mts", "*.d.cts"],
+        "document": "docs/design/02-详细设计/2.2-工作区与阅读.md"
+      }
+    ],
+    "bindings": [
+      {
+        "requirement": "REQ-213",
+        "document": "docs/design/03-专项设计/3.3-配置设计.md",
+        "path": "apps/desktop/scripts/reader.nsh"
+      },
+      {
+        "requirement": "REQ-079",
+        "document": "docs/design/03-专项设计/3.3-配置设计.md",
+        "path": "apps/reader/src/host/picker.ts"
+      },
+      {
+        "requirement": "REQ-079",
+        "document": "docs/design/02-详细设计/2.2-工作区与阅读.md",
+        "path": "apps/reader/src/host/main.ts"
+      },
+      {
+        "requirement": "REQ-061",
+        "document": "docs/design/02-详细设计/2.2-工作区与阅读.md",
+        "path": "packages/editor/src/diagram/renderDiagram.ts"
+      }
+    ],
+    "settings": {
+      "document": "docs/design/03-专项设计/3.3-配置设计.md",
+      "columns": 3,
+      "sections": { "apps/reader": "Reader 本机配置" }
+    }
+  }
+}

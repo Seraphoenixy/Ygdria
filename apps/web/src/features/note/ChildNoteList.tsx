@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { YgdriaClient } from "@ygdria/api-client";
 import { StaticDocument } from "@ygdria/editor";
 import { ChevronRight, FileText, MoreVertical } from "lucide-react";
-import { t, type Locale } from "../../lib/i18n";
+import { t, type Locale } from "@ygdria/workspace-ui/i18n";
 import type { TreePlacement } from "../../types/workspace";
 
 function ChildPreview({ noteId, client, locale, onNavigateNote }: {

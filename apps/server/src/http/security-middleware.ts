@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { EtapiAccess } from "../security/etapi-access.js";
 import { consumeRateLimit } from "../security/rate-limit.js";
-import { httpError, LOGIN_RATE_LIMIT_WINDOW_MS } from "./errors.js";
+import { httpError,LOGIN_RATE_LIMIT_WINDOW_MS } from "./errors.js";
 
 export function registerSecurityHeaders(
   app: FastifyInstance,

@@ -6,12 +6,13 @@ import { Capacitor } from "@capacitor/core";
 import { Preferences } from "@capacitor/preferences";
 import { YgdriaClient } from "@ygdria/api-client";
 import { App } from "./app/App";
-import { initCapacitor } from "./lib/capacitor";
-import { isPhoneLayout } from "./lib/mobileLayout";
-import { hasFreshStartupAuth, loadRemoteCredential } from "./lib/credentialStorage";
-import { readSettings, writeSettings } from "./features/settings/settingsStore";
-import { initShareReceiver } from "./lib/shareReceiver";
-import { t, detectLocale, type Locale } from "./lib/i18n";
+import { mobileEndpoint } from "@ygdria/contracts/mobile-endpoint";
+import { initCapacitor } from "./platform/capacitor";
+import { isPhoneLayout } from "./platform/mobileLayout";
+import { hasFreshStartupAuth, loadRemoteCredential } from "./platform/credentialStorage";
+import { readSettings, writeSettings } from "./settings/settingsStore";
+import { initShareReceiver } from "./platform/shareReceiver";
+import { t, detectLocale, type Locale } from "@ygdria/workspace-ui/i18n";
 import { applyTheme } from "./lib/theme";
 import "./style.css";
 
@@ -50,15 +51,6 @@ if (typeof document !== "undefined") {
   applyTheme();
 }
 
-export function normalizeMobileApiEndpoint(value: string, locale: Locale) {
-  const endpoint = new URL(value.trim());
-  if (endpoint.protocol !== "https:") throw new Error(t(locale, "mobileOnlyHttps"));
-  endpoint.pathname = endpoint.pathname.replace(/\/$/, "");
-  endpoint.search = "";
-  endpoint.hash = "";
-  return endpoint.toString().replace(/\/$/, "");
-}
-
 function MobileEndpointGate() {
   const [serverUrl, setServerUrl] = useState("");
   const [error, setError] = useState<string>();
@@ -71,7 +63,8 @@ function MobileEndpointGate() {
     setSaving(true);
     setError(undefined);
     void (async () => {
-      const endpoint = normalizeMobileApiEndpoint(serverUrl, locale);
+      const endpoint = mobileEndpoint(serverUrl);
+      if (!endpoint) throw new Error(t(locale, "mobileOnlyHttps"));
       // Persist to settings (the unified target server address) and keep the
       // legacy preference in sync for backward compatibility.
       writeSettings({ ...readSettings(), syncServerUrl: endpoint });
@@ -136,15 +129,11 @@ async function bootstrap() {
   // "与 Linux 服务端同步的地址" (syncServerUrl) from settings. The legacy ygdria.api
   // preference is only a fallback for installs that predate the merge.
   const settings = isNativeMobile ? readSettings() : undefined;
-  const effectiveMobileEndpoint =
-    settings?.syncServerUrl?.trim() || storedMobileEndpoint || import.meta.env.VITE_API_URL || "";
-  // One-time merge: fold the legacy mobile endpoint into settings so there is
-  // a single server address.
-  if (isNativeMobile && storedMobileEndpoint) {
-    const current = readSettings();
-    if (!current.syncServerUrl?.trim())
-      writeSettings({ ...current, syncServerUrl: storedMobileEndpoint });
-  }
+  const effectiveMobileEndpoint = mobileEndpoint(
+    settings?.syncServerUrl?.trim() || storedMobileEndpoint || import.meta.env.VITE_API_URL,
+  );
+  if (isNativeMobile && effectiveMobileEndpoint && settings?.syncServerUrl !== effectiveMobileEndpoint)
+    writeSettings({ ...readSettings(), syncServerUrl: effectiveMobileEndpoint });
   // Restore the device token from the OS secure store (iOS Keychain / Android
   // EncryptedSharedPreferences) before constructing the API client. The token
   // is what the server returns after SRP login, so persisting it is what lets
@@ -159,7 +148,7 @@ async function bootstrap() {
     const credential = await loadRemoteCredential();
     if (
       credential?.deviceToken &&
-      (!effectiveMobileEndpoint || credential.serverUrl === effectiveMobileEndpoint)
+      effectiveMobileEndpoint && mobileEndpoint(credential.serverUrl) === effectiveMobileEndpoint
     ) {
       restoredDeviceToken = credential.deviceToken;
       hasCachedStartupAuth = hasFreshStartupAuth(credential);
@@ -172,7 +161,7 @@ async function bootstrap() {
   }
   const client = new YgdriaClient(
     isNativeMobile
-      ? effectiveMobileEndpoint
+      ? effectiveMobileEndpoint!
       : (connection?.baseUrl ?? import.meta.env.VITE_API_URL ?? ""),
     connection?.token,
     restoredDeviceToken,

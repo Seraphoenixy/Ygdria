@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as srpServer from "secure-remote-password/server.js";
-import { AUTH_PROTOCOL_VERSION, KDF_VERSION, MASTER_PASSWORD_PBKDF2_ITERATIONS, SRP_USERNAME, ACCESS_SECRET_CONTEXT } from "@ygdria/shared";
+import { AUTH_PROTOCOL_VERSION, KDF_VERSION, MASTER_PASSWORD_PBKDF2_ITERATIONS, SRP_USERNAME, ACCESS_SECRET_CONTEXT } from "@ygdria/contracts";
 import {
   DEFAULT_PROTECTED_SESSION_TIMEOUT_MS,
   MAX_MASTER_PASSWORD_LENGTH,
@@ -13,7 +13,7 @@ import {
   srpRegister,
   srpVerifyServer,
   type AuthConfig,
-} from "./client-crypto";
+} from "@ygdria/client-core/protection/client-crypto";
 
 describe("ProtectedClientSession password bounds", () => {
   it("starts locked", () => {

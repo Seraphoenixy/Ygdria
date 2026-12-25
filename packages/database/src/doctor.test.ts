@@ -1,9 +1,10 @@
+// REQ-025
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { dataHealthReportSchema } from "@ygdria/shared";
+import { dataHealthReportSchema } from "@ygdria/contracts";
 import {
   applyMigrations,
   createDatabase,
@@ -62,7 +63,7 @@ it("skips ciphertext and reports damaged records, missing projections and foreig
     INSERT INTO notes(id,title,content_data,content_codec,content_size,content_hash,plain_text,is_protected,created_at,updated_at)
       VALUES ('private-id','',x'12','ciphertext-v1',1,'hash','',1,0,0),
              ('broken-id','',x'34','zstd-v1',1,'hash','',0,0,0);
-    INSERT INTO revisions VALUES ('bad-revision','missing-note',x'12','identity','hash',0);
+    INSERT INTO revisions(id,note_id,content_data,content_codec,content_hash,created_at) VALUES ('bad-revision','missing-note',x'12','identity','hash',0);
   `);
   const result = await inspectDataHealth(database, attachments);
   expect(result.protectedNotes).toBe(1);

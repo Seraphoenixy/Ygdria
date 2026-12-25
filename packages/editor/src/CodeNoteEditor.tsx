@@ -7,6 +7,7 @@ import { deleteSelection, newlineInCode } from "@tiptap/pm/commands";
 import { Plugin, TextSelection, type Command } from "@tiptap/pm/state";
 import type { Node as DocumentNode } from "@tiptap/pm/model";
 import { parseDocument } from "htmlparser2";
+import { CodeBlockProvider } from "./code-block-host.js";
 import { YgdriaCodeBlock, setEditorEditable } from "./CodeBlock.js";
 import { SearchReplace, SearchReplaceBar } from "./SearchReplaceBar.js";
 import { useEditorSearch } from "./useEditorSearch.js";
@@ -240,13 +241,6 @@ export function CodeNoteEditor({
   }, [editor, code, language]);
 
   useEffect(() => {
-    if (!editor || editor.isDestroyed) return;
-    const storage = editor.storage as unknown as {
-      codeBlock: { writeClipboardText?: typeof writeClipboardText };
-    };
-    if (storage.codeBlock) storage.codeBlock.writeClipboardText = writeClipboardText;
-  }, [editor, writeClipboardText]);
-  useEffect(() => {
     if (editor && !editor.isDestroyed) onEditorReady?.(editor);
   }, [editor]);
   const { searchOpen, closeSearch } = useEditorSearch(editor, searchSnippet, code);
@@ -269,7 +263,9 @@ export function CodeNoteEditor({
 
   return (
     <>
-      <EditorContent editor={editor} className="code-note-editor" />
+      <CodeBlockProvider writeText={writeClipboardText}>
+        <EditorContent editor={editor} className="code-note-editor" />
+      </CodeBlockProvider>
       {searchOpen && (
         <SearchReplaceBar
           locale={locale}

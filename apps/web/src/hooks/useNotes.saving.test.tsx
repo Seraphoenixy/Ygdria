@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { YgdriaClient } from "@ygdria/api-client";
-import type { NoteResponse } from "@ygdria/shared";
+import type { NoteResponse } from "@ygdria/contracts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";

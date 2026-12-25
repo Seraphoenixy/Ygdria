@@ -1,20 +1,22 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { notebook } from "@ygdria/database";
+// REQ-013 REQ-014
+import { createNoteService } from "@ygdria/application";
+import {
+advanceCursor,
+applyMigrations,
+createDatabase,
+expireInactivePeers,
+getMaxChangeId,
+recordChange,
+runSyncDataMaintenance,
+writeRetentionPolicy,
+} from "@ygdria/database";
 import { randomUUID } from "node:crypto";
+import { mkdtemp,rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import {
-  applyMigrations,
-  advanceCursor,
-  createDatabase,
-  expireInactivePeers,
-  getMaxChangeId,
-  recordChange,
-  runSyncDataMaintenance,
-  writeRetentionPolicy,
-} from "@ygdria/database";
-import { NoteService } from "@ygdria/domain";
-import { buildApp } from "./app.js";
+import { afterEach,describe,expect,it } from "vitest";
+import { buildApp } from "./host/index.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -22,6 +24,59 @@ afterEach(async () => {
 });
 
 describe("server retention scheduling", () => {
+  it.each([0, 7 * 86_400_000])(
+    "无到期笔记时每天清理未引用附件，重启不重复清理（保留期限 %i 毫秒）",
+    async (trashRetentionMs) => {
+      const root = await mkdtemp(join(tmpdir(), "ygdria-daily-"));
+      roots.push(root);
+      const path = join(root, "notes.db");
+      const { sqlite } = createDatabase(path);
+      const start = async () => {
+        const app = buildApp({ databaseUrl: path });
+        try {
+          await app.ready();
+          const policy = await app.inject("/api/v1/maintenance/retention");
+          expect(policy.json()).toEqual({ revisionLimit: 3, trashRetentionMs });
+          const obsolete = await app.inject({
+            method: "PUT",
+            url: "/api/v1/maintenance/retention",
+            payload: { revisionLimit: 3, trashRetentionMs, attachmentRetentionMs: 5 },
+          });
+          expect(obsolete.statusCode).toBe(400);
+        } finally {
+          await app.close();
+        }
+      };
+      try {
+        applyMigrations(sqlite);
+        writeRetentionPolicy(sqlite, { revisionLimit: 3, trashRetentionMs });
+        const notes = createNoteService(notebook(sqlite));
+        const trashed = notes.create({ title: "回收站" });
+        notes.remove(trashed.id);
+        const insert = sqlite.prepare(
+          "INSERT INTO attachments(id,filename,mime_type,size,storage_key,content_hash,created_at) VALUES(?,?,'text/plain',1,?,?,?)",
+        );
+        const addUnused = () => {
+          const id = randomUUID();
+          insert.run(id, id, "attachments/" + id, "sha256:" + "a".repeat(64), Date.now());
+        };
+        const count = () => sqlite.prepare("SELECT COUNT(*) FROM attachments").pluck().get();
+        addUnused();
+        await start();
+        expect(count()).toBe(0);
+        addUnused();
+        await start();
+        expect(count()).toBe(1);
+        sqlite.exec("UPDATE maintenance_policy SET last_daily_cleanup_at=0");
+        await start();
+        expect(count()).toBe(0);
+        expect(sqlite.prepare("SELECT 1 FROM notes WHERE id=?").get(trashed.id)).toBeDefined();
+      } finally {
+        sqlite.close();
+      }
+    },
+  );
+
   it("recognizes the exact installation position saved before the receipt migration", async () => {
     const root = await mkdtemp(join(tmpdir(), "ygdria-upgrade-"));
     roots.push(root);
@@ -184,13 +239,12 @@ describe("server retention scheduling", () => {
     const path = join(root, "notes.db");
     const { sqlite } = createDatabase(path);
     applyMigrations(sqlite);
-    const notes = new NoteService({ sqlite });
+    const notes = createNoteService(notebook(sqlite));
     const note = notes.create({ title: "expired" });
     notes.remove(note.id);
     writeRetentionPolicy(sqlite, {
       revisionLimit: 1,
       trashRetentionMs: 1,
-      attachmentRetentionMs: 0,
     });
     sqlite.prepare("UPDATE notes SET deleted_at=? WHERE id=?").run(Date.now() - 1000, note.id);
     recordChange(sqlite, "note", "old-history", "deleted", 0);

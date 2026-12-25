@@ -24,7 +24,8 @@
     "@capacitor/status-bar": "^7.0.1",
     "@capgo/capacitor-share-target": "^7.0.0",
     "@ygdria/web": "workspace:*",
-    "capacitor-secure-storage-plugin": "^0.12.0"
+    "capacitor-secure-storage-plugin": "^0.12.0",
+    "@ygdria/contracts": "workspace:*"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.4.2"

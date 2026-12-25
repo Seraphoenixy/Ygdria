@@ -8,6 +8,7 @@ export function useEditorSearch(
   searchSnippet: string | undefined,
   content: unknown,
   markdownView = false,
+  enabled = true,
 ) {
   const [searchOpen, setSearchOpen] = useState(false);
   const revealedSnippet = useRef<string | undefined>(undefined);
@@ -38,6 +39,7 @@ export function useEditorSearch(
   }, [editor, markdownView, searchSnippet, content]);
 
   useEffect(() => {
+    if (!enabled) return;
     const open = () => {
       const dialog = document.querySelector(".table-reading-dialog[open]");
       if (dialog && (!editor || editor.isDestroyed || !dialog.contains(editor.view.dom))) return;
@@ -61,7 +63,7 @@ export function useEditorSearch(
       window.removeEventListener(EDITOR_OPEN_SEARCH_EVENT, open);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [editor, searchOpen]);
+  }, [editor, searchOpen, enabled]);
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false);

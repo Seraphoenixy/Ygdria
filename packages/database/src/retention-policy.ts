@@ -4,13 +4,26 @@ import { recordChange } from "./sync-change-log.js";
 export type RetentionPolicy = {
   revisionLimit: number;
   trashRetentionMs: number;
-  attachmentRetentionMs: number;
 };
+
+/** 每个库按服务所在时区每天清理一次，失败时执行时间和数据变更一起回滚。 */
+export function runDailyCleanup(sqlite: Database.Database, now: number, cleanup: () => void) {
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  sqlite.transaction(() => {
+    const result = sqlite
+      .prepare(
+        `UPDATE maintenance_policy SET last_daily_cleanup_at=?
+         WHERE id=1 AND (last_daily_cleanup_at IS NULL OR last_daily_cleanup_at < ?)`,
+      )
+      .run(now, midnight);
+    if (result.changes) cleanup();
+  })();
+}
 
 export function readRetentionPolicy(sqlite: Database.Database): RetentionPolicy {
   const row = sqlite
     .prepare(
-      "SELECT revision_limit revisionLimit,trash_retention_ms trashRetentionMs,attachment_retention_ms attachmentRetentionMs FROM maintenance_policy WHERE id=1",
+      "SELECT revision_limit revisionLimit,trash_retention_ms trashRetentionMs FROM maintenance_policy WHERE id=1",
     )
     .get() as RetentionPolicy;
   return row;
@@ -21,16 +34,14 @@ export function writeRetentionPolicy(sqlite: Database.Database, policy: Retentio
     !Number.isSafeInteger(policy.revisionLimit) ||
     policy.revisionLimit < -1 ||
     !Number.isSafeInteger(policy.trashRetentionMs) ||
-    policy.trashRetentionMs < 0 ||
-    !Number.isSafeInteger(policy.attachmentRetentionMs) ||
-    policy.attachmentRetentionMs < 0
+    policy.trashRetentionMs < 0
   )
     throw new RangeError("Invalid retention policy");
   sqlite
     .prepare(
-      "UPDATE maintenance_policy SET revision_limit=?,trash_retention_ms=?,attachment_retention_ms=? WHERE id=1",
+      "UPDATE maintenance_policy SET revision_limit=?,trash_retention_ms=? WHERE id=1",
     )
-    .run(policy.revisionLimit, policy.trashRetentionMs, policy.attachmentRetentionMs);
+    .run(policy.revisionLimit, policy.trashRetentionMs);
 }
 
 /** Runs inside the writer's transaction so every entry point applies the same limit. */

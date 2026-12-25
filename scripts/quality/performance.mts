@@ -1,18 +1,22 @@
-import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { Fragment, Schema, Slice } from "@tiptap/pm/model";
 import { tableNodes } from "@tiptap/pm/tables";
-import { groupPlacements, matchingPaths, subtreeIds } from "../../apps/web/src/lib/tree-index.ts";
-import { applyMigrations, createDatabase } from "../../packages/database/src/index.ts";
-import { NoteService } from "../../packages/domain/src/content-service.ts";
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import {
+  groupPlacements,
+  matchingPaths,
+  subtreeIds,
+} from "../../packages/client-core/src/tree/index.ts";
 import {
   AttachmentService,
   type AttachmentStorageAdapter,
-} from "../../packages/domain/src/attachment-service.ts";
-import { orderSyncChanges, SYSTEM_ROOT_PLACEMENT_ID } from "../../packages/shared/src/index.ts";
-import { markdownToTiptap, tiptapToMarkdown } from "../../packages/editor/src/markdown.ts";
-import { computeMatches } from "../../packages/editor/src/search-replace.ts";
+} from "../../packages/application/src/attachments/index.ts";
+import { createNoteService } from "../../packages/application/src/index.ts";
+import { orderSyncChanges, SYSTEM_ROOT_PLACEMENT_ID } from "../../packages/contracts/src/index.ts";
+import { applyMigrations, createDatabase, notebook } from "../../packages/database/src/index.ts";
+import { markdownToTiptap, tiptapToMarkdown } from "../../packages/document/src/markdown.ts";
 import { createDocumentSnapshot } from "../../packages/editor/src/document-snapshot.ts";
+import { computeMatches } from "../../packages/editor/src/search-replace.ts";
 import {
   computeColumnWidths,
   sampleRowIndices,
@@ -142,7 +146,7 @@ const store = createDatabase(":memory:");
 try {
   const { sqlite } = store;
   applyMigrations(sqlite);
-  const service = new NoteService(store);
+  const service = createNoteService(notebook(store.sqlite));
   const body = "软件设计测试规范文档".repeat(120);
   const insert = sqlite.prepare(`INSERT INTO notes
     (id,title,content_data,content_codec,content_size,content_hash,plain_text,created_at,updated_at)
@@ -159,7 +163,10 @@ try {
       return page.total;
     });
   }
-  const attachmentService = new AttachmentService(store, {} as AttachmentStorageAdapter);
+  const attachmentService = new AttachmentService(
+    notebook(store.sqlite),
+    {} as AttachmentStorageAdapter,
+  );
   const document = Buffer.from(
     JSON.stringify({
       type: "doc",

@@ -1,5 +1,7 @@
-import React, { useMemo, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import React, { useMemo, useRef, useState } from "react";
+import { useCodeBlockHost } from "./code-block-host.js";
+import { CodeBlockBody } from "./CodeBlockBody.js";
+import { CopyCodeButton, Diagram, isDiagram } from "./diagram/index.js";
 import { createLowlight } from "lowlight";
 import bash from "highlight.js/lib/languages/bash";
 import cmake from "highlight.js/lib/languages/cmake";
@@ -79,6 +81,7 @@ const CODE_LANGUAGE_OPTIONS = [
   { value: "protobuf", label: "Protocol Buffers" },
   { value: "yaml", label: "YAML" },
   { value: "markdown", label: "Markdown" },
+  { value: "mermaid", label: "Mermaid" },
 ] as const;
 
 /** Display order is alphabetical by the English language label. */
@@ -206,31 +209,77 @@ export function renderHighlightNodes(nodes: HighlightNode[] | undefined, keyPref
   });
 }
 
-export function StaticCodeBlock({ code, language }: { code: string; language?: string | null }) {
+type CodeBlockProps = {
+  code: string;
+  language?: string | null;
+  maxNumberedLines?: number;
+};
+
+function HighlightedCode({ code, language }: CodeBlockProps) {
   const result = useMemo(() => highlightCode(code, language), [code, language]);
-  const [copied, setCopied] = useState(false);
-  const lines = useMemo(() => code.split("\n"), [code]);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // Clipboard access can be unavailable in insecure browser contexts.
-    }
-  };
-  return <div className={`ygdria-code-block${result.tooLarge ? " is-large-plain" : ""}`} data-language={result.language}>
-    <div className="ygdria-code-block-toolbar">
-      <span>{codeLanguageLabel(result.language)}{result.tooLarge ? " · plain" : ""}</span>
-      <button type="button" onClick={copy} title={copied ? "已复制 / Copied" : "复制代码 / Copy code"} aria-label={copied ? "已复制 / Copied" : "复制代码 / Copy code"}>
-        {copied ? <Check size={14} /> : <Copy size={14} />}
-      </button>
-    </div>
-    <div className="ygdria-code-block-body">
-      <div className="ygdria-code-block-gutter" aria-hidden="true">
-        {lines.map((_, i) => <span key={i}>{i + 1}</span>)}
-      </div>
-      <pre><code>{renderHighlightNodes(result.tree.children)}</code></pre>
-    </div>
-  </div>;
+  return <code>{renderHighlightNodes(result.tree.children)}</code>;
+}
+
+type EditorView = {
+  active: boolean;
+  editable: boolean;
+  languagePicker: React.ReactNode;
+  codePreRef: React.RefObject<HTMLPreElement | null>;
+  Wrapper: React.ElementType;
+};
+
+// NodeViewContent 始终挂载在同一位置。静态文档使用高亮文本，服务端输出可读的源码。
+export function CodeBlockView({
+  code,
+  language,
+  maxNumberedLines,
+  editor,
+  children,
+}: CodeBlockProps & { editor?: EditorView; children?: React.ReactNode }) {
+  const { tr } = useCodeBlockHost();
+  const pre = useRef<HTMLPreElement>(null);
+  const active = editor?.active ?? true;
+  const normalized = normalizeCodeLanguage(language);
+  const tooLarge = useMemo(() => active && isCodeTooLarge(code), [active, code]);
+  const [sourceVisible, setSourceVisible] = useState(false);
+  const Wrapper = editor?.Wrapper ?? "div";
+  const diagram =
+    active && !tooLarge && typeof window !== "undefined" && isDiagram(normalized, code) ? (
+      <Diagram
+        key={editor?.editable ? "edit" : "read"}
+        code={code}
+        editor={editor}
+        onSourceChange={editor ? setSourceVisible : undefined}
+      />
+    ) : null;
+  if (diagram && !editor) return diagram;
+  return (
+    <Wrapper
+      className={tooLarge ? "ygdria-code-block is-large-plain" : "ygdria-code-block"}
+      data-language={normalized}
+    >
+      {diagram ??
+        (active && (
+          <div className="ygdria-code-block-toolbar" contentEditable={false}>
+            {editor ? editor.languagePicker : <span>{codeLanguageLabel(language)}</span>}
+            <div className="ygdria-code-block-actions">
+              {tooLarge && <span>{tr("plainCode")}</span>}
+              <CopyCodeButton code={code} />
+            </div>
+          </div>
+        ))}
+      <CodeBlockBody
+        code={code}
+        active={active && (!diagram || sourceVisible)}
+        maxNumberedLines={maxNumberedLines}
+        codePreRef={editor?.codePreRef ?? pre}
+      >
+        {children ?? <HighlightedCode code={code} language={normalized} />}
+      </CodeBlockBody>
+    </Wrapper>
+  );
+}
+
+export function StaticCodeBlock(props: CodeBlockProps) {
+  return <CodeBlockView {...props} />;
 }

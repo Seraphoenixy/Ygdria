@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
-  "devDependencies": {
-    "@ygdria/shared": "workspace:*"
+  "dependencies": {
+    "@ygdria/contracts": "workspace:*"
   }
 }

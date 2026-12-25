@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { unzipSync, zipSync } from "fflate";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { WorkspaceLayout } from "../components/workspace/WorkspaceLayout";
+import { WorkspaceLayout } from "../workspace/WorkspaceLayout";
 import {
   buildMarkdownExportArchive,
   markdownArchiveFilename,
@@ -14,7 +14,7 @@ import {
   buildHtmlExportArchive,
   buildSingleHtmlExportDocument,
   htmlDownloadFilename,
-} from "../lib/htmlExport";
+} from "@ygdria/client-core/transfer/htmlExport";
 
 describe("Markdown export filename", () => {
   it("uses the note title", () => {
@@ -134,8 +134,7 @@ it("imports a mixed file selection under the same parent and reports failures to
       showInspector: false,
       inspectorCollapsed: true,
       hasWindowControls: false,
-      treePanelWidth: 250,
-      inspectorPanelWidth: 250,
+      locale: "en",
       importInputRef: transfer.importInputRef,
       importAccept: ".md,.json,.zip",
       onImport: (event) => {
@@ -466,8 +465,7 @@ it.each([true, false])("preserves legacy Markdown headings and resolves availabl
       showInspector: false,
       inspectorCollapsed: true,
       hasWindowControls: false,
-      treePanelWidth: 250,
-      inspectorPanelWidth: 250,
+      locale: "en",
       importInputRef: transfer.importInputRef,
       importAccept: ".md,.json,.zip",
       onImport: (event) => {

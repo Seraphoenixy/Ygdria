@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createDatabase } from "./index.js";
-import { applyMigrations } from "./migrations.js";
+import { applyMigrations } from "./migrations/index.js";
 import {
   pruneNoteRevisions,
   readRetentionPolicy,
+  runDailyCleanup,
   writeRetentionPolicy,
 } from "./retention-policy.js";
 import {
@@ -13,7 +14,7 @@ import {
   recordChange,
 } from "./sync-change-log.js";
 import { pruneSyncTombstones } from "./sync-maintenance.js";
-import { SYSTEM_ROOT_NOTE_ID } from "@ygdria/shared";
+import { SYSTEM_ROOT_NOTE_ID } from "@ygdria/contracts";
 
 function database() {
   const { sqlite } = createDatabase(":memory:");
@@ -22,10 +23,36 @@ function database() {
 }
 
 describe("server retention", () => {
+  it("同一自然日只清理一次，跨日后失败可重试", () => {
+    const sqlite = database();
+    try {
+      const today = new Date(2026, 5, 10, 0, 0).getTime();
+      const tomorrow = new Date(2026, 5, 11, 0, 0).getTime();
+      const initial = readRetentionPolicy(sqlite);
+      expect(initial).toEqual({ revisionLimit: 3, trashRetentionMs: 7 * 86_400_000 });
+      let checks = 0;
+      runDailyCleanup(sqlite, today, () => checks++);
+      writeRetentionPolicy(sqlite, { ...initial, revisionLimit: 9 });
+      runDailyCleanup(sqlite, tomorrow - 1, () => checks++);
+      expect(checks).toBe(1);
+      expect(() =>
+        runDailyCleanup(sqlite, tomorrow, () => {
+          writeRetentionPolicy(sqlite, initial);
+          throw new Error("清理失败");
+        }),
+      ).toThrow("清理失败");
+      expect(readRetentionPolicy(sqlite).revisionLimit).toBe(9);
+      runDailyCleanup(sqlite, tomorrow, () => checks++);
+      expect(checks).toBe(2);
+    } finally {
+      sqlite.close();
+    }
+  });
+
   it("persists policy and logs revision deletions inside the writer transaction", () => {
     const sqlite = database();
     try {
-      const policy = { revisionLimit: 2, trashRetentionMs: 1000, attachmentRetentionMs: 0 };
+      const policy = { revisionLimit: 2, trashRetentionMs: 1000 };
       writeRetentionPolicy(sqlite, policy);
       expect(readRetentionPolicy(sqlite)).toEqual(policy);
       const insert = sqlite.prepare(

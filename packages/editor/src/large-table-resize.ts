@@ -2,8 +2,9 @@ import { Extension } from "@tiptap/core";
 import { Fragment, type Node } from "@tiptap/pm/model";
 import { Plugin, Selection } from "@tiptap/pm/state";
 import { columnResizingPluginKey, TableMap } from "@tiptap/pm/tables";
+import { TABLE_CELL_MIN_WIDTH } from "./table-layout.js";
 
-export const TABLE_CELL_MIN_WIDTH = 25;
+export { TABLE_CELL_MIN_WIDTH };
 const LARGE_TABLE_ROWS = 200;
 
 export function resizeTableColumn(table: Node, map: TableMap, column: number, width: number): Node {
