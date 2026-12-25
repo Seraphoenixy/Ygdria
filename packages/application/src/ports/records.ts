@@ -120,7 +120,7 @@ export interface NoteRecords {
     noteId: string;
     expectedVersion: number;
   }): { changes: number };
-  readableDocuments(): Iterable<{ contentData: Buffer; contentCodec: ContentCodec }>;
+  attachmentReferenced(id: string): boolean;
   attachmentKey(attachmentId: string): { storageKey: string } | undefined;
   removeAttachment(attachmentId: string): { changes: number };
   activeParent(placementId: string): boolean;
@@ -171,6 +171,7 @@ export interface TreeRecords {
   ): IdRow[];
   deleteTrashed(noteId: string): { updatedAt: number } | undefined;
   tree(input: {
+    metadataOnly: boolean;
     root: string;
     trash: string;
     calendar: string;

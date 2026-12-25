@@ -148,7 +148,7 @@ export type SyncRound = {
   reportCount: (direction: "in" | "out", count: number) => void;
   setPendingBaseline: (peer: string) => void;
   setApplyingSnapshot?: (active: boolean) => void;
-  refreshTree: () => void;
+  onIncoming?: (changes: readonly { entityType: string; entityId: string }[]) => void;
   invalidateNotes: () => Promise<unknown>;
   showToast: (message: string) => void;
   localSyncPeerId: () => string;
@@ -178,7 +178,7 @@ export async function runSyncRound({
   reportCount,
   setPendingBaseline,
   setApplyingSnapshot,
-  refreshTree,
+  onIncoming,
   invalidateNotes,
   showToast,
   localSyncPeerId,
@@ -743,6 +743,7 @@ export async function runSyncRound({
         (rejected) => persistConflict(rejected, "download"),
         peer,
       );
+      if (pushResult.applied > 0) onIncoming?.(batch);
       const rejectedNotes = new Set(
         pushResult.rejected.filter((r) => r.entityType === "note").map((r) => r.entityId),
       );

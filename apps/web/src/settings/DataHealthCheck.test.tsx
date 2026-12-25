@@ -71,6 +71,7 @@ async function settle() {
   });
 }
 
+// REQ-160
 it("移动端设置拒绝 HTTP，原站点仍可签发配对令牌", async () => {
   localStorage.setItem("ygdria.settings", JSON.stringify({ syncServerUrl: "https://site.example" }));
   await mount(vi.fn().mockResolvedValue({ task: null }), true);
@@ -91,6 +92,7 @@ it("移动端设置拒绝 HTTP，原站点仍可签发配对令牌", async () =>
   expect(document.querySelector(".pairing-token")?.textContent).toBe("once");
 });
 
+// REQ-115
 it("附件设置只保留每日清理说明和立即清理入口", async () => {
   await mount(vi.fn().mockResolvedValue({ task: null }));
   const attachments = document.querySelector("#settings-attachments")!;
@@ -100,6 +102,7 @@ it("附件设置只保留每日清理说明和立即清理入口", async () => {
   expect(document.querySelector("#settings-trash input")).toBeTruthy();
 });
 
+// REQ-120、REQ-161、REQ-166
 it("only starts on demand and displays issue counts and protected exclusions", async () => {
   const status = vi.fn().mockResolvedValueOnce({ task: null }).mockResolvedValue({ task });
   const { startHealthCheck, section, button } = await mount(status);
@@ -114,6 +117,7 @@ it("only starts on demand and displays issue counts and protected exclusions", a
   expect(button.textContent).toBe("Check again");
 });
 
+// REQ-120
 it("resumes a running check and prevents concurrent maintenance", async () => {
   const status = vi.fn().mockResolvedValue({ task: { ...task, status: "running", result: null } });
   const { section, button, startHealthCheck } = await mount(status);
@@ -129,6 +133,7 @@ it("resumes a running check and prevents concurrent maintenance", async () => {
   expect(startHealthCheck).not.toHaveBeenCalled();
 });
 
+// REQ-120、REQ-161、REQ-166
 it("does not display success when the task fails or returns an incomplete report", async () => {
   const status = vi.fn().mockResolvedValue({ task: { ...task, result: {} } });
   const { section } = await mount(status);
@@ -136,6 +141,7 @@ it("does not display success when the task fails or returns an incomplete report
   expect(section.textContent).not.toContain("No issues found");
 });
 
+// REQ-120、REQ-161、REQ-166
 it("does not attribute an unrelated task result to the requested check", async () => {
   const status = vi
     .fn()
@@ -150,6 +156,7 @@ it("does not attribute an unrelated task result to the requested check", async (
   expect(section.textContent).not.toContain("No issues found");
 });
 
+// REQ-115、REQ-160、REQ-165
 it("读到当前库策略后才允许编辑保留期限和修订上限", async () => {
   const policy = Promise.withResolvers<{revisionLimit:number; trashRetentionMs:number}>();
   await mount(vi.fn().mockResolvedValue({task:null}), false, policy.promise);

@@ -1,4 +1,3 @@
-// REQ-042
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -39,6 +38,7 @@ async function inspectServer(): Promise<{
   }
 }
 
+// REQ-042、REQ-094
 test("all tools are available under the Ygdria access switch", async () => {
   const result = await inspectServer();
   assert.deepEqual(result.resourceTemplates, ["ygdria://note/{noteId}"]);
@@ -61,6 +61,7 @@ test("all tools are available under the Ygdria access switch", async () => {
   ]);
 });
 
+// REQ-076
 test("delete_notes validates versions and reports per-item success and structural conflicts through MCP", async () => {
   let calls = 0;
   const server = new McpServer({ name: "delete-test", version: "1.0.0" });
@@ -122,6 +123,7 @@ test("delete_notes validates versions and reports per-item success and structura
   }
 });
 
+// REQ-075
 test("upload_image reads filePath and uploads base64 to ETAPI", async () => {
   const dir = mkdtempSync(join(tmpdir(), "ygdria-mcp-img-"));
   const filePath = join(dir, "diagram.png");
@@ -164,5 +166,47 @@ test("upload_image reads filePath and uploads base64 to ETAPI", async () => {
     await client.close();
     await server.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// REQ-089
+test("五个批量工具接受一至五十项，越界时不执行任何请求", async () => {
+  const { registerCreateNote } = await import("./tools/create-note.js");
+  const { registerConvenienceTools } = await import("./tools/convenience.js");
+  let calls = 0;
+  const api = new EtapiClient({
+    baseUrl: "http://127.0.0.1:4318",
+    fetchImpl: async () => {
+      calls++;
+      return Response.json({ id: "n", version: 1, title: "Title", content: "Body" });
+    },
+  });
+  const server = new McpServer({ name: "batch-test", version: "1" });
+  registerCreateNote(server, api);
+  registerConvenienceTools(server, api);
+  registerDeleteNote(server, api);
+  const client = new Client({ name: "test", version: "1" });
+  const [input, output] = InMemoryTransport.createLinkedPair();
+  await server.connect(output);
+  await client.connect(input);
+  try {
+    for (const [name, key, item] of [
+      ["get_notes", "noteIds", "note"],
+      ["create_notes", "items", { title: "Title" }],
+      ["update_tags", "items", { noteId: "n", addTags: ["tag"], expectedVersion: 1 }],
+      ["move_placements", "moves", { placementId: "p", parentPlacementId: "root" }],
+      ["delete_notes", "items", { noteId: "n", expectedVersion: 1 }],
+    ] as const) {
+      for (const count of [0, 1, 50, 51]) {
+        calls = 0;
+        const result = await client.callTool({ name, arguments: { [key]: Array(count).fill(item) } });
+        const accepted = count === 1 || count === 50;
+        assert.equal(!!result.isError, !accepted, name + " " + count);
+        assert.equal(calls, accepted ? count : 0, name + " " + count);
+      }
+    }
+  } finally {
+    await client.close();
+    await server.close();
   }
 });

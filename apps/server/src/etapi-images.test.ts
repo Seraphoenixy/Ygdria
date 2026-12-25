@@ -18,6 +18,7 @@ describe("ETAPI stored images", () => {
   async function create() {
     return (await app.inject({ method: "POST", url: "/etapi/notes", headers, payload: { title: "Image import", content: "original" } })).json();
   }
+  // REQ-072
   it("stores, deduplicates and renders attachment references without changing content on upload", async () => {
     const note = await create();
     const upload = () => app.inject({ method: "POST", url: `/etapi/notes/${note.id}/images`, headers, payload: { filename: "diagram.png", dataBase64: png } });
@@ -38,6 +39,7 @@ describe("ETAPI stored images", () => {
     expect(downloaded.statusCode).toBe(200);
     expect(downloaded.rawPayload).toEqual(Buffer.from(png, "base64"));
   });
+  // REQ-026、REQ-072、REQ-119
   it("rejects malformed bytes, unsupported content, path filenames and invisible notes", async () => {
     const note = await create();
     for (const [filename, dataBase64, status] of [
@@ -50,6 +52,7 @@ describe("ETAPI stored images", () => {
     expect((await app.inject({ method: "PATCH", url: `/api/v1/notes/${note.id}/protected`, headers: admin, payload: { expectedVersion: note.version, protected: true, contentCiphertext: "v1.test-ciphertext" } })).statusCode).toBe(200);
     expect((await app.inject({ method: "POST", url: `/etapi/notes/${note.id}/images`, headers, payload: { filename: "a.png", dataBase64: png } })).statusCode).toBe(409);
   });
+  // REQ-072
   it("enforces local access headers and the external-access switch", async () => {
     const note = await create();
     const url = `/etapi/notes/${note.id}/images`;

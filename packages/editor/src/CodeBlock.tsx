@@ -5,7 +5,12 @@ import { deferBlocks, whenNearby } from "./nearby-blocks.js";
 import { isDiagram, preloadDiagram } from "./diagram/index.js";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
+import {
+  NodeViewContent,
+  NodeViewWrapper,
+  ReactNodeViewRenderer,
+  type NodeViewProps,
+} from "@tiptap/react";
 import { useCodeBlockHost } from "./code-block-host.js";
 import {
   CODE_LANGUAGES,
@@ -17,7 +22,11 @@ import {
 } from "./code-highlighting.js";
 
 type FlatToken = { text: string; classes: string[] };
-type HighlightNode = { value?: string; properties?: { className?: string | string[] }; children?: HighlightNode[] };
+type HighlightNode = {
+  value?: string;
+  properties?: { className?: string | string[] };
+  children?: HighlightNode[];
+};
 
 function flatten(nodes: HighlightNode[] | undefined, inherited: string[] = []): FlatToken[] {
   return (nodes ?? []).flatMap((node) => {
@@ -28,7 +37,10 @@ function flatten(nodes: HighlightNode[] | undefined, inherited: string[] = []): 
   });
 }
 
-function blockDecorations(block: { pos: number; node: { textContent: string; attrs: { language?: string }; nodeSize: number } }) {
+function blockDecorations(block: {
+  pos: number;
+  node: { textContent: string; attrs: { language?: string }; nodeSize: number };
+}) {
   const { textContent, attrs } = block.node;
   if (isDiagram(attrs.language ?? "", textContent)) return [];
   let from = block.pos + 1;
@@ -36,18 +48,22 @@ function blockDecorations(block: { pos: number; node: { textContent: string; att
   const highlighted = highlightCode(textContent, attrs.language);
   for (const token of flatten(highlighted.tree.children)) {
     const to = from + token.text.length;
-    if (token.classes.length && to > from) decorations.push(Decoration.inline(from, to, { class: token.classes.join(" ") }));
+    if (token.classes.length && to > from)
+      decorations.push(Decoration.inline(from, to, { class: token.classes.join(" ") }));
     from = to;
   }
   return decorations;
 }
 
 function allDecorations(doc: Parameters<typeof findChildren>[0]) {
-  const decorations = findChildren(doc, (node) => node.type.name === "codeBlock").flatMap((block) => blockDecorations(block as any));
+  const decorations = findChildren(doc, (node) => node.type.name === "codeBlock").flatMap((block) =>
+    blockDecorations(block as any),
+  );
   return DecorationSet.create(doc, decorations);
 }
 
-const highlightPluginKey = new PluginKey<DecorationSet>("ygdria-code-highlighting");
+type Highlights = { decorations: DecorationSet; dirty: Set<number> };
+const highlightPluginKey = new PluginKey<Highlights>("ygdria-code-highlighting");
 const pendingHighlights = new WeakMap<Editor, Set<number>>();
 const editableListeners = new WeakMap<Editor, Set<() => void>>();
 
@@ -84,56 +100,97 @@ function highlightNearby(editor: Editor, pos: number) {
   pending.add(pos);
 }
 
-function currentCodeBlock(state: any) {
-  const head = state.selection.head;
-  return findChildren(state.doc, (node) => node.type.name === "codeBlock")
-    .find((block) => block.pos < head && block.pos + block.node.nodeSize >= head);
-}
-
 function debouncedHighlightPlugin() {
-  return new Plugin<DecorationSet>({
+  return new Plugin<Highlights>({
     key: highlightPluginKey,
     state: {
-      init: (_, state) => deferBlocks(state.doc.childCount) ? DecorationSet.empty : allDecorations(state.doc),
-      apply(transaction, decorations, _oldState, newState) {
-        const mapped = decorations.map(transaction.mapping, transaction.doc);
-        const refresh = transaction.getMeta(highlightPluginKey) as "all" | "current" | Set<number> | undefined;
-        if (!refresh) return mapped;
-        if (refresh instanceof Set) {
-          const next: Decoration[] = [];
-          for (const pos of refresh) {
-            if (pos < 0 || pos >= newState.doc.content.size) continue;
-            const node = newState.doc.nodeAt(pos);
-            if (node?.type.name !== "codeBlock") continue;
-            if (!mapped.find(pos + 1, pos + node.nodeSize - 1).length)
-              next.push(...blockDecorations({ node, pos }));
+      init: (_, state) => ({
+        decorations: deferBlocks(state.doc.childCount)
+          ? DecorationSet.empty
+          : allDecorations(state.doc),
+        dirty: new Set<number>(),
+      }),
+      apply(tr, previous) {
+        const refresh = tr.getMeta(highlightPluginKey) as Set<number> | "dirty" | undefined;
+        if (!tr.docChanged && !refresh) return previous;
+        const doc = tr.doc;
+        let decorations = previous.decorations.map(tr.mapping, doc);
+        let dirty = previous.dirty;
+        if (tr.docChanged) {
+          dirty = new Set<number>();
+          for (const pos of previous.dirty) {
+            const mapped = tr.mapping.mapResult(pos);
+            if (!mapped.deleted) dirty.add(mapped.pos);
           }
-          return mapped.add(newState.doc, next);
+          // 操作范围使用最终文档坐标。转换为普通段落时移除保留下来的语法标记。
+          const visit = (from: number, to: number) => {
+            doc.nodesBetween(from, to, (node, pos) => {
+              if (!node.isTextblock) return;
+              if (node.type.name === "codeBlock") dirty.add(pos);
+              else if (decorations !== DecorationSet.empty) {
+                const stale = decorations.find(pos + 1, pos + node.nodeSize - 1);
+                if (stale.length) decorations = decorations.remove(stale);
+              }
+              return false;
+            });
+          };
+          if (tr.mapping.maps.length > 32) {
+            const start = tr.before.content.findDiffStart(doc.content);
+            if (start !== null)
+              visit(start, Math.max(start, tr.before.content.findDiffEnd(doc.content)?.b ?? start));
+          } else {
+            tr.mapping.maps.forEach((map, index) => {
+              const rest = tr.mapping.slice(index + 1);
+              const step = tr.steps[index];
+              // 节点属性步骤没有位置映射，按步骤记录的位置更新语言。
+              if ("pos" in step && typeof step.pos === "number") {
+                const pos = rest.map(step.pos);
+                if (doc.nodeAt(pos)?.type.name === "codeBlock") dirty.add(pos);
+              }
+              map.forEach((_a, _b, from, to) => {
+                const start = rest.map(from, -1),
+                  end = rest.map(to, 1);
+                visit(Math.min(start, end), Math.max(start, end));
+              });
+            });
+          }
         }
-        if (refresh === "all") return allDecorations(newState.doc);
-        const block = currentCodeBlock(newState);
-        if (!block) return mapped;
-        const from = block.pos + 1;
-        const to = block.pos + block.node.nodeSize - 1;
-        return mapped.remove(mapped.find(from, to)).add(newState.doc, blockDecorations(block as any));
+        if (refresh) {
+          const next: Decoration[] = [];
+          for (const pos of refresh === "dirty" ? dirty : refresh) {
+            if (pos < 0 || pos >= doc.content.size) continue;
+            const node = doc.nodeAt(pos);
+            if (node?.type.name !== "codeBlock") continue;
+            const old = decorations.find(pos + 1, pos + node.nodeSize - 1);
+            if (refresh !== "dirty" && old.length) continue;
+            decorations = decorations.remove(old);
+            for (const token of blockDecorations({ node, pos })) next.push(token);
+          }
+          decorations = decorations.add(doc, next);
+          if (refresh === "dirty") dirty = new Set();
+        }
+        return { decorations, dirty };
       },
     },
-    props: { decorations: (state) => highlightPluginKey.getState(state) },
-    view(_view) {
+    props: { decorations: (state) => highlightPluginKey.getState(state)?.decorations },
+    view() {
       let timer: ReturnType<typeof setTimeout> | undefined;
       return {
-        update(nextView, previousState) {
-          if (nextView.state.doc.eq(previousState.doc) && nextView.state.selection.eq(previousState.selection)) return;
-          const oldCount = findChildren(previousState.doc, (node) => node.type.name === "codeBlock").length;
-          const newCount = findChildren(nextView.state.doc, (node) => node.type.name === "codeBlock").length;
-          const changedInCode = previousState.selection.$head.parent.type.name === "codeBlock" || nextView.state.selection.$head.parent.type.name === "codeBlock";
-          if (oldCount === newCount && !changedInCode) return;
-          if (timer) clearTimeout(timer);
+        update(view, previous) {
+          if (
+            view.state.doc === previous.doc ||
+            !highlightPluginKey.getState(view.state)?.dirty.size
+          )
+            return;
+          clearTimeout(timer);
           timer = setTimeout(() => {
-            if (!nextView.isDestroyed) nextView.dispatch(nextView.state.tr.setMeta(highlightPluginKey, oldCount === newCount ? "current" : "all"));
+            if (!view.isDestroyed)
+              view.dispatch(view.state.tr.setMeta(highlightPluginKey, "dirty"));
           }, 120);
         },
-        destroy() { if (timer) clearTimeout(timer); },
+        destroy() {
+          clearTimeout(timer);
+        },
       };
     },
   });
@@ -155,16 +212,21 @@ function CodeBlockNodeView({ node, updateAttributes, editor, getPos }: NodeViewP
   useLayoutEffect(() => {
     const pre = codePreRef.current;
     if (active || !pre) return;
-    const preview = diagramMode === "reader" && diagram && !editor.isEditable && !isCodeTooLarge(code);
+    const preview =
+      diagramMode === "reader" && diagram && !editor.isEditable && !isCodeTooLarge(code);
     if (preview) void preloadDiagram(code);
-    return whenNearby(pre, () => {
-      if (editor.isDestroyed) return;
-      if (!diagram) {
-        const pos = getPos();
-        if (typeof pos === "number") highlightNearby(editor, pos);
-      }
-      setActive(true);
-    }, preview);
+    return whenNearby(
+      pre,
+      () => {
+        if (editor.isDestroyed) return;
+        if (!diagram) {
+          const pos = getPos();
+          if (typeof pos === "number") highlightNearby(editor, pos);
+        }
+        setActive(true);
+      },
+      preview,
+    );
   }, [active, editor, getPos, diagram, code, diagramMode]);
   useLayoutEffect(() => {
     if (!active) return;
@@ -208,6 +270,15 @@ function CodeBlockNodeView({ node, updateAttributes, editor, getPos }: NodeViewP
 }
 
 export const YgdriaCodeBlock = CodeBlockLowlight.extend({
-  addNodeView() { return ReactNodeViewRenderer(CodeBlockNodeView); },
-  addProseMirrorPlugins() { return [debouncedHighlightPlugin()]; },
-}).configure({ lowlight: editorLowlight, defaultLanguage: "plaintext", enableTabIndentation: true, tabSize: 4 });
+  addNodeView() {
+    return ReactNodeViewRenderer(CodeBlockNodeView);
+  },
+  addProseMirrorPlugins() {
+    return [debouncedHighlightPlugin()];
+  },
+}).configure({
+  lowlight: editorLowlight,
+  defaultLanguage: "plaintext",
+  enableTabIndentation: true,
+  tabSize: 4,
+});

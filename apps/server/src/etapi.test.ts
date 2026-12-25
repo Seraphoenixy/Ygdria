@@ -1,4 +1,3 @@
-// REQ-041
 import { afterAll,beforeAll,describe,expect,it } from "vitest";
 import { buildApp } from "./host/index.js";
 
@@ -14,6 +13,7 @@ describe("switch-controlled local ETAPI",()=>{
     expect(enabled.statusCode).toBe(200);
   });
   afterAll(async()=>app.close());
+  // REQ-041、REQ-068
   it("reads hierarchy, content and tags and edits with optimistic locking", async () => {
     const parentResponse = await app.inject({
       method: "POST",
@@ -102,6 +102,7 @@ describe("switch-controlled local ETAPI",()=>{
     expect(codeJson.json()).toBe("const answer = 42;");
   });
 
+  // REQ-070
   it("searches a placement subtree and applies atomic literal content edits", async () => {
     const root = (await app.inject({
       method: "POST", url: "/etapi/notes", headers,
@@ -151,6 +152,7 @@ describe("switch-controlled local ETAPI",()=>{
     })).statusCode).toBe(422);
   });
 
+  // REQ-067、REQ-071
   it("creates and appends idempotently and rejects key reuse with changed parameters", async () => {
     const headers = {
       "x-ygdria-external-access": "1",
@@ -203,6 +205,7 @@ describe("switch-controlled local ETAPI",()=>{
     ).toBe(409);
   });
 
+  // REQ-119
   it("combines keyword and tag filtering before limiting results, including Han search", async () => {
     const target = (
       await app.inject({
@@ -233,6 +236,7 @@ describe("switch-controlled local ETAPI",()=>{
     }
   });
 
+  // REQ-062、REQ-088、REQ-148、REQ-149
   it("defaults off, switches immediately, and cannot be enabled by external clients",async()=>{
     const local=buildApp({databaseUrl:":memory:",enableEtapi:true,localToken:"private"});
     const admin={"x-ygdria-local-token":"private"};
@@ -248,6 +252,7 @@ describe("switch-controlled local ETAPI",()=>{
       expect((await local.inject({url:"/etapi/tree/roots",headers})).statusCode).toBe(403);
     } finally {await local.close();}
   });
+  // REQ-149
   it("rejects remote, browser, rebinding, and unmarked requests",async()=>{
     expect((await app.inject({url:"/etapi/tree/roots"})).statusCode).toBe(403);
     for(const extraHeaders of [{origin:"https://example.com"},{origin:"http://localhost:5173"},{host:"evil.example"},{"sec-fetch-site":"cross-site"}]) {
@@ -256,6 +261,7 @@ describe("switch-controlled local ETAPI",()=>{
     expect((await app.inject({url:"/etapi/tree/roots",headers,remoteAddress:"192.168.1.2"})).statusCode).toBe(403);
     expect((await app.inject({url:"/etapi/tree/roots",headers:{...headers,"x-forwarded-for":"127.0.0.1"},remoteAddress:"192.168.1.2"})).statusCode).toBe(403);
   });
+  // REQ-109
   it("keeps the ETAPI and access management surface absent on standalone hosts",async()=>{
     const standalone=buildApp({databaseUrl:":memory:",enableEtapi:false});
     try {
@@ -263,6 +269,7 @@ describe("switch-controlled local ETAPI",()=>{
       expect((await standalone.inject({url:"/api/v1/etapi/access"})).statusCode).toBe(404);
     } finally {await standalone.close();}
   });
+  // REQ-049、REQ-070、REQ-119
   it("reads unique sections and returns actionable validation and conflict errors",async()=>{
     const note=(await app.inject({method:"POST",url:"/etapi/notes",headers,payload:{title:"section",content:"# Plan\n\nold\n\n# Other\n\nkeep"}})).json();
     const section=(await app.inject({url:`/etapi/notes/${note.id}/section?path=${encodeURIComponent(JSON.stringify(["Plan"]))}`,headers})).json();
@@ -274,6 +281,7 @@ describe("switch-controlled local ETAPI",()=>{
     const invalid=await app.inject({method:"PATCH",url:`/etapi/notes/${note.id}`,headers,payload:{title:"missing version"}});
     expect(invalid.json().error.validation).toContainEqual(expect.objectContaining({path:["expectedVersion"]}));
   });
+  // REQ-088
   it("keeps protected notes redacted and refuses protected reads and writes",async()=>{
     const note=(await app.inject({method:"POST",url:"/etapi/notes",headers,payload:{title:"private",content:"secret"}})).json();
     const protectedResult=await app.inject({method:"PATCH",url:`/api/v1/notes/${note.id}/protected`,headers:{authorization:`Bearer ${deviceToken}`},payload: { expectedVersion: note.version, protected: true,contentCiphertext:"v1.test-ciphertext"}});
@@ -284,6 +292,7 @@ describe("switch-controlled local ETAPI",()=>{
     expect((await app.inject({method:"POST",url:`/etapi/notes/${note.id}/operations`,headers,payload:{operation:"tags",addTags:["denied"]}})).statusCode).toBe(409);
   });
 
+  // REQ-018
   it("preserves links, task states and literal code through Markdown API read/write", async () => {
     const created = await app.inject({
       method: "POST", url: "/etapi/notes", headers,
@@ -307,6 +316,86 @@ describe("switch-controlled local ETAPI",()=>{
     expect(after.content).toEqual(before.content);
   });
 
+  // REQ-018、REQ-068
+  it("keeps untouched Markdown blocks stable through preview, patch and full writeback", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: "/etapi/notes",
+      headers,
+      payload: { title: "Round trip" },
+    });
+    expect(created.statusCode).toBe(201);
+    const { id, version } = created.json();
+    const url = `/etapi/notes/${id}/content`;
+    const untouched = [
+      {
+        type: "paragraph",
+        attrs: { textAlign: "center" },
+        content: [
+          { type: "image", attrs: { src: "/figure.png", alt: "figure", title: null } },
+          { type: "text", text: " \u00a0" },
+        ],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "link",
+            marks: [
+              { type: "link", attrs: { href: "https://example.org/路径/a\\_b", title: null } },
+              { type: "bold" },
+            ],
+          },
+          { type: "hardBreak" },
+        ],
+      },
+    ];
+    const paragraph = (formula: string) => ({
+      type: "paragraph",
+      content: [{ type: "mathInline", attrs: { formula } }],
+    });
+    const seed = await app.inject({
+      method: "PUT",
+      url,
+      headers: { ...headers, "if-match": String(version) },
+      payload: { type: "doc", content: [paragraph("x"), ...untouched] },
+    });
+    expect(seed.statusCode).toBe(200);
+    const read = async () =>
+      (await app.inject({ url: `/etapi/notes/${id}?format=json`, headers })).json();
+    const markdown = async () =>
+      (await app.inject({ url: url + "?format=markdown", headers })).body;
+    const before = await read();
+    const original = await markdown();
+    const payload = {
+      expectedVersion: before.version,
+      edits: [{ oldText: "$x$", newText: "$x^2$" }],
+    };
+    const preview = await app.inject({
+      method: "PATCH",
+      url,
+      headers,
+      payload: { ...payload, dryRun: true },
+    });
+    expect(preview.json().content).toBe(original.replace("$x$", "$x^2$"));
+    expect((await read()).version).toBe(before.version);
+    expect((await app.inject({ method: "PATCH", url, headers, payload })).statusCode).toBe(200);
+    const changed = await read();
+    expect(changed.content.content).toEqual([paragraph("x^2"), ...untouched]);
+    expect(await markdown()).toBe(preview.json().content);
+    const writeback = await app.inject({
+      method: "PUT",
+      url,
+      headers: { ...headers, "if-match": String(changed.version), "content-type": "text/markdown" },
+      payload: await markdown(),
+    });
+    expect(writeback.statusCode).toBe(200);
+    expect((await read()).content).toEqual(changed.content);
+    expect(await markdown()).toBe(preview.json().content);
+  });
+
+  // REQ-054
   it("reports external changes independently of sync success",async()=>{
     const admin={authorization:`Bearer ${deviceToken}`};
     const readVersion=async()=> (await app.inject({url:"/api/v1/tree/version",headers:admin})).json().version;

@@ -3,6 +3,7 @@ import test from "node:test";
 import ts from "typescript";
 import { collectSettings, entries } from "./persistence.mjs";
 
+// 工程检查 配置事实提取
 test("提取配置文件名、动态键前缀与原生偏好键，忽略注释", () => {
   const sample = ts.createSourceFile(
     "apps/reader/src/host/example.ts",
@@ -24,6 +25,7 @@ test("提取配置文件名、动态键前缀与原生偏好键，忽略注释",
   );
 });
 
+// 工程检查 配置事实提取
 test("实际存储入口提供名称和行号，不传递配置值", () => {
   const settings = collectSettings();
   for (const [file, key] of [

@@ -9,6 +9,7 @@ vi.mock("mermaid", () => ({
   default: { registerLayoutLoaders: vi.fn(), initialize: vi.fn(), render: draw },
 }));
 
+// REQ-116
 it("loads nearby diagrams and authenticated images without requesting offscreen media", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const observed = new Set<Element>();

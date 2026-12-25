@@ -15,6 +15,7 @@ const defaults = {
   maxRequests: 50,
   includeArchived: false,
 };
+// REQ-094
 test("overview resumes pages and children without dropping nodes", async () => {
   const client = {
     async getTreeRoots(input: { cursor?: string }) {
@@ -42,6 +43,7 @@ test("overview resumes pages and children without dropping nodes", async () => {
   );
   assert.equal(second.truncated, false);
 });
+// REQ-094
 test("overview preserves byte-limited page cursor and reports depth limits", async () => {
   const client = {
     async getTreeRoots(input: { cursor?: string }) {
@@ -75,6 +77,7 @@ test("overview preserves byte-limited page cursor and reports depth limits", asy
   assert.deepEqual(second.unexpandedPlacementIds, ["b"]);
   assert.equal(second.truncated, true);
 });
+// REQ-094
 test("overview bounds requests and rejects incompatible continuation", async () => {
   const client = {
     async getTreeRoots() {
@@ -96,6 +99,7 @@ test("overview bounds requests and rejects incompatible continuation", async () 
     /same/,
   );
 });
+// REQ-042
 test("disabled server requests can be retried after enabling without restarting MCP", async () => {
   let enabled = false;
   let calls = 0;
@@ -117,6 +121,7 @@ test("disabled server requests can be retried after enabling without restarting 
   assert.equal(calls, 2);
 });
 
+// REQ-075、REQ-077
 test("idempotent create and append send keys without silently retrying", async () => {
   const calls: Array<{ url: string; headers: Headers; body: unknown }> = [];
   const client = new EtapiClient({
@@ -141,6 +146,7 @@ test("idempotent create and append send keys without silently retrying", async (
   assert.equal(calls[1]!.headers.get("idempotency-key"), "append-key");
   assert.equal("idempotencyKey" in (calls[0]!.body as object), false);
 });
+// REQ-077
 test("structured errors retain safe business diagnostics and redact 5xx details", () => {
   const result = failure(
     new EtapiError(422, "patch failed", {
@@ -179,6 +185,7 @@ async function invoke(client: EtapiClient, name: string, args: Record<string, un
     await server.close();
   }
 }
+// REQ-074
 test("batch reads return partial results and metadata excludes body", async () => {
   const client = new EtapiClient({
     baseUrl: "http://127.0.0.1:4318",
@@ -200,6 +207,7 @@ test("batch reads return partial results and metadata excludes body", async () =
   assert.equal(result.items[1]!.ok, false);
   assert.ok(!JSON.stringify(result.items[0]).includes("private body"));
 });
+// REQ-074
 test("batch reads defer oversized notes without returning unbounded content", async () => {
   const client = new EtapiClient({
     baseUrl: "http://127.0.0.1:4318",
@@ -212,6 +220,7 @@ test("batch reads defer oversized notes without returning unbounded content", as
   assert.deepEqual(result.items, []);
   assert.deepEqual(result.remainingNoteIds, ["large", "next"]);
 });
+// REQ-076
 test("batch moves preserve partial success and stop on denied permissions", async () => {
   let calls = 0;
   const client = new EtapiClient({
@@ -234,6 +243,7 @@ test("batch moves preserve partial success and stop on denied permissions", asyn
   assert.equal(result.unprocessed.length, 1);
 });
 
+// REQ-094
 test("overview rejects when a single node exceeds maxBytes without making progress", async () => {
   const client = {
     async getTreeRoots() {
@@ -246,6 +256,7 @@ test("overview rejects when a single node exceeds maxBytes without making progre
   await assert.rejects(treeOverview(client, { ...defaults, maxBytes: 4096 }), /maxBytes/);
 });
 
+// REQ-075
 test("replace_section returns latest note on 409 version conflict", async () => {
   const client = new EtapiClient({
     baseUrl: "http://127.0.0.1:4318",
@@ -295,6 +306,7 @@ test("replace_section returns latest note on 409 version conflict", async () => 
   }
 });
 
+// REQ-074
 test("get_notes outline view extracts heading paths while skipping fenced code blocks", async () => {
   const markdown = [
     "# Intro",
@@ -337,6 +349,7 @@ test("get_notes outline view extracts heading paths while skipping fenced code b
   assert.equal((note.headings as Array<unknown>).length, 4);
 });
 
+// REQ-075
 test("append_content works without idempotencyKey and update_tags batches sequentially", async () => {
   let calls = 0;
   const client = new EtapiClient({

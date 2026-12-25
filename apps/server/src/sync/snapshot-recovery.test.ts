@@ -1,4 +1,3 @@
-// REQ-037
 import { applyMigrations, createDatabase } from "@ygdria/database";
 import { syncReader } from "@ygdria/database/sync";
 import { randomUUID } from "node:crypto";
@@ -7,6 +6,7 @@ import { buildApp } from "../host/index.js";
 import { SnapshotCache } from "../sessions/snapshots.js";
 afterEach(() => vi.restoreAllMocks());
 describe("snapshot recovery", () => {
+  // REQ-147
   it("不同服务实例的同名快照独立分页和释放", async () => {
     const a = buildApp({ databaseUrl: ":memory:" });
     const b = buildApp({ databaseUrl: ":memory:" });
@@ -26,6 +26,7 @@ describe("snapshot recovery", () => {
     }
   });
 
+  // REQ-147
   it("rejects a missing continuation instead of silently creating another snapshot", async () => {
     const app = buildApp({ databaseUrl: ":memory:" });
     const session = randomUUID();
@@ -45,6 +46,7 @@ describe("snapshot recovery", () => {
       await app.close();
     }
   });
+  // REQ-147
   it("never serves a live body when a requested snapshot session has disappeared", async () => {
     const app = buildApp({ databaseUrl: ":memory:" });
     const session = randomUUID();
@@ -68,6 +70,7 @@ describe("snapshot recovery", () => {
       await app.close();
     }
   });
+  // REQ-147
   it("expires idle sessions even if no new session is created", async () => {
     const app = buildApp({ databaseUrl: ":memory:" });
     const session = randomUUID();
@@ -83,6 +86,7 @@ describe("snapshot recovery", () => {
 });
 
 describe("snapshot permanent note deletions", () => {
+  // REQ-059
   it("replays a purge after log pruning without deleting unrelated or newer local notes", async () => {
     const clock = vi.spyOn(Date, "now");
     const start = Date.now();
@@ -284,6 +288,7 @@ describe("snapshot permanent note deletions", () => {
 });
 
 describe("snapshot resource lifecycle", () => {
+  // REQ-147
   it("releases bodies only after the client confirms the snapshot cursor", async () => {
     const app = buildApp({ databaseUrl: ":memory:" });
     const session = randomUUID();
@@ -311,6 +316,7 @@ describe("snapshot resource lifecycle", () => {
       await app.close();
     }
   });
+  // 工程检查 快照缓存容量
   it("enforces a byte budget rather than just a session count", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -321,6 +327,7 @@ describe("snapshot resource lifecycle", () => {
       db.sqlite.close();
     }
   });
+  // 工程检查 快照检索开销
   it("indexes notes once instead of scanning the entire snapshot for every body request", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -339,6 +346,7 @@ describe("snapshot resource lifecycle", () => {
   });
 });
 
+// REQ-037、REQ-111、REQ-147
 it("跳页、未完成和过期的快照不能确认，已确认回执可以重试", async () => {
   const app = buildApp({ databaseUrl: ":memory:" });
   try {
@@ -364,6 +372,7 @@ it("跳页、未完成和过期的快照不能确认，已确认回执可以重�
   }
 });
 
+// REQ-058
 it("桌面已绑定站点时拒绝本地改密", async () => {
   const app = buildApp({ databaseUrl: ":memory:", passwordManagedBySite: () => true });
   try {
@@ -378,6 +387,7 @@ it("桌面已绑定站点时拒绝本地改密", async () => {
   }
 });
 
+// REQ-147
 it("分页会话固定创建时的压缩代次", () => {
   const { sqlite } = createDatabase(":memory:");
   try {

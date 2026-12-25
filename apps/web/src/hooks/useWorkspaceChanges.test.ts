@@ -20,7 +20,7 @@ vi.mock("@tanstack/react-query", () => ({
   },
   useQueryClient: () => ({ invalidateQueries: state.invalidate }),
 }));
-import { useWorkspaceChanges } from "./useWorkspaceChanges";
+import { useWorkspaceChanges, consumePublished } from "./useWorkspaceChanges";
 const client = {
   getServerUrl: () => "local",
   workspaceVersion: async () => ({ version: state.version! }),
@@ -41,6 +41,7 @@ beforeEach(() => {
   state.invalidate.mockClear();
 });
 describe("external workspace change observation", () => {
+  // REQ-054
   it("only skips the tree refresh for the exact version already loaded", () => {
     render(5, false, true, 5);
     expect(keys()).not.toContain("tree");
@@ -49,6 +50,7 @@ describe("external workspace change observation", () => {
     render(6, false, true, 5);
     expect(keys()).toContain("tree");
   });
+  // REQ-054
   it("refreshes warm caches on first observation and later external changes without remote sync", () => {
     render(1);
     expect(keys()).toContain("tree");
@@ -64,6 +66,7 @@ describe("external workspace change observation", () => {
     expect(state.options.refetchInterval).toBe(2000);
     expect(state.options.refetchIntervalInBackground).toBe(false);
   });
+  // REQ-054
   it("refreshes structure but defers the current note until the draft is saved", () => {
     render(1);
     state.invalidate.mockClear();
@@ -74,6 +77,7 @@ describe("external workspace change observation", () => {
     render(2, false);
     expect(keys()).toEqual(["note"]);
   });
+  // REQ-054
   it("does not poll or invalidate without access and refreshes when access returns", () => {
     render(undefined, false, false);
     expect(state.options.enabled).toBe(false);
@@ -81,4 +85,21 @@ describe("external workspace change observation", () => {
     render(3);
     expect(keys()).toContain("tree");
   });
+});
+
+// REQ-054
+it("仅合并已发布的连续保存，外部写入或版本回退均触发刷新", () => {
+  expect(
+    consumePublished(
+      new Map([
+        [8, 10],
+        [4, 8],
+      ]),
+      4,
+      10,
+    ),
+  ).toBe(true);
+  expect(consumePublished(new Map([[5, 8]]), 4, 8)).toBe(false);
+  expect(consumePublished(new Map([[4, 8]]), 4, 9)).toBe(false);
+  expect(consumePublished(new Map([[4, 8]]), 8, 4)).toBe(false);
 });

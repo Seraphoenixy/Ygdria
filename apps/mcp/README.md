@@ -85,6 +85,8 @@ url = http://127.0.0.1:4318
 
 笔记 Resource 为 `ygdria://note/{noteId}`，返回 Markdown 和版本标记。树节点使用 placementId，笔记使用 noteId。
 
+富文本的 Markdown 与源码视图使用相同的[往返规则](../../docs/design/02-详细设计/2.7-导入导出与外部访问.md#markdown-往返)。精确编辑按最近一次读取的正文匹配。只修改目标文字时保留周围的 HTML 标签、属性和转义符。`dryRun` 返回替换后的文本，新增的 Markdown 语法在写入时解析。
+
 目录概览的字节预算约束 items，续读元数据另计。continuation 原样传入下一次调用，并保持 maxDepth/includeArchived 一致；遍历不是快照，结构变化时可能需要重新开始。指定 placement 时返回其后代。深度未展开节点单独列出。
 
 批量读取超过预算返回 remainingNoteIds，单篇过大时改用 excerpt 或 outline。批量移动允许部分成功，不构成跨请求事务；遇到访问被关闭时停止。

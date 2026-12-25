@@ -1,8 +1,8 @@
-// REQ-043
 import { describe, expect, it, vi } from "vitest";
 import { createServer } from "node:http";
 import { readRemoteResponse, readRemoteResponseForIpc } from "./remote-request.js";
 
+// REQ-211
 it("preserves the preload request contract for transport failures and HTTP responses", async () => {
   const exposeInMainWorld = vi.fn();
   const invoke = vi.fn();
@@ -39,6 +39,7 @@ it("preserves the preload request contract for transport failures and HTTP respo
   }
 });
 
+// REQ-211
 it("returns only the transport code over IPC without logging or rejecting the invocation", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -58,6 +59,7 @@ it("returns only the transport code over IPC without logging or rejecting the in
 
 describe("remote response deadline", () => {
   for (const contentType of ["application/json", "application/octet-stream"]) {
+    // REQ-211
     it(`times out a stalled ${contentType} body after headers arrive`, async () => {
       const server = createServer((_, res) => {
         res.writeHead(200, { "Content-Type": contentType });

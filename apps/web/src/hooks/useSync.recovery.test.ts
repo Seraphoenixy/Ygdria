@@ -93,6 +93,7 @@ beforeEach(() => {
 });
 
 describe("sync failure recovery", () => {
+  // REQ-051
   it("captures both versions before uploading an edit that overlapped a remote revision", async () => {
     let typing = true;
     const hook = createHook(() => (typing ? "n" : undefined));
@@ -124,6 +125,7 @@ describe("sync failure recovery", () => {
     expect(state.remote.pushSyncChanges).not.toHaveBeenCalled();
     expect(state.client.advanceSyncCursor).not.toHaveBeenCalled();
   });
+  // REQ-051
   it.each(["tags", "codeLanguage"])("preserves overlapping edits to %s", async (field) => {
     let typing = true;
     const hook = createHook(() => (typing ? "n" : undefined));
@@ -147,6 +149,7 @@ describe("sync failure recovery", () => {
     expect(state.remote.pushSyncChanges).not.toHaveBeenCalled();
   });
 
+  // REQ-209
   it("reads past held pages until the blocking draft clears", async () => {
     let typing = true;
     const hook = createHook(() => (typing ? "busy" : undefined));
@@ -177,6 +180,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor).toHaveBeenCalledWith("in:remote", 12);
   });
 
+  // REQ-060
   it("keeps a conflicted note and its placement pending while applying later pages", async () => {
     window.localStorage.setItem(
       "ygdria.sync.conflicts",
@@ -209,6 +213,7 @@ describe("sync failure recovery", () => {
     expect(state.remote.advanceSyncCursor).toHaveBeenCalledExactlyOnceWith(expect.any(String), 9);
   });
 
+  // REQ-060、REQ-209
   it("transfers unrelated notes without advancing past a pending edit", async () => {
     const changes = ["dirty", "other"].map((entityId, index) => ({
       changeId: index + 10,
@@ -234,6 +239,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor).toHaveBeenCalledWith("in:remote", 11);
   });
 
+  // REQ-060
   it("postpones an authoritative snapshot while local drafts exist", async () => {
     missingBaseline();
     state.remote.syncSnapshot = vi.fn();
@@ -242,6 +248,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor).not.toHaveBeenCalled();
   });
 
+  // REQ-060
   it("defers the first baseline for a saved note still in edit mode", async () => {
     missingBaseline();
     state.remote.syncSnapshot = vi.fn();
@@ -253,6 +260,7 @@ describe("sync failure recovery", () => {
     expect(state.remote.advanceSyncCursor).not.toHaveBeenCalled();
   });
 
+  // REQ-134
   it("waits for draft saves and stops migration on a failed write", async () => {
     const flushDrafts = vi.fn().mockResolvedValue(false);
     const hook = createHook(
@@ -268,6 +276,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor).not.toHaveBeenCalled();
   });
 
+  // REQ-134
   it("refuses an empty-server migration before resetting cursors while editing", async () => {
     const hook = createHook(
       () => undefined,
@@ -280,6 +289,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor).not.toHaveBeenCalled();
   });
 
+  // REQ-060
   it("discards a downloaded snapshot batch when editing starts during hydration", async () => {
     let editing = false;
     missingBaseline();
@@ -314,6 +324,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor).not.toHaveBeenCalled();
   });
 
+  // REQ-060、REQ-087
   it("continues incremental uploads and downloads while editing", async () => {
     const page = {
       changes: [{ entityId: "other", entityType: "setting", changeKind: "updated", data: {} }],
@@ -336,6 +347,7 @@ describe("sync failure recovery", () => {
     expect(state.client.pushSyncChanges).toHaveBeenCalledOnce();
   });
 
+  // REQ-060
   it("stops a snapshot before writing an attachment downloaded during editing", async () => {
     let editing = false;
     missingBaseline();
@@ -371,6 +383,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor).not.toHaveBeenCalled();
   });
 
+  // REQ-135、REQ-209
   it.each(["download", "apply"])(
     "stops before reconciliation if editing starts during %s",
     async (phase) => {
@@ -408,6 +421,7 @@ describe("sync failure recovery", () => {
     },
   );
 
+  // REQ-135、REQ-209
   it("repairs a restart between local application and remote acknowledgement", async () => {
     state.remote.advanceSyncCursor.mockResolvedValue({ receipt: "saved" });
     state.remote.syncSnapshot = vi.fn();
@@ -424,6 +438,7 @@ describe("sync failure recovery", () => {
     expect(state.remote.syncSnapshot).not.toHaveBeenCalled();
   });
 
+  // REQ-209
   it("confirms a previously acknowledged position before attempting a snapshot", async () => {
     state.remote.advanceSyncCursor.mockResolvedValue({ receipt: "saved" });
     state.remote.syncSnapshot = vi.fn();
@@ -439,6 +454,7 @@ describe("sync failure recovery", () => {
     expect(state.remote.syncSnapshot).not.toHaveBeenCalled();
   });
 
+  // REQ-209
   it.each([
     new Error("edit failed: SYNC_REBASELINE_REQUIRED"),
     Object.assign(new Error("SYNC_REBASELINE_REQUIRED"), { statusCode: 409, code: "ConflictError" }),
@@ -462,6 +478,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor).toHaveBeenCalledWith("in:remote", 10);
   });
 
+  // REQ-211
   it.each([
     new Error("SYNC_REBASELINE_REQUIRED"),
     Object.assign(new Error("SYNC_REBASELINE_REQUIRED"), { statusCode: 409, code: "ConflictError" }),
@@ -475,6 +492,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor).not.toHaveBeenCalled();
   });
 
+  // REQ-209
   it("retries an unacknowledged note upload from its cursor without rebuilding", async () => {
     const page = {
       changes: [{ entityId: "n", entityType: "note", changeKind: "created", data: { id: "n" } }],
@@ -497,6 +515,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor).toHaveBeenCalledWith("out:remote", 1);
   });
 
+  // REQ-211
   it("does not download a snapshot for a transient refusal of a stale cursor", async () => {
     state.remote.syncSnapshot = vi.fn();
     state.client.getSyncCursor.mockResolvedValueOnce({ advancedAt: 1, lastAdvanceId: 8 });
@@ -509,6 +528,7 @@ describe("sync failure recovery", () => {
     expect(state.remote.syncChanges.mock.calls[0][0]).toBe(9);
   });
 
+  // REQ-211
   it("does not start a snapshot if the position disappears during revalidation", async () => {
     state.remote.syncSnapshot = vi.fn();
     state.client.getSyncCursor
@@ -522,6 +542,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor).not.toHaveBeenCalled();
   });
 
+  // REQ-211
   it("rechecks a missing cursor before starting a first baseline", async () => {
     state.client.getSyncCursor.mockResolvedValueOnce({ advancedAt: null, lastAdvanceId: 0 });
     state.remote.syncSnapshot = vi.fn();
@@ -530,6 +551,7 @@ describe("sync failure recovery", () => {
     expect(state.remote.advanceSyncCursor).toHaveBeenCalledWith(expect.any(String), 9);
   });
 
+  // REQ-135
   it("takes one snapshot only when the current position is still refused", async () => {
     const refusal = Object.assign(new Error("history unavailable"), {
       statusCode: 409,
@@ -547,6 +569,7 @@ describe("sync failure recovery", () => {
     expect(state.remote.advanceSyncCursor).toHaveBeenCalledTimes(3);
   });
 
+  // REQ-051、REQ-209
   it("advances past a resolved incoming conflict instead of reporting it again", async () => {
     state.remote.syncSnapshot = vi.fn();
     const page = {
@@ -598,6 +621,7 @@ describe("sync failure recovery", () => {
     expect(state.remote.syncSnapshot).not.toHaveBeenCalled();
   });
 
+  // REQ-209
   it("confirms a baseline after the user resolves its incoming conflict", async () => {
     missingBaseline();
     state.client.getSyncCursor.mockResolvedValue({
@@ -648,6 +672,7 @@ describe("sync failure recovery", () => {
     );
   });
 
+  // REQ-051、REQ-209
   it("confirms a baseline when the local original was deleted", async () => {
     missingBaseline();
     state.client.getSyncCursor.mockResolvedValue({
@@ -693,6 +718,7 @@ describe("sync failure recovery", () => {
     );
   });
 
+  // REQ-051
   it("uploads a local deletion after resolving the remote update as a conflict", async () => {
     state.remote.syncSnapshot = vi.fn();
     const remoteUpdate = {
@@ -740,6 +766,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor).toHaveBeenCalledWith("in:remote", 10);
   });
 
+  // REQ-051
   it("treats a missing local original as deletion without opening a conflict", async () => {
     const remoteUpdate = {
       changes: [
@@ -773,6 +800,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor).toHaveBeenCalledWith("in:remote", 10);
   });
 
+  // REQ-051
   it("persists a rejected edit before a later download failure", async () => {
     state.client.syncChanges.mockResolvedValueOnce({
       changes: [{ entityType: "note", changeKind: "updated", entityId: "n", data: { id: "n" } }],
@@ -797,6 +825,7 @@ describe("sync failure recovery", () => {
     });
   });
 
+  // REQ-051
   it("persists a download-direction rejection with both side snapshots", async () => {
     // A newer local note rejects the incoming remote change: the local push
     // reports it as rejected and the remote edit must not be lost silently.
@@ -834,11 +863,13 @@ describe("sync failure recovery", () => {
     });
   });
 
+  // REQ-207
   it("reconfirms an already applied cursor even if the next pull is empty", async () => {
     await run();
     expect(state.remote.advanceSyncCursor).toHaveBeenCalledWith(expect.any(String), 9);
   });
 
+  // REQ-206
   it("refreshes incremental metadata after a concurrent edit invalidates the body hash", async () => {
     const noteChange = (hash: string, changeId: number) => ({
       entityType: "note",
@@ -873,6 +904,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor.mock.calls).toEqual([["in:remote", 11]]);
   });
 
+  // REQ-027、REQ-210
   it("reuses a destination file for another referenced ID without downloading the bytes", async () => {
     const attachmentRefs = [
       { id: "existing", contentHash: "same-hash", filename: "one.png" },
@@ -912,6 +944,7 @@ describe("sync failure recovery", () => {
     expect(state.remote.downloadAttachmentByHash).not.toHaveBeenCalled();
     expect(state.client.advanceSyncCursor.mock.calls).toEqual([["in:remote", 10]]);
   });
+  // REQ-210
   it.each([true, false])("transfers bytes once for missing aliases (batch: %s)", async (batch) => {
     const attachmentRefs = ["first", "second", "third"].map((id) => ({
       id,
@@ -949,6 +982,7 @@ describe("sync failure recovery", () => {
     expect(state.client.advanceSyncCursor).toHaveBeenCalledWith("in:remote", 10);
   });
 
+  // REQ-135
   it("restarts an expired snapshot from page zero with a new session", async () => {
     missingBaseline();
     state.client.pushSyncChanges = vi.fn().mockResolvedValue({ applied: 1, rejected: [] });
@@ -973,6 +1007,7 @@ describe("sync failure recovery", () => {
     );
   });
 
+  // REQ-209
   it("reports pending when the incoming baseline cursor has never been established", async () => {
     state.client.getSyncCursor.mockImplementation((peer: string) =>
       Promise.resolve({
@@ -994,6 +1029,7 @@ describe("sync failure recovery", () => {
     expect(await hook.checkSyncState()).toBe("pending");
   });
 
+  // REQ-087、REQ-209
   it("defers incoming placements across pages until all notes in the pass are applied", async () => {
     const placement = {
       entityType: "placement",
@@ -1022,6 +1058,7 @@ describe("sync failure recovery", () => {
     expect(state.remote.advanceSyncCursor).toHaveBeenCalledWith(expect.any(String), 11);
   });
 
+  // REQ-087、REQ-209
   it("defers outgoing placements across pages until all notes in the pass are pushed", async () => {
     const placement = {
       entityType: "placement",
@@ -1048,4 +1085,35 @@ describe("sync failure recovery", () => {
     )).toEqual([["note:n1"], ["placement:p1"]]);
     expect(state.client.advanceSyncCursor.mock.calls).toEqual([["out:remote", 21]]);
   });
+});
+
+// REQ-087
+it("空同步跳过目录下载，拉取写入只刷新一次", async () => {
+  const refreshTree = vi.fn();
+  const sync = createHook(
+    () => undefined,
+    () => false,
+    false,
+    { refreshTree },
+  );
+  await sync.syncNow();
+  expect(refreshTree).not.toHaveBeenCalled();
+  state.remote.syncChanges.mockResolvedValueOnce({
+    changes: [
+      {
+        entityType: "note",
+        entityId: "n",
+        changeId: 10,
+        changeKind: "deleted",
+        data: null,
+        createdAt: 20,
+      },
+    ],
+    cursor: 10,
+    hasMore: false,
+  });
+  state.client.pushSyncChanges = vi.fn().mockResolvedValue({ applied: 1, rejected: [] });
+  await sync.syncNow();
+  expect(state.client.pushSyncChanges).toHaveBeenCalledOnce();
+  expect(refreshTree).toHaveBeenCalledTimes(1);
 });

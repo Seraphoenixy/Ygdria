@@ -6,7 +6,7 @@ import {
   searchPluginKey,
   findNextMatchIndex,
   findPrevMatchIndex,
-  type SearchViewportRange,
+  getRichViewportRange,
 } from "./search-replace.js";
 import { clampCurrent, computePlainMatches, stepMatch } from "./text-search.js";
 
@@ -21,23 +21,6 @@ interface SearchReplaceBarProps {
   onMarkdownChange: (value: string) => void;
   onClose: () => void;
   readOnly?: boolean;
-}
-
-function getRichViewportRange(editor: Editor | null): SearchViewportRange | undefined {
-  if (!editor || editor.isDestroyed || typeof editor.view?.posAtCoords !== "function") {
-    return undefined;
-  }
-  const scroller =
-    editor.view.dom.closest(".document-scroll") ?? editor.view.dom.parentElement;
-  const rect = scroller?.getBoundingClientRect();
-  if (!rect || rect.height <= 0 || rect.width <= 0) return undefined;
-  const x = rect.left + Math.min(32, rect.width / 2);
-  const top = editor.view.posAtCoords({ left: x, top: rect.top + 8 });
-  const bottom = editor.view.posAtCoords({ left: x, top: rect.bottom - 8 });
-  if (!top && !bottom) return undefined;
-  const from = top ? top.pos : 0;
-  const to = bottom ? bottom.pos : editor.state.doc.content.size;
-  return { from: Math.min(from, to), to: Math.max(from, to) };
 }
 
 export function SearchReplaceBar({
@@ -177,7 +160,24 @@ export function SearchReplaceBar({
     if (markdownView || !editor || richInfo.current < 0) return;
     const id = window.requestAnimationFrame(() => {
       const el = editor.view.dom.querySelector(".ygdria-search-current");
-      el?.scrollIntoView({ block: "center", behavior: "instant" });
+      if (el) el.scrollIntoView({ block: "center", behavior: "instant" });
+      else {
+        const state = searchPluginKey.getState(editor.state);
+        const match = state?.native && state.matches[state.current];
+        if (!match) return;
+        const scroller =
+          editor.view.dom.closest<HTMLElement>(".document-scroll") ?? editor.view.dom.parentElement;
+        const pos = editor.view.coordsAtPos(match.from);
+        if (scroller)
+          scroller.scrollTop +=
+            pos.top - scroller.getBoundingClientRect().top - scroller.clientHeight / 2;
+        const pre = editor.view.dom.querySelector("pre");
+        if (pre) {
+          const rect = pre.getBoundingClientRect();
+          if (pos.left < rect.left || pos.left > rect.right)
+            pre.scrollLeft += pos.left - rect.left - rect.width / 2;
+        }
+      }
     });
     return () => window.cancelAnimationFrame(id);
   }, [richInfo.current, editor, markdownView]);

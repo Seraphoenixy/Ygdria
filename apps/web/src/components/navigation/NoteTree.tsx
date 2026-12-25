@@ -1,6 +1,7 @@
+import { useRowWindow } from "../../hooks/useRowWindow";
 import { TreeBranch } from "@ygdria/workspace-ui/TreeBranch";
 import { Code2, Copy, Ellipsis, Folder, Lock, Plus } from "lucide-react";
-import { useMemo, useState, type DragEvent } from "react";
+import { memo, useLayoutEffect, useRef, useMemo, useState, type DragEvent } from "react";
 import { treeIndex } from "@ygdria/client-core/tree";
 import type React from "react";
 import { t, type Locale } from "@ygdria/workspace-ui/i18n";
@@ -13,6 +14,7 @@ function isMovable(placement: TreePlacement) {
 
 export function NoteTree({
   phone = false,
+  paused = false,
   placements,
   expanded,
   search,
@@ -30,6 +32,7 @@ export function NoteTree({
   creatingNote,
 }: {
   phone?: boolean;
+  paused?: boolean;
   placements: TreePlacement[];
   expanded: Set<string>;
   search: string;
@@ -117,165 +120,267 @@ export function NoteTree({
         : siblings.findIndex((item) => item.placementId === target.placementId);
     if (index >= 0) onMove(sourceIds, parentPlacementId, index + (mode === "after" ? 1 : 0));
   };
-  const renderTree = (parentPlacementId: string | null, depth = 0): React.ReactNode =>
-    (childrenByParent.get(parentPlacementId) ?? [])
-      .filter((placement) => !placement.isTrash && (!hasSearch || matchesSearch(placement)))
-      .map((placement) => {
-        const children = childrenByParent.get(placement.placementId) ?? [];
-        const hasChildren = children.length > 0;
-        const isExpanded = expanded.has(placement.placementId);
-        const title =
-          placement.isSystem && placement.parentPlacementId === null
-            ? t(locale, "rootNode")
-            : placement.isProtected
-              ? (decryptedTitles.get(placement.noteId) ?? `[${t(locale, "protectedNote")}]`)
-              : placement.title;
-        const isDraggable = !phone && isMovable(placement);
-        const isDropTarget = dropTarget?.placementId === placement.placementId;
-        const isCloned = (byNoteId.get(placement.noteId)?.length ?? 0) > 1;
-        const isRelatedClone =
-          Boolean(selectedPlacementId) &&
-          placement.noteId === selectedNoteId &&
-          placement.placementId !== selectedPlacementId;
-        return (
-          <TreeBranch
-            key={placement.placementId}
-            title={title}
-            depth={depth}
-            active={placement.placementId === selectedPlacementId}
-            onSelect={(event) => onSelect(placement, event)}
-            onAuxClick={(event) => {
-              if (event.button === 1) {
-                event.preventDefault();
-                onSelect(placement, event);
-              }
-            }}
-            toggle={
-              hasChildren
-                ? {
-                    expanded: isExpanded,
-                    label: t(locale, isExpanded ? "collapseNote" : "expandNote"),
-                    onToggle: () => onToggle(placement.placementId),
-                  }
-                : undefined
-            }
-            leafIcon={
-              placement.isCalendar ? (
-                <Folder className="tree-icon" size={16} />
-              ) : placement.type === "code" ? (
-                <Code2 className="tree-icon" size={16} />
-              ) : undefined
-            }
-            prefix={
-              Boolean(placement.isProtected) && (
-                <Lock
-                  className="tree-lock-icon"
-                  size={14}
-                  aria-label={t(locale, "protectedNote")}
-                />
-              )
-            }
-            labelClass={isRelatedClone ? "clone-related" : undefined}
-            actions={
-              <>
-                {isCloned && (
-                  <Copy
-                    className="tree-clone-mark"
-                    size={14}
-                    aria-label={t(locale, "cloneMarker")}
-                  />
-                )}
-                {phone && !placement.isTrashed && (
-                  <button
-                    type="button"
-                    className="mobile-tree-more"
-                    aria-label={t(locale, "moreActions")}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onContextMenu(placement, event);
-                    }}
-                  >
-                    <Ellipsis size={20} />
-                  </button>
-                )}
-                {!phone && !placement.isTrashed && (
-                  <button
-                    className="tree-add"
-                    disabled={creatingNote}
-                    aria-label={t(locale, "createChild", { title: placement.title })}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onCreateChild(placement.placementId);
-                    }}
-                  >
-                    <Plus size={16} />
-                  </button>
-                )}
-              </>
-            }
-            rowProps={{
-              className: [
-                selectedPlacementIds.has(placement.placementId) && "multi-selected",
-                placement.isTrashed && "trashed",
-                placement.isArchived && "archived",
-                draggingIds?.includes(placement.placementId) && "dragging",
-                isDropTarget && `drop-${dropTarget.mode}`,
-              ]
-                .filter(Boolean)
-                .join(" "),
-              draggable: isDraggable,
-              onDragStart: (event) => {
-                if (!isDraggable) return;
-                const sourceIds = selectionIds.has(placement.placementId)
-                  ? placements
-                      .filter((item) => selectionIds.has(item.placementId) && isMovable(item))
-                      .sort(
-                        (a, b) =>
-                          a.position - b.position || a.placementId.localeCompare(b.placementId),
-                      )
-                      .map((item) => item.placementId)
-                  : [placement.placementId];
-                event.dataTransfer.effectAllowed = "move";
-                event.dataTransfer.setData("text/plain", JSON.stringify(sourceIds));
-                setDraggingIds(sourceIds);
-              },
-              onDragEnd: () => {
-                setDraggingIds(undefined);
-                setDropTarget(undefined);
-              },
-              onDragOver: (event) => {
-                const drop = dropFor(event, placement);
-                if (!drop) {
-                  setDropTarget(undefined);
-                  return;
-                }
-                event.preventDefault();
-                event.dataTransfer.dropEffect = "move";
-                setDropTarget({ placementId: placement.placementId, mode: drop.mode });
-              },
-              onDragLeave: (event) => {
-                if (!event.currentTarget.contains(event.relatedTarget as Node))
-                  setDropTarget(undefined);
-              },
-              onDrop: (event) => handleDrop(event, placement),
-              onContextMenu: (event) => onContextMenu(placement, event),
-            }}
-          >
-            {hasChildren &&
-              (isExpanded || hasSearch) &&
-              renderTree(placement.placementId, depth + 1)}
-          </TreeBranch>
-        );
-      });
-  const hasMatches = hasSearch
-    ? placements.some((placement) => !placement.isTrash && matchesSearch(placement))
-    : true;
+  const filter = hasSearch ? matchesSearch : undefined;
+  const lastRows = useRef<
+    | { rows: { placement: TreePlacement; depth: number }[]; indices: Map<string, number> }
+    | undefined
+  >(undefined);
+  const visible = useMemo(() => {
+    if (paused) return lastRows.current ?? { rows: [], indices: new Map<string, number>() };
+    const rows: { placement: TreePlacement; depth: number }[] = [];
+    const indices = new Map<string, number>();
+    const stack = (childrenByParent.get(null) ?? [])
+      .map((placement) => ({ placement, depth: 0 }))
+      .reverse();
+    while (stack.length) {
+      const row = stack.pop()!;
+      const { placement, depth } = row;
+      if (placement.isTrash || (filter && !filter(placement))) continue;
+      indices.set(placement.placementId, rows.length);
+      rows.push(row);
+      if (!filter && !expanded.has(placement.placementId)) continue;
+      const children = childrenByParent.get(placement.placementId) ?? [];
+      for (let i = children.length - 1; i >= 0; i--)
+        stack.push({ placement: children[i], depth: depth + 1 });
+    }
+    return { rows, indices };
+  }, [childrenByParent, expanded, filter, paused]);
+  useLayoutEffect(() => {
+    lastRows.current = visible;
+  }, [visible]);
+  const { rows, indices } = visible;
+  const height = phone ? 48 : 34;
+  const { ref, virtual, start, end, style } = useRowWindow(
+    rows.length,
+    height,
+    indices.get(selectedPlacementId ?? "") ?? -1,
+    paused,
+  );
+  const handlers = {
+    onSelect,
+    onToggle,
+    onCreateChild,
+    onContextMenu,
+    onDragStart: (event: DragEvent<HTMLDivElement>, placement: TreePlacement) => {
+      if (phone || !isMovable(placement)) return;
+      const sourceIds = selectionIds.has(placement.placementId)
+        ? placements
+            .filter((item) => selectionIds.has(item.placementId) && isMovable(item))
+            .sort((a, b) => a.position - b.position || a.placementId.localeCompare(b.placementId))
+            .map((item) => item.placementId)
+        : [placement.placementId];
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", JSON.stringify(sourceIds));
+      setDraggingIds(sourceIds);
+    },
+    onDragEnd: () => {
+      setDraggingIds(undefined);
+      setDropTarget(undefined);
+    },
+    onDragOver: (event: DragEvent<HTMLDivElement>, placement: TreePlacement) => {
+      const drop = dropFor(event, placement);
+      if (!drop) {
+        setDropTarget(undefined);
+        return;
+      }
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      setDropTarget({ placementId: placement.placementId, mode: drop.mode });
+    },
+    onDragLeave: (event: DragEvent<HTMLDivElement>) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropTarget(undefined);
+    },
+    onDrop: handleDrop,
+  };
+  const events = useRef(handlers);
+  useLayoutEffect(() => {
+    events.current = handlers;
+  });
+  const renderRow = ({ placement, depth }: (typeof rows)[number]) => {
+    const children = childrenByParent.get(placement.placementId) ?? [];
+    const hasChildren = children.length > 0;
+    const isExpanded = expanded.has(placement.placementId);
+    const title =
+      placement.isSystem && placement.parentPlacementId === null
+        ? t(locale, "rootNode")
+        : placement.isProtected
+          ? (decryptedTitles.get(placement.noteId) ?? `[${t(locale, "protectedNote")}]`)
+          : placement.title;
+    const isDraggable = !phone && isMovable(placement);
+    const isDropTarget = dropTarget?.placementId === placement.placementId;
+    const isCloned = (byNoteId.get(placement.noteId)?.length ?? 0) > 1;
+    const isRelatedClone =
+      Boolean(selectedPlacementId) &&
+      placement.noteId === selectedNoteId &&
+      placement.placementId !== selectedPlacementId;
+
+    return (
+      <NoteRow
+        key={placement.placementId}
+        placement={placement}
+        depth={depth}
+        locale={locale}
+        phone={phone}
+        virtual={virtual}
+        active={placement.placementId === selectedPlacementId}
+        hasChildren={hasChildren}
+        isExpanded={isExpanded}
+        isCloned={isCloned}
+        isRelatedClone={isRelatedClone}
+        title={title}
+        creatingNote={creatingNote}
+        selected={selectedPlacementIds.has(placement.placementId)}
+        dragging={!!draggingIds?.includes(placement.placementId)}
+        dropMode={isDropTarget ? dropTarget.mode : undefined}
+        isDraggable={isDraggable}
+        events={events}
+      />
+    );
+  };
+  const hasMatches = !hasSearch || rows.length > 0;
   return (
     <>
-      {renderTree(null)}
-      {!hasMatches && (
-        <p className="tree-no-match">{t(locale, "noMatchingNotes")}</p>
-      )}
+      <div ref={ref} style={style} className={virtual ? "tree-list tree-window" : "tree-list"}>
+        {rows.slice(start, end).map(renderRow)}
+      </div>
+      {!hasMatches && <p className="tree-no-match">{t(locale, "noMatchingNotes")}</p>}
     </>
   );
 }
+
+type RowEvents = Pick<
+  React.ComponentProps<typeof NoteTree>,
+  "onSelect" | "onToggle" | "onCreateChild" | "onContextMenu"
+> & {
+  onDragStart: (event: DragEvent<HTMLDivElement>, placement: TreePlacement) => void;
+  onDragEnd: () => void;
+  onDragLeave: (event: DragEvent<HTMLDivElement>) => void;
+  onDragOver: (event: DragEvent<HTMLDivElement>, placement: TreePlacement) => void;
+  onDrop: (event: DragEvent<HTMLDivElement>, placement: TreePlacement) => void;
+};
+const NoteRow = memo(function NoteRow({
+  placement,
+  depth,
+  locale,
+  phone,
+  virtual,
+  active,
+  hasChildren,
+  isExpanded,
+  isCloned,
+  isRelatedClone,
+  title,
+  creatingNote,
+  selected,
+  dragging,
+  dropMode,
+  isDraggable,
+  events,
+}: {
+  placement: TreePlacement;
+  depth: number;
+  locale: Locale;
+  phone: boolean;
+  virtual: boolean;
+  active: boolean;
+  hasChildren: boolean;
+  isExpanded: boolean;
+  isCloned: boolean;
+  isRelatedClone: boolean;
+  title: string;
+  creatingNote: boolean;
+  selected: boolean;
+  dragging: boolean;
+  dropMode?: string;
+  isDraggable: boolean;
+  events: React.RefObject<RowEvents>;
+}) {
+  return (
+    <TreeBranch
+      visible={!virtual}
+      title={title}
+      depth={depth}
+      active={active}
+      onSelect={(event) => events.current.onSelect(placement, event)}
+      onAuxClick={(event) => {
+        if (event.button === 1) {
+          event.preventDefault();
+          events.current.onSelect(placement, event);
+        }
+      }}
+      toggle={
+        hasChildren
+          ? {
+              expanded: isExpanded,
+              label: t(locale, isExpanded ? "collapseNote" : "expandNote"),
+              onToggle: () => events.current.onToggle(placement.placementId),
+            }
+          : undefined
+      }
+      leafIcon={
+        placement.isCalendar ? (
+          <Folder className="tree-icon" size={16} />
+        ) : placement.type === "code" ? (
+          <Code2 className="tree-icon" size={16} />
+        ) : undefined
+      }
+      prefix={
+        Boolean(placement.isProtected) && (
+          <Lock className="tree-lock-icon" size={14} aria-label={t(locale, "protectedNote")} />
+        )
+      }
+      labelClass={isRelatedClone ? "clone-related" : undefined}
+      actions={
+        <>
+          {isCloned && (
+            <Copy className="tree-clone-mark" size={14} aria-label={t(locale, "cloneMarker")} />
+          )}
+          {phone && !placement.isTrashed && (
+            <button
+              type="button"
+              className="mobile-tree-more"
+              aria-label={t(locale, "moreActions")}
+              onClick={(event) => {
+                event.stopPropagation();
+                events.current.onContextMenu(placement, event);
+              }}
+            >
+              <Ellipsis size={20} />
+            </button>
+          )}
+          {!phone && !placement.isTrashed && (
+            <button
+              className="tree-add"
+              disabled={creatingNote}
+              aria-label={t(locale, "createChild", { title: placement.title })}
+              onClick={(event) => {
+                event.stopPropagation();
+                events.current.onCreateChild(placement.placementId);
+              }}
+            >
+              <Plus size={16} />
+            </button>
+          )}
+        </>
+      }
+      rowProps={{
+        className: [
+          selected && "multi-selected",
+          placement.isTrashed && "trashed",
+          placement.isArchived && "archived",
+          dragging && "dragging",
+          dropMode && `drop-${dropMode}`,
+        ]
+          .filter(Boolean)
+          .join(" "),
+        draggable: isDraggable,
+        onDragStart: (event) => events.current.onDragStart(event, placement),
+        onDragEnd: () => events.current.onDragEnd(),
+        onDragOver: (event) => events.current.onDragOver(event, placement),
+        onDragLeave: (event) => events.current.onDragLeave(event),
+        onDrop: (event) => events.current.onDrop(event, placement),
+        onContextMenu: (event) => events.current.onContextMenu(placement, event),
+      }}
+    />
+  );
+});

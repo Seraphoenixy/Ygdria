@@ -17,10 +17,12 @@ import {
 } from "@ygdria/client-core/transfer/htmlExport";
 
 describe("Markdown export filename", () => {
+  // REQ-090、REQ-192
   it("uses the note title", () => {
     expect(markdownDownloadFilename("我的笔记")).toBe("我的笔记.md");
   });
 
+  // REQ-090、REQ-192
   it("removes filename path separators and falls back for empty titles", () => {
     expect(markdownDownloadFilename("draft:/today?")).toBe("draft__today_.md");
     expect(markdownDownloadFilename("... ")).toBe("ygdria-notes.md");
@@ -28,6 +30,7 @@ describe("Markdown export filename", () => {
 });
 
 describe("Markdown archive filename", () => {
+  // REQ-090、REQ-192
   it("names the zip after the single exported top-level note", () => {
     expect(
       markdownArchiveFilename([
@@ -37,10 +40,12 @@ describe("Markdown archive filename", () => {
     ).toBe("我的笔记本.zip");
   });
 
+  // REQ-090、REQ-192
   it("sanitizes path separators in the top-level note title", () => {
     expect(markdownArchiveFilename([{ parentSourceId: null, title: "a/b:c?" }])).toBe("a_b_c_.zip");
   });
 
+  // REQ-090、REQ-192
   it("keeps the generic name when several roots are exported", () => {
     expect(
       markdownArchiveFilename([
@@ -50,6 +55,7 @@ describe("Markdown archive filename", () => {
     ).toBe("ygdria-notes.zip");
   });
 
+  // REQ-090、REQ-192
   it("keeps the generic name when the root was skipped (locked protected note)", () => {
     expect(
       markdownArchiveFilename([
@@ -60,6 +66,7 @@ describe("Markdown archive filename", () => {
 });
 
 describe("Markdown multi-note export", () => {
+  // REQ-090、REQ-192
   it("keeps distinct bodies for colliding root and sibling filenames", () => {
     const archive = buildMarkdownExportArchive(
       ["A", "a", "B?", "B:"].map((title, index) => ({
@@ -74,6 +81,7 @@ describe("Markdown multi-note export", () => {
     expect(["A.md", "a-2.md", "A/B_.md", "A/B_-2.md"].map(body)).toEqual(["0", "1", "2", "3"]);
   });
 
+  // REQ-090
   it("keeps multiple notes and their hierarchy in a ZIP archive", async () => {
     const archive = buildMarkdownExportArchive([
       { sourcePlacementId: "root", parentSourceId: null, title: "Root", markdown: "root body" },
@@ -96,6 +104,7 @@ describe("Markdown multi-note export", () => {
   });
 });
 
+// REQ-017、REQ-117
 it("imports a mixed file selection under the same parent and reports failures together", async () => {
   type TransferOptions = Parameters<typeof useNoteTransfer>[0];
   const createNote = vi.fn<TransferOptions["client"]["createNote"]>(async ({ title }) => ({
@@ -189,6 +198,7 @@ it("imports a mixed file selection under the same parent and reports failures to
   }
 });
 
+// REQ-090、REQ-192
 it.each([true, false])("exports protected dates only when unlocked (%s)", async (unlocked) => {
   type Options = Parameters<typeof useNoteTransfer>[0];
   const tree = [
@@ -245,6 +255,7 @@ it.each([true, false])("exports protected dates only when unlocked (%s)", async 
 });
 
 describe("HTML note-tree export", () => {
+  // REQ-090、REQ-192
   it("reserves the index page and handles case-insensitive collisions", () => {
     const files = unzipSync(
       buildHtmlExportArchive(
@@ -263,6 +274,7 @@ describe("HTML note-tree export", () => {
     );
   });
 
+  // REQ-090、REQ-192
   it("builds a navigable HTML archive with relative note links, tables, and ordered list types", () => {
     const archive = buildHtmlExportArchive([
       {
@@ -383,6 +395,7 @@ describe("HTML note-tree export", () => {
     expect(childHtml).toContain('<ol start="2" type="a">');
   });
 
+  // REQ-090、REQ-192
   it("exports a single note as standalone HTML", () => {
     expect(htmlDownloadFilename("6.1 - 安全设计")).toBe("6.1 - 安全设计.html");
     const html = buildSingleHtmlExportDocument({
@@ -398,6 +411,7 @@ describe("HTML note-tree export", () => {
   });
 });
 
+// REQ-017、REQ-018
 it.each([true, false])("preserves legacy Markdown headings and resolves available IDs (IDs: %s)", async (hasIds) => {
   type TransferOptions = Parameters<typeof useNoteTransfer>[0];
   let seq = 0;

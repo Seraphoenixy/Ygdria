@@ -44,7 +44,19 @@ export function createNoteService(repo: Notebook) {
     purgePlaintextResidue,
     listArchivedNotes,
     version: repo.version,
-    versionedTree: () => repo.run(() => ({ version: repo.version(), items: tree.tree() })),
+    versionedGet: (id: string) =>
+      repo.run(() => {
+        const note = get(id);
+        return note && { ...note, workspaceVersion: repo.version() };
+      }),
+    versionedUpdate: (id: string, input: Parameters<typeof update>[1]) =>
+      repo.run(() => {
+        const before = repo.version();
+        const note = update(id, input);
+        return { ...note, workspaceChange: { before, after: repo.version() } };
+      }),
+    versionedTree: (metadataOnly = false) =>
+      repo.run(() => ({ version: repo.version(), items: tree.tree(metadataOnly) })),
     ...tree,
     ...repo.queries,
     ...noteQueries(repo, notes),

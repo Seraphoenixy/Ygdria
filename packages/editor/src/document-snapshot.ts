@@ -23,5 +23,11 @@ export function createDocumentSnapshot() {
     if (node.childCount) value.content = node.content.content.map(serialize);
     return value;
   }
-  return container;
+  return (doc: Node) => {
+    const current = blocks.get(doc);
+    if (current) return current;
+    const value = container(doc);
+    blocks.set(doc, value);
+    return value;
+  };
 }

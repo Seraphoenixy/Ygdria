@@ -24,6 +24,7 @@ function pressBackspace(editor: Editor) {
 }
 
 describe("ListContinuity", () => {
+  // REQ-117
   it("deletes an empty middle bullet item on Backspace without splitting the list", () => {
     const editor = createListEditor({
       type: "doc",
@@ -65,6 +66,7 @@ describe("ListContinuity", () => {
     }
   });
 
+  // REQ-117
   it("deletes an empty middle task item on Backspace without splitting the task list", () => {
     const editor = createListEditor({
       type: "doc",
@@ -102,6 +104,7 @@ describe("ListContinuity", () => {
     }
   });
 
+  // REQ-117
   it("still lifts the last empty item out of a list on Backspace", () => {
     const editor = createListEditor({
       type: "doc",
@@ -135,6 +138,7 @@ describe("ListContinuity", () => {
     }
   });
 
+  // REQ-117
   it("merges adjacent compatible lists when the separator between them is deleted", () => {
     const editor = createListEditor({
       type: "doc",
@@ -170,6 +174,7 @@ describe("ListContinuity", () => {
     }
   });
 
+  // REQ-151
   it("does not merge adjacent lists of different types", () => {
     const editor = createListEditor({
       type: "doc",

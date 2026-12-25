@@ -1,7 +1,6 @@
 /**
  * End-to-end tests for incremental sync, maintenance mutex, and /ready.
  */
-// REQ-031 REQ-035
 
 import { describe, it, expect, afterEach } from "vitest";
 import { createHash } from "node:crypto";
@@ -19,6 +18,7 @@ describe("incremental sync", () => {
     apps.length = 0;
   });
 
+  // 工程检查 同步设置初始数据
   it("returns the initial synced settings from a fresh database", async () => {
     const app = createApp();
     apps.push(app);
@@ -32,6 +32,7 @@ describe("incremental sync", () => {
     expect(body.maxChangeId).toBeGreaterThanOrEqual(0);
   });
 
+  // REQ-001
   it("creates a code copy with its language and tags in one write", async () => {
     const app = createApp();
     apps.push(app);
@@ -40,6 +41,7 @@ describe("incremental sync", () => {
     expect(result.json()).toMatchObject({ content: payload.code, codeLanguage: "bash", tags: ["dev"] });
   });
 
+  // REQ-111、REQ-207
   it("returns changes after creating a note", async () => {
     const app = createApp();
     apps.push(app);
@@ -63,6 +65,7 @@ describe("incremental sync", () => {
     expect(noteChange.data).toHaveProperty("title", "Sync test note");
   });
 
+  // REQ-111、REQ-207
   it("advances cursor and returns only new changes", async () => {
     const app = createApp();
     apps.push(app);
@@ -99,6 +102,7 @@ describe("incremental sync", () => {
     expect(hasSecondNote).toBe(true);
   });
 
+  // REQ-206
   it("validates cursor and peerId on advance", async () => {
     const app = createApp();
     apps.push(app);
@@ -110,6 +114,7 @@ describe("incremental sync", () => {
     expect(res.statusCode).toBe(400);
   });
 
+  // REQ-111、REQ-207
   it("applies pushed note changes with last-write-wins semantics", async () => {
     const source = createApp();
     const target = createApp();
@@ -125,6 +130,7 @@ describe("incremental sync", () => {
     );
   });
 
+  // REQ-207
   it("coalesces repeated edits and returns only the latest note snapshot", async () => {
     const app = createApp();
     apps.push(app);
@@ -142,6 +148,7 @@ describe("incremental sync", () => {
     expect(body.stats.coalescedChanges).toBeGreaterThanOrEqual(2);
   });
 
+  // REQ-207
   it("stops a pull batch at the serialized byte limit and leaves a resumable cursor", async () => {
     const app = createApp();
     apps.push(app);
@@ -157,6 +164,7 @@ describe("incremental sync", () => {
     expect(body.cursor).toBeGreaterThan(0);
   });
 
+  // REQ-106
   it("replicates revision history together with its note", async () => {
     const source = createApp();
     const target = createApp();
@@ -177,6 +185,7 @@ describe("incremental sync", () => {
     expect(revisions.json()).toHaveLength(1);
   });
 
+  // REQ-106
   it("never exports or imports authentication and protected-session settings", async () => {
     const source = createApp();
     const target = createApp();
@@ -215,6 +224,7 @@ describe("incremental sync", () => {
     expect((await target.inject("/api/v1/health")).json().authInitialized).toBe(false);
   });
 
+  // REQ-210
   it("streams a binary attachment by hash without JSON/Base64 buffering", async () => {
     const app = createApp();
     apps.push(app);
@@ -233,6 +243,7 @@ describe("incremental sync", () => {
     expect(Buffer.from(downloaded.rawPayload)).toEqual(data);
   });
 
+  // REQ-027、REQ-190、REQ-210
   it("materializes a second attachment ID from storage without another binary upload", async () => {
     const app = createApp();
     apps.push(app);
@@ -276,6 +287,7 @@ describe("maintenance mutex", () => {
     apps.length = 0;
   });
 
+  // REQ-112
   it("starts a maintenance task and returns a task id", async () => {
     const app = createApp();
     apps.push(app);
@@ -286,6 +298,7 @@ describe("maintenance mutex", () => {
     expect(typeof body.id).toBe("string");
   });
 
+  // REQ-039、REQ-112
   it("returns 409 when a task is already running", async () => {
     const app = createApp();
     apps.push(app);
@@ -297,6 +310,7 @@ describe("maintenance mutex", () => {
     expect(second.statusCode).toBe(409);
   });
 
+  // REQ-112
   it("reports task status", async () => {
     const app = createApp();
     apps.push(app);
@@ -311,6 +325,7 @@ describe("maintenance mutex", () => {
     expect(["succeeded", "failed", "running", "queued"]).toContain(status.status);
   });
 
+  // REQ-039、REQ-112
   it("rate-limits maintenance after a completed task", async () => {
     const app = createApp();
     apps.push(app);
@@ -320,6 +335,7 @@ describe("maintenance mutex", () => {
     expect(repeated.statusCode).toBe(429);
   });
 
+  // REQ-039
   it("allows a search-index rebuild during the full-maintenance cooldown", async () => {
     const app = createApp();
     apps.push(app);
@@ -337,6 +353,7 @@ describe("readiness probe", () => {
     apps.length = 0;
   });
 
+  // REQ-029
   it("returns 200 when the server is ready", async () => {
     const app = createApp();
     apps.push(app);
@@ -345,6 +362,7 @@ describe("readiness probe", () => {
     expect(res.json().status).toBe("ok");
   });
 
+  // REQ-029
   it("does not leak internal error details", async () => {
     const app = createApp();
     apps.push(app);
@@ -354,6 +372,7 @@ describe("readiness probe", () => {
     expect(body.errors).toBeUndefined();
   });
 
+  // REQ-105
   it("/health remains available as liveness probe", async () => {
     const app = createApp();
     apps.push(app);

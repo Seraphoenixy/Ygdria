@@ -7,6 +7,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// REQ-116
 it("bounds attachment downloads and drops queued work when images leave the document", async () => {
   vi.stubGlobal("IntersectionObserver", undefined);
   const host = document.createElement("div");
@@ -34,6 +35,7 @@ it("bounds attachment downloads and drops queued work when images leave the docu
   expect(revoke.mock.calls).toEqual([["blob:a"], ["blob:b"]]);
 });
 
+// REQ-080
 it("shares static document loads and discards results after a file switch", async () => {
   const images = ["same", "same", "missing", "late"].map((link) => ({
     link,
@@ -62,6 +64,7 @@ it("shares static document loads and discards results after a file switch", asyn
   expect(images[3].element.getAttribute("src")).toBeNull();
 });
 
+// REQ-048
 it("leaves Mermaid images under the diagram component's ownership", () => {
   const host = document.createElement("div");
   host.innerHTML = '<figure class="diagram"><img src="blob:chart"></figure>';
@@ -71,6 +74,7 @@ it("leaves Mermaid images under the diagram component's ownership", () => {
   expect(resolve).not.toHaveBeenCalled();
 });
 
+// 工程检查 图片请求复用
 it("shares an image request and ignores unrelated edits or moves", async () => {
   const host = document.createElement("div");
   host.innerHTML = '<p><img data-ygdria-source="a"></p><img data-ygdria-source="a">';
@@ -97,6 +101,7 @@ it("shares an image request and ignores unrelated edits or moves", async () => {
   expect(revoke.mock.calls).toEqual([["blob:a"], ["blob:c"]]);
 });
 
+// 工程检查 图片地址释放
 it("revokes a late URL after a source replacement or editor teardown", async () => {
   const host = document.createElement("div");
   host.innerHTML = '<img data-ygdria-source="a">';

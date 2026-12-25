@@ -1,4 +1,3 @@
-// REQ-020
 import { describe, it, expect } from "vitest";
 import { Schema, Node as PmNode } from "@tiptap/pm/model";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
@@ -40,6 +39,7 @@ function tableDocument(): PmNode {
   });
 }
 
+// REQ-020
 it("updates only the requested visual column across merged cells", () => {
   const table = PmNode.fromJSON(tableSchema, {
     type: "table",
@@ -66,6 +66,7 @@ it("updates only the requested visual column across merged cells", () => {
   expect(resizeTableColumn(updated, TableMap.get(updated), 1, 150)).toBe(updated);
 });
 
+// REQ-020
 it("updates the first visual column", () => {
   const table = tableDocument().child(1);
   const updated = resizeTableColumn(table, TableMap.get(table), 0, 140);
@@ -119,12 +120,14 @@ function fakeSelectionEditor(state: EditorState) {
 // ---------------------------------------------------------------------------
 
 describe("createTableSelection", () => {
+  // REQ-020
   it("returns null when the cursor is outside a table", () => {
     expect(createTableSelection(stateOutsideTable(), "row")).toBeNull();
     expect(createTableSelection(stateOutsideTable(), "column")).toBeNull();
     expect(createTableSelection(stateOutsideTable(), "table")).toBeNull();
   });
 
+  // REQ-020
   it("selects the whole row containing the cursor", () => {
     const selection = createTableSelection(stateInCell("a"), "row");
     expect(selection).toBeInstanceOf(CellSelection);
@@ -132,11 +135,13 @@ describe("createTableSelection", () => {
     expect(cellTexts(selection!)).toEqual(["a", "b"]);
   });
 
+  // REQ-020
   it("selects the header row when the cursor is in a header cell", () => {
     const selection = createTableSelection(stateInCell("h1"), "row");
     expect(cellTexts(selection!)).toEqual(["h1", "h2"]);
   });
 
+  // REQ-020
   it("selects the whole column containing the cursor", () => {
     const selection = createTableSelection(stateInCell("h2"), "column");
     expect(selection).toBeInstanceOf(CellSelection);
@@ -144,6 +149,7 @@ describe("createTableSelection", () => {
     expect(cellTexts(selection!)).toEqual(["h2", "b"]);
   });
 
+  // REQ-020
   it("selects every cell of the table", () => {
     const selection = createTableSelection(stateInCell("b"), "table");
     expect(cellTexts(selection!)).toEqual(["h1", "h2", "a", "b"]);
@@ -157,6 +163,7 @@ describe("createTableSelection", () => {
 // ---------------------------------------------------------------------------
 
 describe("select command functions", () => {
+  // REQ-020
   it("selectTableRow dispatches a row CellSelection", () => {
     const { editor, dispatched } = fakeSelectionEditor(stateInCell("a"));
     selectTableRow(editor);
@@ -166,6 +173,7 @@ describe("select command functions", () => {
     expect(cellTexts(selection)).toEqual(["a", "b"]);
   });
 
+  // REQ-020
   it("selectTableColumn dispatches a column CellSelection", () => {
     const { editor, dispatched } = fakeSelectionEditor(stateInCell("h2"));
     selectTableColumn(editor);
@@ -174,6 +182,7 @@ describe("select command functions", () => {
     expect(cellTexts(selection)).toEqual(["h2", "b"]);
   });
 
+  // REQ-020
   it("selectTable dispatches a selection covering every cell", () => {
     const { editor, dispatched } = fakeSelectionEditor(stateInCell("b"));
     selectTable(editor);
@@ -181,6 +190,7 @@ describe("select command functions", () => {
     expect(cellTexts(selection)).toEqual(["h1", "h2", "a", "b"]);
   });
 
+  // REQ-020
   it("does not dispatch when the cursor is outside a table", () => {
     const { editor, dispatched } = fakeSelectionEditor(stateOutsideTable());
     selectTableRow(editor);
@@ -189,6 +199,7 @@ describe("select command functions", () => {
     expect(dispatched).toHaveLength(0);
   });
 
+  // REQ-020
   it("does not throw or dispatch for a null or destroyed editor", () => {
     expect(() => {
       selectTableRow(null);
@@ -246,28 +257,33 @@ function fakeEditor(overrides: Partial<{ isInTable: boolean }> = {}) {
 // ---------------------------------------------------------------------------
 
 describe("getTableActions", () => {
+  // REQ-020
   it("reports isInTable false when editor is null", () => {
     const actions = getTableActions(null);
     expect(actions.isInTable).toBe(false);
   });
 
+  // REQ-020
   it("reports isInTable false when editor is undefined", () => {
     const actions = getTableActions(undefined);
     expect(actions.isInTable).toBe(false);
   });
 
+  // REQ-020
   it("reports isInTable false when cursor is outside a table", () => {
     const editor = fakeEditor({ isInTable: false });
     const actions = getTableActions(editor);
     expect(actions.isInTable).toBe(false);
   });
 
+  // REQ-020
   it("reports isInTable true when cursor is inside a table", () => {
     const editor = fakeEditor({ isInTable: true });
     const actions = getTableActions(editor);
     expect(actions.isInTable).toBe(true);
   });
 
+  // REQ-020
   it("addRowBefore calls focus and addRowBefore on the chain", () => {
     const editor = fakeEditor({ isInTable: true });
     const actions = getTableActions(editor);
@@ -276,6 +292,7 @@ describe("getTableActions", () => {
     expect(editor.calls).toContain("addRowBefore");
   });
 
+  // REQ-020
   it("addRowAfter calls focus and addRowAfter on the chain", () => {
     const editor = fakeEditor({ isInTable: true });
     const actions = getTableActions(editor);
@@ -284,6 +301,7 @@ describe("getTableActions", () => {
     expect(editor.calls).toContain("addRowAfter");
   });
 
+  // REQ-020
   it("deleteRow calls focus and deleteRow on the chain", () => {
     const editor = fakeEditor({ isInTable: true });
     const actions = getTableActions(editor);
@@ -292,6 +310,7 @@ describe("getTableActions", () => {
     expect(editor.calls).toContain("deleteRow");
   });
 
+  // REQ-020
   it("addColumnBefore calls focus and addColumnBefore on the chain", () => {
     const editor = fakeEditor({ isInTable: true });
     const actions = getTableActions(editor);
@@ -300,6 +319,7 @@ describe("getTableActions", () => {
     expect(editor.calls).toContain("addColumnBefore");
   });
 
+  // REQ-020
   it("addColumnAfter calls focus and addColumnAfter on the chain", () => {
     const editor = fakeEditor({ isInTable: true });
     const actions = getTableActions(editor);
@@ -308,6 +328,7 @@ describe("getTableActions", () => {
     expect(editor.calls).toContain("addColumnAfter");
   });
 
+  // REQ-020
   it("deleteColumn calls focus and deleteColumn on the chain", () => {
     const editor = fakeEditor({ isInTable: true });
     const actions = getTableActions(editor);
@@ -316,6 +337,7 @@ describe("getTableActions", () => {
     expect(editor.calls).toContain("deleteColumn");
   });
 
+  // REQ-020
   it("does not throw when editor is null and actions are called", () => {
     const actions = getTableActions(null);
     expect(() => {
@@ -331,6 +353,7 @@ describe("getTableActions", () => {
     }).not.toThrow();
   });
 
+  // REQ-020
   it("select actions dispatch table selections through the editor view", () => {
     const { editor, dispatched } = fakeSelectionEditor(stateInCell("a"));
     const actions = getTableActions(editor);
@@ -368,6 +391,7 @@ describe("TABLE_ACTION_LABELS", () => {
     "tableActions",
   ] as const;
 
+  // REQ-045
   it("provides all expected keys for zh-CN", () => {
     for (const key of expectedKeys) {
       expect(TABLE_ACTION_LABELS["zh-CN"]).toHaveProperty(key);
@@ -375,6 +399,7 @@ describe("TABLE_ACTION_LABELS", () => {
     }
   });
 
+  // REQ-045
   it("provides all expected keys for en", () => {
     for (const key of expectedKeys) {
       expect(TABLE_ACTION_LABELS.en).toHaveProperty(key);
@@ -382,12 +407,14 @@ describe("TABLE_ACTION_LABELS", () => {
     }
   });
 
+  // REQ-045
   it("zh-CN labels are non-empty", () => {
     for (const key of expectedKeys) {
       expect(TABLE_ACTION_LABELS["zh-CN"][key].length).toBeGreaterThan(0);
     }
   });
 
+  // REQ-045
   it("en labels are non-empty", () => {
     for (const key of expectedKeys) {
       expect(TABLE_ACTION_LABELS.en[key].length).toBeGreaterThan(0);

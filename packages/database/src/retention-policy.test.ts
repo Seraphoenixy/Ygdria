@@ -23,6 +23,7 @@ function database() {
 }
 
 describe("server retention", () => {
+  // REQ-014、REQ-127、REQ-197
   it("同一自然日只清理一次，跨日后失败可重试", () => {
     const sqlite = database();
     try {
@@ -49,6 +50,7 @@ describe("server retention", () => {
     }
   });
 
+  // REQ-014、REQ-180、REQ-196
   it("persists policy and logs revision deletions inside the writer transaction", () => {
     const sqlite = database();
     try {
@@ -80,6 +82,7 @@ describe("server retention", () => {
     }
   });
 
+  // REQ-100
   it("expires a reachable peer whose unconsumed cursor has stopped progressing", () => {
     const sqlite = database();
     try {
@@ -100,6 +103,7 @@ describe("server retention", () => {
     }
   });
 
+  // REQ-100
   it("releases old history without peers and retains final pending uploads with a local out cursor", () => {
     const sqlite = database();
     try {
@@ -116,6 +120,7 @@ describe("server retention", () => {
       sqlite.close();
     }
   });
+  // REQ-106
   it("deletes unacknowledged tombstones immediately at cursor zero", () => {
     const sqlite = database();
     try {

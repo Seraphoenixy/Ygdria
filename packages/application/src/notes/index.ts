@@ -597,20 +597,8 @@ export function noteCommands(repo: NoteStore) {
   function releaseRemovedAttachments(previous: NoteContent, next: NoteContent, timestamp: number) {
     const removed = removedAttachments(previous, next);
     if (removed.length === 0) return;
-    const referenced = new Set<string>();
-    const rows = repo.readableDocuments();
-    for (const row of rows) {
-      try {
-        for (const id of attachmentIdsFromDocument(
-          JSON.parse(repo.decodeStoredContent(row.contentData, row.contentCodec)) as NoteContent,
-        ))
-          referenced.add(id);
-      } catch {
-        return; /* invalid documents are handled by doctor; never infer deletion from them */
-      }
-    }
     for (const attachmentId of removed) {
-      if (referenced.has(attachmentId)) continue;
+      if (repo.attachmentReferenced(attachmentId)) continue;
       const attachment = repo.attachmentKey(attachmentId);
       if (!attachment) continue;
       repo.removeAttachment(attachmentId);

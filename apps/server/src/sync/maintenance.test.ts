@@ -1,4 +1,3 @@
-// REQ-039
 /**
  * HTTP-level guarantees for sync data maintenance.
  *
@@ -29,6 +28,7 @@ describe("sync maintenance endpoints", () => {
   });
   afterAll(() => app.close());
 
+  // REQ-037
   it("tells an unknown peer to re-baseline instead of inventing a cursor", async () => {
     const res = await app.inject({ method: "GET", url: "/api/v1/sync/cursor?peerId=never-seen" });
 
@@ -45,6 +45,7 @@ describe("sync maintenance endpoints", () => {
     expect(status.json().peers.some((p: any) => p.peerId === "never-seen")).toBe(false);
   });
 
+  // REQ-100
   it("records liveness when a peer advances and when it merely reads", async () => {
     const head = (await app.inject({ method: "GET", url: "/api/v1/sync/changes?cursor=0" })).json()
       .maxChangeId;
@@ -64,6 +65,7 @@ describe("sync maintenance endpoints", () => {
     expect(cursor.lastActiveAt).toBeGreaterThanOrEqual(cursor.advancedAt);
   });
 
+  // REQ-106
   it("keeps the snapshot baseline complete after the change log is pruned", async () => {
     const note = (
       await app.inject({
@@ -99,6 +101,7 @@ describe("sync maintenance endpoints", () => {
     ).toBe(true);
   });
 
+  // REQ-107
   it("reports capacity and peer state read-only", async () => {
     const before = (
       await app.inject({ method: "GET", url: "/api/v1/maintenance/sync-status" })
@@ -124,6 +127,7 @@ describe("sync maintenance endpoints", () => {
     expect(after.peers).toHaveLength(before.peers.length);
   });
 
+  // REQ-107
   it("exposes the last maintenance run once the runner has executed", async () => {
     const started = await app.inject({ method: "POST", url: "/api/v1/maintenance/database" });
     expect(started.statusCode).toBe(200);
@@ -191,6 +195,7 @@ describe("peer liveness and the re-baseline gate", () => {
       await app.inject({ method: "GET", url: "/api/v1/sync/changes?cursor=0&metadataOnly=1" })
     ).json().maxChangeId;
 
+  // REQ-100
   it("keeps a pull-only peer alive", async () => {
     await register("puller", await head());
     silence("puller", 200 * DAY);
@@ -208,6 +213,7 @@ describe("peer liveness and the re-baseline gate", () => {
     expect(getCursor(db, "puller")).not.toBeNull();
   });
 
+  // REQ-100
   it("keeps a push-only peer alive", async () => {
     await register("pusher", await head());
     silence("pusher", 200 * DAY);
@@ -223,6 +229,7 @@ describe("peer liveness and the re-baseline gate", () => {
     expect(expireInactivePeers(db, { maxInactiveMs: 90 * DAY })).toEqual([]);
   });
 
+  // REQ-100
   it("keeps a peer alive that only reads its cursor or the snapshot", async () => {
     await register("reader", await head());
 
@@ -243,6 +250,7 @@ describe("peer liveness and the re-baseline gate", () => {
     expect(expireInactivePeers(db, { maxInactiveMs: 90 * DAY })).toEqual([]);
   });
 
+  // REQ-037
   it("still refuses to invent a cursor for an unknown or unnamed peer", async () => {
     const anonymous = await app.inject({
       method: "GET",
@@ -261,6 +269,7 @@ describe("peer liveness and the re-baseline gate", () => {
     expect((await app.inject({ method: "GET", url: "/api/v1/sync/cursor" })).statusCode).toBe(400);
   });
 
+  // REQ-100
   it("gates a peer that has gone silent past the expiry window", async () => {
     await register("gated", await head());
     silence("gated", 400 * DAY);
@@ -278,6 +287,7 @@ describe("peer liveness and the re-baseline gate", () => {
     expect(status.stats.peers.rebaselineRequired).toBe(1);
   });
 
+  // REQ-147
   it("refuses an incremental pull from a gated peer", async () => {
     const log = vi.spyOn(app.log, "warn");
     const res = await app.inject({
@@ -300,6 +310,7 @@ describe("peer liveness and the re-baseline gate", () => {
     log.mockRestore();
   });
 
+  // REQ-037
   it("refuses a push from a gated peer, so it cannot seed stale state", async () => {
     const res = await app.inject({
       method: "POST",
@@ -324,6 +335,7 @@ describe("peer liveness and the re-baseline gate", () => {
     });
   });
 
+  // REQ-147
   it("tells a gated peer to re-baseline as soon as it reads its cursor", async () => {
     const res = await app.inject({ method: "GET", url: "/api/v1/sync/cursor?peerId=gated" });
 
@@ -331,6 +343,7 @@ describe("peer liveness and the re-baseline gate", () => {
     expect(res.json().error.code).toBe(SYNC_REBASELINE_REQUIRED);
   });
 
+  // REQ-037
   it("lets a gated peer rebuild from the snapshot and resume incremental sync", async () => {
     // The snapshot is the one path that stays open: it is the way out.
     const snapshot = await app.inject({
@@ -366,6 +379,7 @@ describe("peer liveness and the re-baseline gate", () => {
     });
   });
 
+  // REQ-037
   it("does not let a gated peer bypass the snapshot with /advance", async () => {
     await register("forged", await head());
     silence("forged", 400 * DAY);
@@ -382,6 +396,7 @@ describe("peer liveness and the re-baseline gate", () => {
     expect(isPeerRebaselineRequired(db, "forged")).toBe(true);
   });
 
+  // REQ-106、REQ-191
   it("never resurrects a permanently deleted note, even from an unidentified peer", async () => {
     const note = (
       await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "Doomed" } })
@@ -431,6 +446,7 @@ describe("peer liveness and the re-baseline gate", () => {
 });
 
 describe("snapshot content fallback", () => {
+  // REQ-147
   it("reads the pinned body after the live note is changed or deleted", async () => {
     const app = buildApp({ databaseUrl: ":memory:" });
     const session = "11111111-1111-4111-8111-111111111111";
@@ -469,6 +485,7 @@ describe("snapshot content fallback", () => {
 });
 
 describe("push origin filtering", () => {
+  // REQ-087
   it("skips self-pushed changes on pull and fast-forwards cursor when no foreign changes follow", async () => {
     const app = buildApp({ databaseUrl: ":memory:" });
     try {

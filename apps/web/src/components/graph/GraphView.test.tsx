@@ -1,4 +1,3 @@
-// REQ-016
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { YgdriaClient } from "@ygdria/api-client";
@@ -7,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { GraphView } from "./GraphView";
 
+// REQ-016、REQ-116
 it("lists unlinked notes in batches and conceals protected titles", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
@@ -51,6 +51,7 @@ it("lists unlinked notes in batches and conceals protected titles", async () => 
   }
 });
 
+// REQ-164
 it("switches from an empty link graph to the placement tree and opens the selected clone", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");

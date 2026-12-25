@@ -75,6 +75,7 @@ const key = (key: string) =>
     window.dispatchEvent(new KeyboardEvent("keydown", { key }));
   });
 
+// 工程检查 Reader预加载
 it("starts layout warmup only while the picker stays open", async () => {
   await act(async () => root.render(<App />));
   vi.useFakeTimers();
@@ -97,6 +98,7 @@ it("starts layout warmup only while the picker stays open", async () => {
   }
 });
 
+// REQ-118、REQ-140
 it("opens a document with the shared desktop layout, independent panels and read-only commands", async () => {
   await act(async () => root.render(<App />));
   expect(query(".reader-welcome")).toBeTruthy();
@@ -139,6 +141,7 @@ it("opens a document with the shared desktop layout, independent panels and read
   expect(query('.window-controls [title="' + tr("windowRestore") + '"]')).toBeTruthy();
 });
 
+// REQ-047
 it("reuses the active tab across tree, picker and history and keeps explicit tabs", async () => {
   await act(async () => root.render(<App />));
   await click(".note-tab-new");
@@ -164,6 +167,7 @@ it("reuses the active tab across tree, picker and history and keeps explicit tab
   expect(tabs()).toEqual(["next.md", "first.md"]);
 });
 
+// REQ-047
 it.each([
   [{}, ["next.md"]],
   [{ ctrlKey: true }, ["first.md", "next.md"]],
@@ -178,6 +182,7 @@ it.each([
   expect(query(".note-tab.active").textContent).toBe("next.md");
 });
 
+// REQ-047
 it("reuses the tab for one external file and retains each file in a batch", async () => {
   await act(async () => root.render(<App />));
   const receive = api.listen.mock.calls[0][0];
@@ -200,6 +205,7 @@ it("reuses the tab for one external file and retains each file in a batch", asyn
   expect(tabs()).toEqual(["next.md", "one.ts", "two.ts", "other.md"]);
 });
 
+// REQ-140
 it("keeps the tree accessible while the compact outline opens and closes as a drawer", async () => {
   vi.stubGlobal("innerWidth", 800);
   await act(async () => root.render(<App />));
@@ -218,6 +224,7 @@ it("keeps the tree accessible while the compact outline opens and closes as a dr
   expect(query(".reader-welcome")).toBeTruthy();
 });
 
+// REQ-136、REQ-144
 it("uses the full-width note container in normal and focus modes even with an old width preference", async () => {
   localStorage.setItem(
     "preferences",
@@ -245,6 +252,7 @@ it("uses the full-width note container in normal and focus modes even with an ol
   expect(main.style.getPropertyValue("--measure")).toBe("");
 });
 
+// REQ-081、REQ-118
 it.each(["first.md", "index.ts"])("keeps a single read-only file search for %s", async (file) => {
   api.pick.mockResolvedValueOnce({ ...first, file });
   const highlights = new Map();
@@ -262,6 +270,7 @@ it.each(["first.md", "index.ts"])("keeps a single read-only file search for %s",
   expect(highlights.size).toBe(0);
 });
 
+// REQ-212
 it("opens code from the tree and restores its language, readiness and contents on reload", async () => {
   const code = { root: first.root, file: "main.ts" };
   api.list.mockResolvedValueOnce(
@@ -286,6 +295,7 @@ it("opens code from the tree and restores its language, readiness and contents o
   expect(query("article h1").textContent).toBe(first.file);
 });
 
+// REQ-079、REQ-118
 it("removes stale source on a binary reload and recovers when the file becomes text", async () => {
   api.pick.mockResolvedValueOnce({ ...first, file: "notes.txt" });
   await act(async () => root.render(<App />));

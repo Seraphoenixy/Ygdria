@@ -19,6 +19,7 @@ vi.mock("mermaid", () => ({
 }));
 const output = { svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 5"/>' };
 
+// 工程检查 图表布局预加载
 it("preloads the flow layout once without drawing or loading it for sequence diagrams", async () => {
   await preloadDiagram("sequenceDiagram\nA->>B: read");
   expect(loadElk).not.toHaveBeenCalled();
@@ -30,6 +31,7 @@ it("preloads the flow layout once without drawing or loading it for sequence dia
   expect(draw).not.toHaveBeenCalled();
 });
 
+// 工程检查 文件选择期间的预加载取消
 it("skips cancelled picker warmup and removes its hidden container after failure", async () => {
   draw.mockReset().mockRejectedValueOnce(new Error("unavailable"));
   const cancelled = new AbortController();
@@ -47,6 +49,7 @@ it("skips cancelled picker warmup and removes its hidden container after failure
   expect(draw).toHaveBeenCalledTimes(2);
 });
 
+// 工程检查 图表调度取消
 it("lets a queued cancellation stop the first note draw even with the modules loaded", async () => {
   await preloadDiagram();
   draw.mockReset().mockResolvedValue(output);
@@ -62,6 +65,7 @@ it("lets a queued cancellation stop the first note draw even with the modules lo
   }
 });
 
+// REQ-061
 it("starts the first Reader draw immediately and yields before the following draw", async () => {
   await preloadDiagram();
   draw.mockReset().mockResolvedValue(output);
@@ -78,6 +82,7 @@ it("starts the first Reader draw immediately and yields before the following dra
   }
 });
 
+// REQ-061
 it("shares first-page preparation with the mounted view and aborts abandoned preparation", async () => {
   draw.mockReset().mockResolvedValue(output);
   const doc = {};
@@ -93,6 +98,7 @@ it("shares first-page preparation with the mounted view and aborts abandoned pre
   expect(draw.mock.calls[0][1]).toBe("first");
 });
 
+// 工程检查 图表结果复用
 it("shares queued and completed diagrams within one document and theme", async () => {
   draw.mockReset().mockResolvedValue(output);
   const doc = {};
@@ -111,6 +117,7 @@ it("shares queued and completed diagrams within one document and theme", async (
   expect(draw).toHaveBeenCalledTimes(4);
 });
 
+// REQ-048
 it("skips abandoned work, retries failures and bounds retained previews", async () => {
   draw.mockReset().mockRejectedValueOnce(new Error("parse")).mockResolvedValue(output);
   const doc = {};
@@ -148,6 +155,7 @@ function readDiagram(contents: string, attributes = 'class="flowchart" id="diagr
   return new DOMParser().parseFromString(svg, "image/svg+xml");
 }
 
+// REQ-048、REQ-061
 it("aligns stacked layer containers and preserves adjacent support groups", () => {
   const layer = (x: number, y: number, width: number) => `
     <g class="root" transform="translate(${x},${y})">
@@ -170,6 +178,7 @@ it("aligns stacked layer containers and preserves adjacent support groups", () =
   expect(connected.querySelector(".cluster > rect")?.getAttribute("width")).toBe("120");
 });
 
+// REQ-048、REQ-061
 it("moves a group label away from a vertical connector without changing the connector", () => {
   const points = btoa(
     JSON.stringify([
@@ -191,6 +200,7 @@ it("moves a group label away from a vertical connector without changing the conn
   );
 });
 
+// REQ-048、REQ-061
 it("preserves explicit colors and named classes", () => {
   const xml =
     readDiagram(`<g class="node default"><rect class="label-container" style="fill:red;stroke:green"/></g>
@@ -200,6 +210,7 @@ it("preserves explicit colors and named classes", () => {
   expect(xml.querySelector(".custom rect")?.hasAttribute("style")).toBe(false);
 });
 
+// REQ-048、REQ-061
 it("aligns only the label contents and preserves the original node and path coordinates", () => {
   const points = btoa(
     JSON.stringify([
@@ -222,6 +233,7 @@ it("aligns only the label contents and preserves the original node and path coor
   expect(distant.querySelector(".label > g")?.hasAttribute("style")).toBe(false);
 });
 
+// REQ-048、REQ-061
 it("keeps the start and end marker tips fixed and leaves non-arrow markers alone", () => {
   const xml =
     readDiagram(`<marker id="a-pointStart" viewBox="0 0 10 10" refX="4.5" markerWidth="8"/>
@@ -235,6 +247,7 @@ it("keeps the start and end marker tips fixed and leaves non-arrow markers alone
   expect(circle.getAttribute("refX")).toBe("3");
 });
 
+// REQ-048、REQ-061
 it("preserves native loop geometry, markers, and the diagram viewBox", () => {
   const d = "M 100,40 C 160,30 160,70 100,60";
   const xml = readDiagram(
@@ -246,6 +259,7 @@ it("preserves native loop geometry, markers, and the diagram viewBox", () => {
   expect(xml.documentElement.getAttribute("viewBox")).toBe("0 0 320 240");
 });
 
+// REQ-048、REQ-061
 it("uses common ports for branches but separates reverse and parallel connections", () => {
   const link = { id: "ab", start: "A", end: "B" };
   expect(needsSeparateEdges([link, { id: "ac", start: "A", end: "C" }])).toBe(false);
@@ -254,6 +268,7 @@ it("uses common ports for branches but separates reverse and parallel connection
   expect(needsSeparateEdges([link, { ...link, id: "ab2" }])).toBe(true);
 });
 
+// REQ-048、REQ-061
 it("separates multi-step return edges without treating a converging DAG as a cycle", () => {
   const edge = (start: string, end: string) => ({ id: start + end, start, end });
   const chain = [edge("A", "B"), edge("B", "C"), edge("C", "D")];

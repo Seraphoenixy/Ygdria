@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 const bytes = (value: string) => Buffer.byteLength(value, "utf8");
 
 describe("NoteService.sizeForPlacement", () => {
+  // REQ-009
   it("limits history to the selected rows and includes ancestors outside the limit", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -25,6 +26,7 @@ describe("NoteService.sizeForPlacement", () => {
       db.sqlite.close();
     }
   });
+  // 工程检查 目录容量统计
   it("measures the note and its subtree without double-counting shared attachments", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -95,6 +97,7 @@ describe("NoteService.sizeForPlacement", () => {
     });
   });
 
+  // 工程检查 压缩正文容量统计
   it("reports compressed document payloads separately from their logical size", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);

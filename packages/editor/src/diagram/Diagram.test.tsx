@@ -51,6 +51,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+// REQ-061
 it("renders static previews without mounting a second editor and uses the host image policy", async () => {
   await act(async () =>
     root.render(<StaticDocument document={markdownToTiptap(markdown).document} />),
@@ -70,6 +71,7 @@ it("renders static previews without mounting a second editor and uses the host i
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:test");
 });
 
+// REQ-212
 it("uses the same source toolbar and size limit for static code blocks", async () => {
   const source = "const a = 1;\n\nconst b = 2;";
   await act(async () =>
@@ -90,6 +92,7 @@ it("uses the same source toolbar and size limit for static code blocks", async (
   expect(renderDiagram).not.toHaveBeenCalled();
 });
 
+// REQ-061、REQ-091、REQ-093
 it("previews Markdown diagrams, copies the exact source and preserves the editable document", async () => {
   const content = markdownToTiptap(markdown).document;
   const render = (readOnly: boolean) =>
@@ -149,6 +152,7 @@ it("previews Markdown diagrams, copies the exact source and preserves the editab
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:test");
 });
 
+// REQ-093
 it("loads note diagrams only when nearby and reserves offscreen preloading for Reader", async () => {
   type Notify = (entries: Partial<IntersectionObserverEntry>[]) => void;
   const observers: Notify[] = [];
@@ -196,6 +200,7 @@ it("loads note diagrams only when nearby and reserves offscreen preloading for R
   );
 });
 
+// REQ-093
 it("switches a code note to Mermaid, recovers from invalid input and keeps undo history", async () => {
   await act(async () =>
     root.render(
@@ -230,6 +235,7 @@ it("switches a code note to Mermaid, recovers from invalid input and keeps undo 
   expect(editor.state.doc.textContent).toBe(code);
 });
 
+// REQ-048
 it("keeps large blocks and ordinary Less in the source editor", async () => {
   for (const [language, source] of [
     ["less", "@gap: 12px;"],

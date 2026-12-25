@@ -42,6 +42,7 @@ describe("note reference navigation", () => {
     });
   };
 
+  // REQ-015
   it.each([true, false])("opens imported references by mouse and keyboard with readOnly=%s without saving", async (readOnly) => {
     const navigate = vi.fn();
     const save = vi.fn();
@@ -53,6 +54,7 @@ describe("note reference navigation", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  // REQ-152、REQ-153
   it.each(["editor", "preview"])("keeps footnotes and masks local to the %s", async (mode) => {
     const note = markdownToTiptap(
       'Body[^a] and <span data-ygdria-redacted>hidden</span>.\n\n[^a]: **Detail**',
@@ -76,6 +78,7 @@ describe("note reference navigation", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  // REQ-150
   it("measures static preview tables and retains a single column group after a resize", async () => {
     const auto = markdownToTiptap("| A | Description |\n|---|---|\n| a | b |").document;
     const fixed = markdownToTiptap(
@@ -93,6 +96,7 @@ describe("note reference navigation", () => {
     expect(widths()[0]).toBe("64px");
   });
 
+  // REQ-123
   it("uses the current navigation callback after rerendering", async () => {
     const first = vi.fn();
     const next = vi.fn();
@@ -103,6 +107,7 @@ describe("note reference navigation", () => {
     expect(next).toHaveBeenCalledWith("target-id");
   });
 
+  // REQ-123
   it("opens references in static previews without bubbling to parent navigation", async () => {
     const navigate = vi.fn();
     const parent = vi.fn();
@@ -113,6 +118,7 @@ describe("note reference navigation", () => {
     expect(parent).not.toHaveBeenCalled();
   });
 
+  // REQ-018
   it("preserves the target and title when copying reference HTML back into the editor", () => {
     const editor = new Editor({ extensions: [StarterKit, NoteReference], content: content as JSONContent });
     try {
@@ -126,6 +132,7 @@ describe("note reference navigation", () => {
     }
   });
 
+  // REQ-018
   it("does not turn literal reference text into a navigation control", async () => {
     const navigate = vi.fn();
     await mount(<StaticDocument document={markdownToTiptap("`[[note:target-id|literal]]`").document} onNavigateNote={navigate} />);

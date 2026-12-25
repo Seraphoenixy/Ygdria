@@ -54,6 +54,7 @@ function compare(label, actual, expected) {
   );
 }
 
+// 工程检查 工程契约校验
 test("各设计分册可从总入口到达并能返回", () => {
   const index = read("docs/design/design.md");
   const chapters = index.split(/^## /m).slice(1);
@@ -81,6 +82,7 @@ test("各设计分册可从总入口到达并能返回", () => {
   }
 });
 
+// 工程检查 工程契约校验
 test("项目结构树逐级列出源码目录，分支编号与文字说明一一对应", () => {
   const section = read("docs/design/01-架构设计/1.3-工程结构与部署.md")
     .split("### 源码目录\n")[1]
@@ -189,6 +191,7 @@ async function registered(site) {
   }
 }
 
+// REQ-105、REQ-119、REQ-142、REQ-148、REQ-200
 test("两个宿主的实际 HTTP 注册与需求、接口设计双向一致", async () => {
   const desktop = await registered(false);
   const standalone = await registered(true);
@@ -224,6 +227,7 @@ test("两个宿主的实际 HTTP 注册与需求、接口设计双向一致", as
   );
 });
 
+// 工程检查 接口设计路由索引
 test("路由索引分组与实际注册文件一致", () => {
   const groups = design.split(/^### /m).slice(1);
   const located = [];
@@ -256,6 +260,7 @@ test("路由索引分组与实际注册文件一致", () => {
   compare("接口分组覆盖", rowSet("注册文件", located), new Set(endpoints(design)));
 });
 
+// REQ-063、REQ-200、REQ-203、REQ-205
 test("桌面远端代理的可用方法、路径和公开范围符合 Windows 需求及同步设计", async () => {
   const requirements = rowSet(
     "Windows 远端接口",
@@ -296,6 +301,7 @@ test("桌面远端代理的可用方法、路径和公开范围符合 Windows �
   compare("桌面代理与 Windows 端需求", observed, requirements);
 });
 
+// REQ-094
 test("MCP 内存握手返回的工具与需求、设计、接入说明一致", async () => {
   const sdk = createRequire(new URL("../../../apps/mcp/package.json", import.meta.url));
   const { Client } = sdk("@modelcontextprotocol/sdk/client/index.js");
@@ -338,6 +344,7 @@ test("MCP 内存握手返回的工具与需求、设计、接入说明一致", a
   }
 });
 
+// 工程检查 工程契约校验
 test("空库迁移结构、Drizzle 模型与数据设计一致，重复迁移保持版本", () => {
   const { sqlite } = createDatabase(":memory:");
   try {
@@ -396,6 +403,7 @@ function configValue(key, unit) {
   assert.ok(row, "配置设计缺少 " + key);
   return value(row, new RegExp("(?:缺省|默认|默认值) ([0-9,]+)" + (unit ? " " + unit : "")), key);
 }
+// REQ-014、REQ-034、REQ-115、REQ-127、REQ-130、REQ-133、REQ-160、REQ-165、REQ-180、REQ-184、REQ-194、REQ-196、REQ-197、REQ-210
 test("各端设置、配置设计和新库的保留策略及保护期限一致", () => {
   const { sqlite } = createDatabase(":memory:");
   try {
@@ -453,6 +461,7 @@ test("各端设置、配置设计和新库的保留策略及保护期限一致",
   }
 });
 
+// REQ-104
 test("检索契约在需求上下界接纳输入并拒绝越界值", () => {
   const search = linux.split("REQ-104　")[1]?.split("下表列出")[0];
   assert.ok(search, "缺少检索参数范围");
@@ -473,6 +482,7 @@ test("检索契约在需求上下界接纳输入并拒绝越界值", () => {
     assert.equal(noteSearchQuerySchema.safeParse({ q: "x".repeat(len) }).success, len === max);
 });
 
+// 工程检查 工程契约校验
 test("检查拒绝丢失、额外、重复和空清单", () => {
   const expected = new Set(["GET /a", "POST /b"]);
   for (const sample of [["GET /a"], [...expected, "POST /c"], ["GET /a", "GET /a"], []])

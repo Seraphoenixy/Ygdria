@@ -3,7 +3,7 @@ import { useMutation, useQuery, type QueryClient } from "@tanstack/react-query";
 import { History, X, RotateCcw, Search } from "lucide-react";
 import type { YgdriaClient } from "@ygdria/api-client";
 import { t, type Locale } from "@ygdria/workspace-ui/i18n";
-import { buildHunks, lcsDiff, linesFromContent, revertHunk, type DiffHunk, DiffView } from "./DiffView";
+import { useDiff, linesFromContent, revertHunk, DiffView } from "./DiffView";
 
 type RevisionHistoryDialogProps = {
   client: YgdriaClient;
@@ -34,12 +34,7 @@ export function RevisionHistoryDialog({ client, locale, note, queryClient, onClo
   }, [onClose]);
 
   const isCode = note.type === "code" && typeof revision.data?.content === "string";
-  const currentLines = useMemo(() => linesFromContent(note.content), [note.content]);
-  const hunks = useMemo(() => {
-    if (!revision.data) return [] as DiffHunk[];
-    const oldLines = linesFromContent(revision.data.content);
-    return buildHunks(lcsDiff(oldLines, currentLines));
-  }, [note.content, revision.data]);
+  const { hunks, pending } = useDiff(revision.data?.content, note.content, !!revision.data);
   const filteredHunks = useMemo(() => {
     const query = diffQuery.trim().toLowerCase();
     return hunks.map((hunk, originalIndex) => ({ hunk, originalIndex })).filter(({ hunk }) =>
@@ -54,7 +49,7 @@ export function RevisionHistoryDialog({ client, locale, note, queryClient, onClo
 
   const revertHunkMutation = useMutation({
     mutationFn: async (hunkIndex: number) => {
-      const reverted = revertHunk(currentLines, hunks[hunkIndex]);
+      const reverted = revertHunk(linesFromContent(note.content), hunks[hunkIndex]);
       await client.updateNote(note.id, { code: reverted, expectedVersion: note.version });
     },
     onSuccess: invalidateAfterRevert,
@@ -79,7 +74,9 @@ export function RevisionHistoryDialog({ client, locale, note, queryClient, onClo
           <div>
             <h2 id="revision-dialog-title"><History size={18} /> {t(locale, "viewRevisionHistory")}</h2>
             <p>{t(locale, "revisionHistoryHint")}</p>
-            {!!revision.data?.missingAttachments && <p role="alert">{t(locale, "revisionAttachmentsMissing")}</p>}
+            {!!revision.data?.missingAttachments && (
+              <p role="alert">{t(locale, "revisionAttachmentsMissing")}</p>
+            )}
           </div>
           <div className="revision-dialog-actions">
             <button
@@ -99,7 +96,10 @@ export function RevisionHistoryDialog({ client, locale, note, queryClient, onClo
                 disabled={!revision.data || restoreRevisionMutation.isPending}
                 title={t(locale, "revertRevisionTitle")}
               >
-                <RotateCcw size={15} /> {restoreRevisionMutation.isPending ? t(locale, "reverting") : t(locale, "revertRevision")}
+                <RotateCcw size={15} />{" "}
+                {restoreRevisionMutation.isPending
+                  ? t(locale, "reverting")
+                  : t(locale, "revertRevision")}
               </button>
             )}
             <button type="button" className="revision-dialog-close" aria-label={t(locale, "close")} onClick={onClose}>
@@ -147,7 +147,7 @@ export function RevisionHistoryDialog({ client, locale, note, queryClient, onClo
                 )}
               </div>
             )}
-            {revision.isLoading ? (
+            {revision.isLoading || pending ? (
               <p>{t(locale, "loading")}</p>
             ) : revision.data ? (
               <>

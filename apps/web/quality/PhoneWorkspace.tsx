@@ -1,4 +1,5 @@
 import { YgdriaClient } from "@ygdria/api-client";
+import { DEFAULT_PROTECTED_SESSION_TIMEOUT_MS } from "@ygdria/client-core/protection/client-crypto";
 import { markdownToTiptap } from "@ygdria/editor";
 import { SYSTEM_ROOT_NOTE_ID, SYSTEM_ROOT_PLACEMENT_ID } from "@ygdria/contracts";
 import { App } from "../src/app/App";
@@ -58,7 +59,12 @@ const client = Object.assign(new YgdriaClient("https://fixture.invalid"), {
     version: update.expectedVersion + 1,
   }),
   listRelations: async () => ({ outgoingLinks: [], backlinks: [] }),
-  protectedSession: async () => ({ configured: false }),
+  protectedSession: async (): ReturnType<YgdriaClient["protectedSession"]> => ({
+    configured: false,
+    salt: null,
+    verifier: null,
+    timeoutMs: DEFAULT_PROTECTED_SESSION_TIMEOUT_MS,
+  }),
   tagStats: async () =>
     ["软件工程", "审计", "项目管理", "过程资产", "文档"].map((tag, i) => ({
       tag,

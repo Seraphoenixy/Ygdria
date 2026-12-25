@@ -192,12 +192,12 @@ export function noteRecords(sqlite: SqliteDatabase): NoteRecords {
           "UPDATE notes SET title=?,properties_json=?,version=version+1,updated_at=? WHERE id=? AND version=? AND deleted_at IS NULL",
         )
         .run(title, properties, updatedAt, noteId, expectedVersion),
-    readableDocuments: () =>
-      sqlite
-        .prepare(
-          "SELECT content_data contentData,content_codec contentCodec FROM notes WHERE is_protected=0 AND type<>'code'",
-        )
-        .iterate() as Iterable<{ contentData: Buffer; contentCodec: ContentCodec }>,
+    attachmentReferenced: (id) =>
+      Boolean(
+        sqlite
+          .prepare("SELECT 1 FROM note_attachments WHERE attachment_id IN (?, '') LIMIT 1")
+          .get(id),
+      ),
     attachmentKey: (attachmentId) =>
       sqlite
         .prepare("SELECT storage_key storageKey FROM attachments WHERE id=?")

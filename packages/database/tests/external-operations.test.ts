@@ -11,6 +11,7 @@ function setup() {
   return { db, notes: createNoteService(notebook(db.sqlite)) };
 }
 describe("external operations", () => {
+  // REQ-071
   it("preserves untouched Tiptap nodes when appending and replacing a section", () => {
     const { db, notes } = setup();
     try {
@@ -54,6 +55,7 @@ describe("external operations", () => {
       db.sqlite.close();
     }
   });
+  // REQ-049、REQ-071
   it("rejects ambiguous heading paths, tag overflow and protected operations", () => {
     const { db, notes } = setup();
     try {
@@ -89,6 +91,7 @@ describe("external operations", () => {
       db.sqlite.close();
     }
   });
+  // REQ-067
   it("persists receipts across reopen and rolls failed mutations back", () => {
     const dir = mkdtempSync(join(tmpdir(), "ygdria-receipt-"));
     const path = join(dir, "notes.db");

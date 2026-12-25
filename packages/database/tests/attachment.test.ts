@@ -1,5 +1,4 @@
 import { notebook } from "@ygdria/database";
-// REQ-026 REQ-027
 import {
   AttachmentService,
   createNoteService,
@@ -65,6 +64,7 @@ describe("AttachmentService", () => {
     secondNoteId = notes.create({ title: "Second" }).id;
   });
 
+  // REQ-026
   it("stores attachment metadata without creating a note join row", async () => {
     adapter.files.set("tmp/upload", "hello");
     const attachment = await service.addAttachment({
@@ -83,6 +83,7 @@ describe("AttachmentService", () => {
     ).toBeDefined();
   });
 
+  // REQ-027
   it("deduplicates identical uploads by content hash", async () => {
     adapter.files.set("tmp/first", "same file");
     const first = await service.addAttachment({
@@ -102,6 +103,7 @@ describe("AttachmentService", () => {
     expect(db.sqlite.prepare("SELECT COUNT(*) count FROM attachments").get()).toEqual({ count: 1 });
   });
 
+  // REQ-028、REQ-198、REQ-199
   it("counts and clears attachments not referenced by any note", async () => {
     adapter.files.set("tmp/used", "used");
     adapter.files.set("tmp/unused", "unused");
@@ -153,6 +155,7 @@ describe("AttachmentService", () => {
     expect(adapter.files.has(used.storageKey)).toBe(true);
   });
 
+  // REQ-027、REQ-190
   it("移除最后一处正文引用后立即停止提供附件，其他未引用附件留待全库清理", async () => {
     adapter.files.set("tmp/image", "image");
     adapter.files.set("tmp/pending", "pending");
@@ -182,6 +185,7 @@ describe("AttachmentService", () => {
     expect(adapter.files.has(pending.storageKey)).toBe(true);
   });
 
+  // REQ-028、REQ-128、REQ-198
   it("永久删除和清空回收站清理全库未引用附件并返回实际存储键", async () => {
     const upload = async (name: string) => {
       adapter.files.set(name, name);
@@ -207,6 +211,7 @@ describe("AttachmentService", () => {
     );
   });
 
+  // REQ-027、REQ-190
   it("retains references in trash without listing deleted owners", async () => {
     adapter.files.set("tmp/trash", "trash");
     const image = await service.addAttachment({
@@ -229,6 +234,7 @@ describe("AttachmentService", () => {
     expect(service.clearUnusedAttachments().count).toBe(0);
   });
 
+  // REQ-027
   it("does not treat attachment-like text or code as a reference", async () => {
     adapter.files.set("tmp/text", "text");
     adapter.files.set("tmp/code", "code");
@@ -262,6 +268,7 @@ describe("AttachmentService", () => {
     expect(service.countUnusedAttachments()).toBe(2);
     expect(service.clearUnusedAttachments().count).toBe(2);
   });
+  // REQ-026
   it("keeps an upload whose file has moved but whose metadata is not committed", async () => {
     adapter.files.set("tmp/in-flight", "pending");
     let moved!: () => void;
@@ -294,6 +301,7 @@ describe("AttachmentService", () => {
     expect((await upload).id).toBe("pending");
   });
 
+  // REQ-028
   it("retries failed deletes and reactivates a completed job when a storage key is reused", async () => {
     adapter.files.set("tmp/retry", "retry");
     const attachment = await service.addAttachment({
@@ -324,5 +332,36 @@ describe("AttachmentService", () => {
     });
     service.clearUnusedAttachments();
     expect((await service.runStorageCleanup()).deletedKeys).toEqual([attachment.storageKey]);
+  });
+
+  // REQ-131
+  it("保留附件引用时拒绝保护，移除引用后可重新保护", async () => {
+    adapter.files.set("tmp/image", "image");
+    const image = await service.addAttachment({
+      noteId: firstNoteId,
+      filename: "image.txt",
+      tempFilePath: "tmp/image",
+    });
+    const content = {
+      type: "doc",
+      content: [{ type: "image", attrs: { src: `/api/v1/attachments/${image.id}` } }],
+    };
+    notes.update(firstNoteId, { content, expectedVersion: 1 });
+    const before = notes.get(firstNoteId)!;
+    const protect = (expectedVersion: number) =>
+      notes.setProtected(firstNoteId, {
+        expectedVersion,
+        protected: true,
+        contentCiphertext: "v1.iv.tag.encryptedPayload",
+      });
+    expect(() => protect(before.version)).toThrow("Remove attachments");
+    expect(notes.get(firstNoteId)).toEqual(before);
+    expect(service.attachment(image.id).storageKey).toBe(image.storageKey);
+    notes.update(firstNoteId, {
+      content: { type: "doc", content: [] },
+      expectedVersion: before.version,
+    });
+    protect(notes.get(firstNoteId)!.version);
+    expect(notes.get(firstNoteId)?.isProtected).toBe(true);
   });
 });

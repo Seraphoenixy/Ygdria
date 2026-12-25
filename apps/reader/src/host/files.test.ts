@@ -22,6 +22,7 @@ describe("Reader file access", () => {
     await rm(base, { recursive: true, force: true });
   });
 
+  // REQ-079、REQ-143
   it("opens Markdown README first and skips excluded directories and binary assets", async () => {
     await writeFile(path.join(root, "app.ts"), "export {}");
     const home = await library.grant(root);
@@ -39,6 +40,7 @@ describe("Reader file access", () => {
     expect(await library.image(doc, "../image.png?rev=1")).toBe("data:image/png;base64,cG5n");
   });
 
+  // REQ-079、REQ-212
   it("reads UTF-8 code through direct opens, tree paths and relative links", async () => {
     const file = path.join(root, "docs", "demo file.TSX");
     const code = "\tconst name = '示例';\r\n\r\n";
@@ -55,6 +57,7 @@ describe("Reader file access", () => {
     await expect(library.follow(home, "../outside.ts")).rejects.toThrow();
   });
 
+  // REQ-079
   it("keeps Markdown index priority and opens source-only directories", async () => {
     const dir = path.join(root, "src");
     await mkdir(dir);
@@ -70,6 +73,7 @@ describe("Reader file access", () => {
     expect((await library.follow(home, "src/")).file).toBe("src/README.markdown");
   });
 
+  // REQ-079、REQ-143
   it("validates size and UTF-8 on each read even for text extensions", async () => {
     const file = path.join(root, "data.txt");
     await writeFile(file, "");
@@ -83,6 +87,7 @@ describe("Reader file access", () => {
     await expect(library.read(location)).rejects.toThrow("File too large");
   });
 
+  // REQ-079、REQ-143
   it("requires a grant and rejects links outside the selected directory", async () => {
     await expect(library.read({ root, file: "guide.md" })).rejects.toThrow();
     const doc = await library.grant(path.join(root, "docs", "Release notes.MARKDOWN"));
@@ -104,6 +109,7 @@ describe("Reader file access", () => {
     await expect(library.list({ root, file: ".." })).rejects.toThrow();
   });
 
+  // REQ-080、REQ-143
   it("rechecks canonical paths when following a directory junction", async () => {
     const home = await library.grant(root);
     await symlink(base, path.join(root, "link"), "junction");

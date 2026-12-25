@@ -1,12 +1,14 @@
 import { expect, it, vi } from "vitest";
 import { deferQuitOnce, isAddressInUseError, onceAsync, startupFailureDialog } from "./startup";
 
+// REQ-040
 it("recognizes direct and wrapped address-in-use errors", () => {
   expect(isAddressInUseError({ code: "EADDRINUSE" })).toBe(true);
   expect(isAddressInUseError({ cause: { code: "EADDRINUSE" } })).toBe(true);
   expect(isAddressInUseError(new Error("other failure"))).toBe(false);
 });
 
+// REQ-040
 it("explains that the fixed local port must be released", () => {
   expect(startupFailureDialog({ code: "EADDRINUSE" })).toMatchObject({
     title: "Ygdria could not start",
@@ -14,6 +16,7 @@ it("explains that the fixed local port must be released", () => {
   });
 });
 
+// 工程检查 本机服务启动失败
 it("uses a concise fallback for other local-service startup failures", () => {
   expect(startupFailureDialog(new Error("database is unavailable"))).toMatchObject({
     message: "The local Ygdria service could not be started.",
@@ -21,6 +24,7 @@ it("uses a concise fallback for other local-service startup failures", () => {
   });
 });
 
+// 工程检查 桌面退出与服务关闭
 it("runs a close operation only once while callers wait for it", async () => {
   let resolveClose!: () => void;
   const close = vi.fn(() => new Promise<void>((resolve) => { resolveClose = resolve; }));
@@ -33,6 +37,7 @@ it("runs a close operation only once while callers wait for it", async () => {
   await expect(first).resolves.toBeUndefined();
 });
 
+// 工程检查 桌面退出与服务关闭
 it("defers the first quit until the close settles, then quits once", async () => {
   let resolveClose!: () => void;
   const close = vi.fn(() => new Promise<void>((resolve) => { resolveClose = resolve; }));
@@ -48,6 +53,7 @@ it("defers the first quit until the close settles, then quits once", async () =>
   await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
 });
 
+// 工程检查 桌面退出与服务关闭
 it("lets the re-issued quit pass through without closing again", async () => {
   const close = vi.fn().mockResolvedValue(undefined);
   const quit = vi.fn();
@@ -60,6 +66,7 @@ it("lets the re-issued quit pass through without closing again", async () => {
   expect(close).toHaveBeenCalledTimes(1);
 });
 
+// 工程检查 桌面退出与服务关闭
 it("still quits when the close fails", async () => {
   const close = vi.fn().mockRejectedValue(new Error("close failed"));
   const quit = vi.fn();
@@ -69,6 +76,7 @@ it("still quits when the close fails", async () => {
   await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
 });
 
+// 工程检查 桌面退出与服务关闭
 it("passes through without closing when quitting is already in progress", () => {
   // The original bug: before-quit raised the quitting flag before delegating
   // to the handshake, so the guard returned immediately, the local API was

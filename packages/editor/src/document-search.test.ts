@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { findDocumentRanges } from "./document-search.js";
 import { computePlainMatches, stepMatch } from "./text-search.js";
 
+// REQ-081
 it("matches inline formatting and syntax tokens without crossing block boundaries", () => {
   const root = document.createElement("article");
   root.innerHTML =
@@ -13,6 +14,7 @@ it("matches inline formatting and syntax tokens without crossing block boundarie
   expect(findDocumentRanges(root, "abcdef")).toHaveLength(0);
 });
 
+// REQ-081
 it("skips gutters, controls and duplicate formula text and stops at the requested limit", () => {
   const root = document.createElement("article");
   root.innerHTML =
@@ -22,6 +24,7 @@ it("skips gutters, controls and duplicate formula text and stops at the requeste
   expect(findDocumentRanges(root, "")).toHaveLength(0);
 });
 
+// REQ-081
 it("uses the same literal matching and cyclic navigation as Markdown search", () => {
   const root = document.createElement("article");
   root.textContent = "a+b A+B axb";

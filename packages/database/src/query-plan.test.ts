@@ -90,6 +90,7 @@ describe("query plan - notes", () => {
     seedRepresentativeData(sqlite);
   });
 
+  // 工程检查 SQLite 查询计划
   it("recentHistory uses notes_protected_updated_idx", () => {
     // This is the query from NoteService.recentHistory()
     const details = explainQueryPlan(
@@ -104,6 +105,7 @@ describe("query plan - notes", () => {
     expectUsesIndex(details, "notes_protected_updated_idx");
   });
 
+  // 工程检查 SQLite 查询计划
   it("listArchivedNotes uses notes_protected_archived_idx", () => {
     // This is the query from NoteService.listArchivedNotes()
     const details = explainQueryPlan(
@@ -116,6 +118,7 @@ describe("query plan - notes", () => {
     expectUsesIndex(details, "notes_protected_archived_idx");
   });
 
+  // 工程检查 SQLite 查询计划
   it("trash listing uses notes_deleted_at_idx", () => {
     // Trash listing queries filter by deleted_at IS NOT NULL without a
     // primary key constraint, so the planner should use notes_deleted_at_idx.
@@ -126,6 +129,7 @@ describe("query plan - notes", () => {
     expectUsesIndex(details, "notes_deleted_at_idx");
   });
 
+  // 工程检查 SQLite 查询计划
   it("attachment by-hash uses attachments_content_hash_idx", () => {
     // This is the query from /api/v1/attachments/by-hash/:hash
     const details = explainQueryPlan(
@@ -136,6 +140,7 @@ describe("query plan - notes", () => {
     expectUsesIndex(details, "attachments_content_hash_idx");
   });
 
+  // 工程检查 SQLite 查询计划
   it("protected note scan uses is_protected index", () => {
     // This is the query from /api/v1/protected-session/change-password
     const details = explainQueryPlan(

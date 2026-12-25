@@ -3,12 +3,14 @@ import { expect, it } from "vitest";
 import { statusBarColor } from "../platform/capacitor";
 import { blocksWorkspaceGesture } from "../hooks/useMobileGestures";
 
+// REQ-044
 it("expands minified theme tokens for the Android status bar", () => {
   expect(statusBarColor(" #fff ")).toBe("#ffffff");
   expect(statusBarColor("#1234")).toBe("#11223344");
   expect(statusBarColor("#161b22")).toBe("#161b22");
 });
 
+// 工程检查 移动手势冲突处理
 it("leaves form controls, editors, overlays and horizontal scrollers to their own gestures", () => {
   const host = document.createElement("div");
   host.innerHTML = `<input><div contenteditable="true"><b>edit</b></div>

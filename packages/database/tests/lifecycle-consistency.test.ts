@@ -32,6 +32,7 @@ const doc = (text: string) => ({
   content: [{ type: "paragraph", content: [{ type: "text", text }] }],
 });
 
+// REQ-002、REQ-057、REQ-186
 it("同步接纳同号版本后，拒绝旧草稿和旧保护请求", () => {
   const a = library(),
     b = library();
@@ -53,6 +54,7 @@ it("同步接纳同号版本后，拒绝旧草稿和旧保护请求", () => {
   expect(b.notes.get(id)?.title).toBe("remote");
 });
 
+// REQ-033、REQ-087、REQ-106、REQ-183
 it("同步保护清除旧修订并拒绝迟到的明文修订", () => {
   const a = library(),
     b = library();
@@ -70,6 +72,7 @@ it("同步保护清除旧修订并拒绝迟到的明文修订", () => {
   expect(b.reader.capture().changes.some((c) => c.entityType === "revision")).toBe(false);
 });
 
+// REQ-035、REQ-058
 it("改密包含回收站，密文和日志在版本冲突时一起回滚", () => {
   const { sqlite, notes, reader } = library();
   const auth = protection(accessStore(sqlite));
@@ -95,6 +98,7 @@ it("改密包含回收站，密文和日志在版本冲突时一起回滚", () =
   expect(notes.get(entries[1].id)).toBeNull();
 });
 
+// REQ-004、REQ-055、REQ-129
 it("转换前的代码和富文本修订保留原始类型、语言与嵌套结构，并随快照传递", () => {
   const a = library(),
     b = library();
@@ -119,6 +123,7 @@ it("转换前的代码和富文本修订保留原始类型、语言与嵌套结�
   }
 });
 
+// REQ-055
 it("历史附件不参与保留，修订预览报告缺失的文件", () => {
   const { sqlite, notes } = library();
   const id = randomUUID();
@@ -137,6 +142,7 @@ it("历史附件不参与保留，修订预览报告缺失的文件", () => {
   expect(sqlite.prepare("SELECT id FROM attachments").all()).toEqual([]);
 });
 
+// REQ-009、REQ-011、REQ-023
 it("短期撤销记录裁剪后仍能恢复原位置，最近记录保留回收站，搜索排除日历", () => {
   const { notes, sqlite } = library();
   const parent = notes.create({ title: "parent" });
@@ -156,6 +162,7 @@ it("短期撤销记录裁剪后仍能恢复原位置，最近记录保留回收�
   ).toBeUndefined();
 });
 
+// REQ-014、REQ-196
 it("同一毫秒内写入和手动裁剪均保留后写的修订", () => {
   const { notes, sqlite, repo } = library();
   const { id } = notes.create({ title: "ties" });
@@ -172,6 +179,7 @@ it("同一毫秒内写入和手动裁剪均保留后写的修订", () => {
   }
 });
 
+// REQ-033、REQ-196
 it("v27 升级保留旧修订和回收站位置，清除受保护笔记的残留修订", () => {
   const { sqlite, notes } = library();
   const code = notes.create({ title: "program", type: "code", code: "const x = 1" });
@@ -209,6 +217,7 @@ it("v27 升级保留旧修订和回收站位置，清除受保护笔记的残留
   expect(sqlite.pragma("quick_check", { simple: true })).toBe("ok");
 });
 
+// REQ-011、REQ-106
 it("新副本从快照恢复回收站笔记的原目录", () => {
   const a = library(),
     b = library();
@@ -221,4 +230,62 @@ it("新副本从快照恢复回收站笔记的原目录", () => {
   expect(b.notes.tree().find((p) => p.noteId === child.id)?.parentPlacementId).toBe(
     parentPlacementId,
   );
+});
+
+// REQ-027、REQ-028
+it("移除最后引用只查反向索引，不读取其他笔记的正文", () => {
+  const { sqlite, notes, repo } = library();
+  const id = randomUUID();
+  sqlite
+    .prepare("INSERT INTO attachments VALUES (?,?,?,?,?,?,?)")
+    .run(id, "a.png", "image/png", 8, "attachments/" + id, "hash", 0);
+  const item = notes.create({
+    title: "owner",
+    content: {
+      type: "doc",
+      content: [{ type: "image", attrs: { src: "/api/v1/attachments/" + id } }],
+    },
+  });
+  const plan = sqlite
+    .prepare(
+      "EXPLAIN QUERY PLAN SELECT 1 FROM note_attachments WHERE attachment_id IN (?, '') LIMIT 1",
+    )
+    .all(id);
+  expect(JSON.stringify(plan)).toContain("note_attachments_reverse");
+  expect(repo.attachmentReferenced(id)).toBe(true);
+  expect(repo.referencedAttachmentIds()).toEqual(new Set([id]));
+  notes.update(item.id, { expectedVersion: item.version, content: { type: "doc", content: [] } });
+  expect(repo.attachmentReferenced(id)).toBe(false);
+  expect(sqlite.prepare("SELECT id FROM attachments").all()).toEqual([]);
+});
+
+// REQ-027、REQ-028
+it("事务回滚保留原附件引用，存在损坏正文时停止清理", () => {
+  const { sqlite, notes, repo } = library();
+  const id = randomUUID();
+  sqlite
+    .prepare("INSERT INTO attachments VALUES (?,?,?,?,?,?,?)")
+    .run(id, "a.png", "image/png", 8, "attachments/" + id, "hash", 0);
+  const item = notes.create({
+    title: "owner",
+    content: {
+      type: "doc",
+      content: [{ type: "image", attrs: { src: "/api/v1/attachments/" + id } }],
+    },
+  });
+  const remove = () =>
+    notes.update(item.id, { expectedVersion: item.version, content: { type: "doc", content: [] } });
+  expect(() =>
+    repo.run(() => {
+      remove();
+      expect(repo.attachmentReferenced(id)).toBe(false);
+      throw new Error("rollback");
+    }),
+  ).toThrow("rollback");
+  expect(repo.attachmentReferenced(id)).toBe(true);
+  const broken = notes.create({ title: "broken" });
+  sqlite.prepare("UPDATE notes SET content_data=x'7b' WHERE id=?").run(broken.id);
+  remove();
+  expect(repo.referencedAttachmentIds().has(id)).toBe(true);
+  expect(sqlite.prepare("SELECT id FROM attachments").pluck().all()).toEqual([id]);
 });

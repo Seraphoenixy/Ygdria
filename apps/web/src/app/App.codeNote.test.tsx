@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { App } from "./App";
 
+// REQ-004、REQ-022
 it("switches editors only after explicit conversion and confirms loss of formatting", async () => {
   const tab = { id: "note:script:active", kind: "note", noteId: "script", isTrashed: false };
   window.history.replaceState({}, "", "/?ygdria-tab=" + encodeURIComponent(JSON.stringify(tab)));

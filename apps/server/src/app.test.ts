@@ -1,5 +1,4 @@
 import { notebook } from "@ygdria/database";
-// REQ-001 REQ-002 REQ-003 REQ-004 REQ-029
 import { createNoteService } from "@ygdria/application";
 import {
 SYSTEM_ROOT_NOTE_ID,
@@ -21,6 +20,7 @@ describe("ETAPI", () => {
     await app.inject({method:"PATCH",url:"/api/v1/etapi/access",payload:{enabled:true}});
   });
   afterAll(() => app.close());
+  // REQ-002、REQ-012、REQ-186、REQ-191
   it("仅回收站笔记可永久删除，保存回收站笔记返回冲突", async () => {
     const note = (await app.inject({
       method: "POST", url: "/api/v1/notes", payload: { title: "待删除" },
@@ -39,6 +39,7 @@ describe("ETAPI", () => {
     expect((await save()).statusCode).toBe(404);
   });
 
+  // REQ-003、REQ-126
   it.each(["text", "code"])("保存、清空及保护 %s 笔记属性时维持版本边界", async (type) => {
     const customProperties = { 主题: "项目", tags: "自定义标签" };
     const note = (await app.inject({
@@ -65,6 +66,25 @@ describe("ETAPI", () => {
     expect(locked.json().isProtected).toBe(true);
     expect((await app.inject(url)).json()).not.toHaveProperty("customProperties");
   });
+  // REQ-002、REQ-054
+  it("正文响应携带读取版本和本次保存的完整日志区间", async () => {
+    const note = (
+      await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "test" } })
+    ).json();
+    const url = "/api/v1/notes/" + note.id;
+    const before = (await app.inject(url)).json().workspaceVersion;
+    const { workspaceChange } = (
+      await app.inject({
+        method: "PATCH",
+        url,
+        payload: { title: "after", expectedVersion: note.version },
+      })
+    ).json();
+    const after = (await app.inject("/api/v1/tree/version")).json().version;
+    expect(after).toBeGreaterThan(before);
+    expect(workspaceChange).toEqual({ before, after });
+  });
+  // REQ-082
   it("writes and reads markdown", async () => {
     const n = (
       await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "Test" } })
@@ -89,6 +109,7 @@ describe("ETAPI", () => {
     const r = await app.inject({url:`/etapi/notes/${n.id}/content?format=markdown`,headers:{"x-ygdria-external-access":"1"}});
     expect(r.body).toContain("Hello");
   });
+  // REQ-007
   it("ensures today's calendar day without creating a child note", async () => {
     const day = (
       await app.inject({ method: "POST", url: "/api/v1/notes/today/ensure" })
@@ -98,6 +119,7 @@ describe("ETAPI", () => {
     expect(dayPlacement).toBeTruthy();
     expect(tree.filter((item: any) => item.parentPlacementId === dayPlacement.placementId)).toHaveLength(0);
   });
+  // REQ-002、REQ-102、REQ-110、REQ-186
   it("returns a conflict instead of silently overwriting a stale version", async () => {
     const note = (
       await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "Concurrent" } })
@@ -115,6 +137,7 @@ describe("ETAPI", () => {
     });
     expect(stale.statusCode).toBe(409);
   });
+  // REQ-010、REQ-011
   it("can independently undo a placement deletion and restore an orphaned note", async () => {
     const note = (
       await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "Undo me" } })
@@ -141,6 +164,7 @@ describe("ETAPI", () => {
         .statusCode,
     ).toBe(404);
   });
+  // REQ-006、REQ-110
   it("protects the root and trash system placements from ordinary operations", async () => {
     const tree = (await app.inject({ method: "GET", url: "/api/v1/tree" })).json();
     const trash = tree.find((item: any) => item.noteId === SYSTEM_TRASH_NOTE_ID);
@@ -158,6 +182,7 @@ describe("ETAPI", () => {
       ).statusCode,
     ).toBe(409);
   });
+  // REQ-006
   it("does not touch note updated_at when only a placement moves", () => {
     const store = createDatabase(":memory:");
     applyMigrations(store.sqlite);
@@ -177,6 +202,7 @@ describe("ETAPI", () => {
     ).toBe(1);
     store.sqlite.close();
   });
+  // REQ-001
   it("creates one fixed root and places new notes below it", async () => {
     const tree = (await app.inject({ method: "GET", url: "/api/v1/tree" })).json();
     const root = tree.find((item: any) => item.placementId === SYSTEM_ROOT_PLACEMENT_ID);
@@ -193,6 +219,7 @@ describe("ETAPI", () => {
       parentPlacementId: SYSTEM_ROOT_PLACEMENT_ID,
     });
   });
+  // 工程检查 数据库外键约束
   it("declares cascade foreign keys for note-owned rows and attachment links", () => {
     const sqlite = createDatabase(":memory:").sqlite;
     applyMigrations(sqlite);
@@ -205,6 +232,7 @@ describe("ETAPI", () => {
     expect(cascadeFor("revisions", "note_id")).toBe(true);
     sqlite.close();
   });
+  // REQ-001
   it("accepts only the defined note types", () => {
     const sqlite = createDatabase(":memory:").sqlite;
     applyMigrations(sqlite);
@@ -231,6 +259,7 @@ describe("ETAPI", () => {
     ).toThrow(/note type|CHECK/i);
     sqlite.close();
   });
+  // REQ-006
   it("rejects placement cycles even when SQL bypasses the API", () => {
     const sqlite = createDatabase(":memory:").sqlite;
     applyMigrations(sqlite);
@@ -279,6 +308,7 @@ describe("ETAPI", () => {
     ).toThrow();
     sqlite.close();
   });
+  // REQ-026、REQ-110
   it("validates attachment payloads and serves unknown content as a download", async () => {
     const note = (
       await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "附件" } })
@@ -297,6 +327,7 @@ describe("ETAPI", () => {
     expect(downloaded.headers["content-disposition"]).toBeUndefined();
     expect(downloaded.headers["x-content-type-options"]).toBe("nosniff");
   });
+  // REQ-026
   it("accepts SVG attachments when their contents identify them as SVG", async () => {
     const note = (
       await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "SVG" } })
@@ -316,6 +347,7 @@ describe("ETAPI", () => {
     expect(downloaded.headers["content-type"]).toContain("image/svg+xml");
     expect(downloaded.headers["x-content-type-options"]).toBe("nosniff");
   });
+  // REQ-210
   it("accepts by-hash attachment sync uploads for soft-deleted notes", async () => {
     const note = (
       await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "已删附件笔记" } })
@@ -332,6 +364,7 @@ describe("ETAPI", () => {
     });
     expect(uploaded.statusCode, uploaded.body).toBe(201);
   });
+  // REQ-026
   it("accepts unknown attachment formats and serves them as downloads", async () => {
     const note = (
       await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "文件" } })
@@ -349,11 +382,13 @@ describe("ETAPI", () => {
     const downloaded = await app.inject(`/api/v1/attachments/${uploaded.json().id}`);
     expect(downloaded.headers["content-disposition"]).toBe("attachment");
   });
+  // REQ-110
   it("returns a stable validation error instead of schema details", async () => {
     const response = await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: 42 } });
     expect(response.statusCode).toBe(400);
     expect(response.json().error.message).toBe("Invalid request data");
   });
+  // 工程检查 接口错误脱敏
   it("does not disclose internal exception details in 5xx responses", async () => {
     const localApp = buildApp({ databaseUrl: ":memory:" });
     localApp.get("/test-only/internal-error", async () => {
@@ -386,6 +421,7 @@ describe("desktop local-token boundary", () => {
     rmSync(webDist, { recursive: true, force: true });
   });
 
+  // REQ-040、REQ-148
   it("serves the desktop shell without a header but protects API routes", async () => {
     const shell = await app.inject({ method: "GET", url: "/" });
     expect(shell.statusCode).toBe(200);
@@ -404,6 +440,7 @@ describe("desktop local-token boundary", () => {
     expect(allowed.statusCode).toBe(200);
   });
 
+  // 工程检查 网页静态资源
   it("serves public root icons instead of the SPA fallback", async () => {
     const favicon = await app.inject({ method: "GET", url: "/favicon.ico" });
     expect(favicon.statusCode).toBe(200);
@@ -415,6 +452,7 @@ describe("desktop local-token boundary", () => {
     expect(brandMark.headers["content-type"]).toContain("image/png");
   });
 
+  // REQ-148、REQ-149
   it("lets enabled local tools access ETAPI without the desktop API credential",async()=>{
     const headers={"x-ygdria-external-access":"1"};
     expect((await app.inject({url:"/etapi/tree/roots",headers})).statusCode).toBe(403);
@@ -434,6 +472,7 @@ describe("Sync deletion", () => {
   });
   afterAll(() => app.close());
 
+  // REQ-106
   it("creates a trash placement when syncing a note.deleted", async () => {
     // Create a note via the normal API.
     const note = (
@@ -461,6 +500,7 @@ describe("Sync deletion", () => {
     expect(trashed.statusCode).toBe(200);
   });
 
+  // REQ-011
   it("restores a sync-deleted note via fallback when no deletion snapshot exists", async () => {
     const note = (
       await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "Restore fallback" } })
@@ -488,6 +528,7 @@ describe("Sync deletion", () => {
     expect(fetched.statusCode).toBe(200);
   });
 
+  // REQ-106
   it("removes a locally generated trash placement when a peer restores a note", async () => {
     const note = (
       await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title: "Peer restore" } })
@@ -523,6 +564,7 @@ describe("Sync deletion", () => {
     expect(placements[0].isTrashed).toBeFalsy();
   });
 
+  // REQ-012、REQ-128、REQ-191、REQ-199
   it("purges all deleted notes regardless of trash placement", async () => {
     const store = createDatabase(":memory:");
     applyMigrations(store.sqlite);
@@ -544,6 +586,7 @@ describe("Sync deletion", () => {
     store.sqlite.close();
   });
 
+  // REQ-039
   it("repairs ghost records during maintenance", async () => {
     const store = createDatabase(":memory:");
     applyMigrations(store.sqlite);
@@ -589,6 +632,7 @@ describe("relations route", () => {
     return (await app.inject({ method: "POST", url: "/api/v1/notes", payload: { title } })).json();
   }
 
+  // REQ-015、REQ-105
   it("lists outgoing body links and backlinks", async () => {
     const a = await createNote("Alpha");
     const b = await createNote("Beta");
@@ -623,6 +667,7 @@ describe("relations route", () => {
     });
   });
 
+  // REQ-105
   it("exposes only the read endpoint and requires noteId", async () => {
     expect((await app.inject({ method: "POST", url: "/api/v1/relations" })).statusCode).toBe(404);
     expect((await app.inject({ method: "DELETE", url: "/api/v1/relations/old" })).statusCode).toBe(404);

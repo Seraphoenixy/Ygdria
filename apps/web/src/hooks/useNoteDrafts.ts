@@ -17,8 +17,11 @@ export function useNoteDrafts(
   client: YgdriaClient,
   current: NoteResponse | undefined,
   editing: boolean,
+  published?: Map<number, number>,
 ) {
   const cache = useQueryClient();
+  const intervals = useRef(published);
+  intervals.current = published;
   const [, render] = useState(0);
   const [conflict, setConflict] = useState<SaveConflict | null>(null);
   const context = useRef({ id: current?.id, editing, note: current });
@@ -44,8 +47,20 @@ export function useNoteDrafts(
         cache.setQueriesData(query, (value: NoteResponse | undefined) =>
           value?.id === id ? updated : value,
         );
-        void cache.invalidateQueries({ queryKey: ["history"] });
-        void cache.invalidateQueries({ queryKey: ["relations"] });
+        const range = updated.workspaceChange;
+        const published = intervals.current;
+        if (published && range && range.after > range.before) {
+          if (published.size >= 128) published.clear();
+          published.set(range.before, range.after);
+        }
+        const affected = ["history", "archived", "search"];
+        if (patch.title !== undefined || patch.content !== undefined)
+          affected.push("graph", "relations");
+        if (patch.content !== undefined || patch.title !== undefined) affected.push("attachments");
+        if (patch.tags !== undefined) affected.push("tags", "tag-stats");
+        for (const key of affected) void cache.invalidateQueries({ queryKey: [key] });
+        if (patch.content !== undefined || patch.code !== undefined)
+          void cache.invalidateQueries({ queryKey: ["revisions", id] });
         if (patch.title !== undefined || patch.contentCiphertext !== undefined)
           void cache.invalidateQueries({ queryKey: ["tree"] });
       },

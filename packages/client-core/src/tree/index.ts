@@ -7,6 +7,7 @@ export type TreePlacement = {
   type?: "text" | "code";
   /** Present for protected notes — the ciphertext payload stored on the server. */
   contentJson?: string;
+  protectedVersion?: number;
   isTrashed?: boolean;
   isArchived?: boolean;
   isSystem?: boolean;

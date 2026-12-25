@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "../host/index.js";
 
 describe("compaction recovery across running replicas", () => {
+  // REQ-059、REQ-142
   it("reconciles snapshot absence and uploads preserved offline content under a new identity", async () => {
     const root = await mkdtemp(join(tmpdir(), "ygdria-two-replicas-"));
     const remotePath = join(root, "remote.db");

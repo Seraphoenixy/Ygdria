@@ -1,4 +1,3 @@
-// REQ-007 REQ-017
 import { afterAll,describe,expect,it } from "vitest";
 import { buildApp } from "../../host/index.js";
 
@@ -30,6 +29,7 @@ async function save(id: string, expectedVersion: number, importedUpdatedAt: stri
 }
 
 describe("archive timestamps", () => {
+  // REQ-017
   it("restores equal dates while advancing beyond the empty placeholder", async () => {
     const dates = { createdAt, updatedAt: createdAt };
     const note = (await create({ importedDates: dates })).json();
@@ -38,6 +38,7 @@ describe("archive timestamps", () => {
     expect(Date.parse(saved.updatedAt)).toBeGreaterThan(Date.parse(note.updatedAt));
   });
 
+  // REQ-017
   it("advances the initial timestamp and retains optimistic concurrency", async () => {
     const note = (await create()).json();
     expect(note).toMatchObject({ createdAt, updatedAt: createdAt });
@@ -56,11 +57,13 @@ describe("archive timestamps", () => {
     expect(Date.parse(edited.json().updatedAt)).toBeGreaterThan(Date.UTC(2022, 0, 1));
   });
 
+  // REQ-017
   it("restores dates when the complete body is supplied at creation", async () => {
     expect((await create({ type: "code", code: "x" })).json()).toMatchObject(importedDates);
     expect((await create({ content })).json()).toMatchObject(importedDates);
   });
 
+  // REQ-017
   it("rejects malformed dates and prevents future or non-increasing write times", async () => {
     const invalid = await create({ importedDates: { createdAt, updatedAt: "invalid" } });
     expect(invalid.statusCode).toBe(400);

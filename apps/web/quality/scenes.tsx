@@ -7,6 +7,7 @@ import { DataHealthCheck, useDataHealth } from "../src/settings/DataHealthCheck"
 import { PhoneWorkspace } from "./PhoneWorkspace";
 import { GraphView } from "../src/components/graph/GraphView";
 import { graphClient } from "./graphFixture";
+import { checkCodeLines } from "./codeLines";
 import "./scenes.css";
 
 const scene = location.hash.slice(1);
@@ -170,6 +171,7 @@ async function run() {
     '500 16px "Noto Sans SC Variable"',
     "审计软件危险开发过程工作记录验证任务是否符合证据说明编号SWE-134",
   );
+  if (scene === "table") await checkCodeLines();
   createRoot(document.querySelector("#root")!).render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -181,10 +183,13 @@ async function run() {
   if (scene.startsWith("graph")) {
     const isolated = await waitFor<HTMLButtonElement>(".graph-isolated");
     if (scene === "graph-tree") {
+      // @case graph-tree REQ-016
       (await waitFor<HTMLButtonElement>(".graph-modes button:last-child")).click();
       await waitFor(".graph-tree-node");
       check(!area.textContent?.includes("技术评审"), "Protected note title exposed");
     } else {
+      // @case graph REQ-016
+      // @case graph-phone REQ-016、REQ-159
       isolated.click();
       await waitFor('.graph-isolated[aria-pressed="false"]');
       check(area.querySelector(".graph-stats")!.textContent!.includes("42"), "Isolated count");
@@ -222,6 +227,7 @@ async function run() {
       if (phone) check(isolated.offsetHeight >= 44, "Graph control below touch target size");
     }
   } else if (["home-phone", "tabs-phone", "editing-phone"].includes(scene)) {
+    // @case home-phone REQ-044、REQ-159
     await waitFor(".nts-row");
     check(document.querySelectorAll(".mobile-tab").length === 5, "Missing mobile destinations");
     check(!document.querySelector(".note-tabs"), "Desktop tab row rendered on phone");
@@ -230,6 +236,7 @@ async function run() {
       await waitFor(".ygdria-editor .table-reading-tools");
       const edit = await waitFor<HTMLButtonElement>(".note-mode-action");
       if (scene === "editing-phone") {
+        // @case editing-phone REQ-044、REQ-170
         const pane = await waitFor(".document-scroll");
         await settle();
         check(pane.scrollWidth <= pane.clientWidth + 1, "Note overflow on phone");
@@ -249,6 +256,7 @@ async function run() {
           "Navigation covers editor",
         );
       } else {
+        // @case tabs-phone REQ-159
         (await waitFor<HTMLButtonElement>(".mobile-tabs-trigger")).click();
         await waitFor(".mobile-sheet[open] .mobile-tab-row");
       }
@@ -257,9 +265,12 @@ async function run() {
     const header = await waitFor(".note-toolbar");
     check(header.scrollWidth <= header.clientWidth + 1, "Mobile toolbar overflow");
   } else if (scene === "health") {
+    // @case health REQ-120
     await waitFor(".health-result li");
     check(area.querySelectorAll(".health-result li").length === 2, "Missing health findings");
   } else if (scene.startsWith("search")) {
+    // @case search REQ-116、REQ-117
+    // @case search-phone REQ-159
     await waitFor(".search-result");
     const input = await waitFor<HTMLInputElement>(".search-page-input input");
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
@@ -291,6 +302,7 @@ async function run() {
       "Empty column displaced body text",
     );
     if (scene === "frozen") {
+      // @case frozen REQ-020
       area.scrollTop = 480;
       await settle();
       check(
@@ -298,6 +310,7 @@ async function run() {
         "Header position changed",
       );
     } else if (phone) {
+      // @case expanded-phone REQ-020、REQ-159
       expand.click();
       const body = await waitFor(".table-reading-body");
       const wrapper = await waitFor(".table-reading-body .tableWrapper");
@@ -322,6 +335,7 @@ async function run() {
       );
       check(body.clientWidth === body.scrollWidth, "Dialog overflow");
     } else {
+      // @case table REQ-020、REQ-116
       const prose = area.querySelector<HTMLElement>(".ygdria-editor > p")!;
       const title = area.querySelector("h1")!;
       const table = area.querySelector("table")!;

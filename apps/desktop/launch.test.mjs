@@ -19,6 +19,7 @@ function entry(...args) {
   return loaded;
 }
 
+// REQ-046、REQ-213
 it("routes local files and explicit Reader requests before loading the notebook", () => {
   expect(entry(fileURLToPath(launcher))).toBe("./out/reader/main.cjs");
   expect(entry("README.MD")).toBe("./out/reader/main.cjs");

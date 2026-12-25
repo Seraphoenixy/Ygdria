@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { RelationsPanel } from "./RelationsPanel";
 
+// REQ-015
 it("shows only outgoing links and individual backlink occurrences", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");

@@ -67,3 +67,21 @@ export function noteReferenceIdsFromSerializedDocument(serialized: string): Set<
     return new Set<string>();
   }
 }
+
+// 比较不可变的 JSON 正文。共享的块和表格行无需再次遍历。
+export function sameDocument(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a))
+    return (
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, index) => sameDocument(item, b[index]))
+    );
+  if (Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>,
+    right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  return keys.every((key) => Object.hasOwn(right, key) && sameDocument(left[key], right[key]));
+}

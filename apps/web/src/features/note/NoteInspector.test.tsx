@@ -79,6 +79,7 @@ async function mount() {
   return { render, placementSize, navigate, openBacklink };
 }
 
+// REQ-116、REQ-164
 it("keeps the tab across notes, counts displayed links and loads sizes only on demand", async () => {
   const { render, placementSize, openBacklink } = await mount();
   const tabs = () => document.querySelectorAll<HTMLButtonElement>('[role="tab"]');
@@ -102,6 +103,7 @@ it("keeps the tab across notes, counts displayed links and loads sizes only on d
   expect(placementSize).toHaveBeenLastCalledWith("p-a");
 });
 
+// REQ-123、REQ-168
 it("folds skipped levels, tracks live titles and navigates to the exact duplicate heading", async () => {
   const { navigate } = await mount();
   const jumps = () => document.querySelectorAll<HTMLButtonElement>(".outline-jump");
@@ -123,6 +125,7 @@ it("folds skipped levels, tracks live titles and navigates to the exact duplicat
   expect(jumps()[3].textContent).toBe("Updated");
 });
 
+// REQ-123
 it("scrolls only the outline pane to reveal the current section", async () => {
   await mount();
   const area = document.querySelector<HTMLElement>(".document-scroll")!;

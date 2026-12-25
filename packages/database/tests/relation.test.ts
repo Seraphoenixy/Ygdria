@@ -18,6 +18,7 @@ describe("RelationService", () => {
     b = notes.create({ title: "B" }).id;
   });
 
+  // REQ-016
   it("projects only live body links into the graph", () => {
     const c = notes.create({
       title: "C",

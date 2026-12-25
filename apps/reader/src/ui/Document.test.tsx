@@ -9,6 +9,7 @@ import { locale } from "./i18n";
 import { documentLanguage } from "./language";
 import { findDocumentRanges } from "@ygdria/editor/reading";
 
+// REQ-061
 it("reuses diagrams across file switches and redraws changed source", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const measure = vi.fn(() => ({ x: 0, y: 0, width: 60, height: 18 }));
@@ -74,6 +75,7 @@ it("reuses diagrams across file switches and redraws changed source", async () =
   }
 });
 
+// REQ-061
 it("keeps later diagrams deferred when restoring a reading position or opening long prose", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
@@ -112,6 +114,7 @@ it("keeps later diagrams deferred when restoring a reading position or opening l
   }
 });
 
+// REQ-212
 it.each([
   ["readme.MARKDOWN", "markdown"],
   ["src/index.TSX", "typescript"],
@@ -129,6 +132,7 @@ it.each([
   expect(documentLanguage(file)).toBe(language);
 });
 
+// REQ-212
 it("displays literal source and copies original whitespace without loading embedded content", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.body.appendChild(document.createElement("div"));
@@ -157,7 +161,7 @@ it("displays literal source and copies original whitespace without loading embed
     const large = "row\n".repeat(10000);
     await render("data.unknown", large);
     expect(host.querySelector('[data-language="plaintext"] pre')?.textContent).toBe(large);
-    expect(host.querySelector(".ygdria-code-block-gutter span")).toBeNull();
+    expect(host.querySelectorAll(".is-fixed-lines .ygdria-code-block-gutter span")).toHaveLength(1);
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -165,6 +169,7 @@ it("displays literal source and copies original whitespace without loading embed
   }
 });
 
+// REQ-138
 it("navigates formatted footnotes locally and keeps their document links active", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.body.appendChild(document.createElement("div"));
@@ -201,6 +206,7 @@ it("navigates formatted footnotes locally and keeps their document links active"
   }
 });
 
+// REQ-139
 it("masks exported redactions and hides them again on an outside press", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.body.appendChild(document.createElement("div"));
@@ -229,6 +235,7 @@ it("masks exported redactions and hides them again on an outside press", async (
   }
 });
 
+// REQ-137
 it("sizes Markdown tables from both header and body and remeasures changed layouts", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -290,6 +297,7 @@ it("sizes Markdown tables from both header and body and remeasures changed layou
   }
 });
 
+// REQ-137
 it("preserves exported column widths across a merged header", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -321,6 +329,7 @@ it("preserves exported column widths across a merged header", async () => {
   }
 });
 
+// REQ-080、REQ-091
 it("shares local image reads and code controls while keeping external images out of IPC", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.body.appendChild(document.createElement("div"));
@@ -359,6 +368,7 @@ it("shares local image reads and code controls while keeping external images out
   }
 });
 
+// REQ-136、REQ-137
 it("renders the same prose and table DOM as an imported read-only note", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);

@@ -1,3 +1,4 @@
+import { sameDocument } from "@ygdria/document";
 import type { YgdriaClient } from "@ygdria/api-client";
 import { sameCustomProperties, type NoteResponse } from "@ygdria/contracts";
 
@@ -39,8 +40,7 @@ function changed(base: NoteResponse, patch: Patch) {
   if (patch.title === base.title) delete result.title;
   if (patch.code === base.content) delete result.code;
   if (patch.codeLanguage === (base.codeLanguage ?? "plaintext")) delete result.codeLanguage;
-  if (patch.content && JSON.stringify(patch.content) === JSON.stringify(base.content))
-    delete result.content;
+  if (patch.content && sameDocument(patch.content, base.content)) delete result.content;
   if (
     patch.tags &&
     JSON.stringify([...patch.tags].sort()) === JSON.stringify([...(base.tags ?? [])].sort())

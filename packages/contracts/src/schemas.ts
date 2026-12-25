@@ -153,6 +153,8 @@ export const noteResponseSchema = z
     customProperties: customPropertiesSchema.optional(),
     content: z.union([noteContentSchema, z.string()]).nullable(),
     contentCiphertext: z.string().optional(),
+    workspaceChange: z.object({ before: z.number().int(), after: z.number().int() }).optional(),
+    workspaceVersion: z.number().int().optional(),
     version: z.number(),
     createdAt: z.string(),
     updatedAt: z.string(),
@@ -165,7 +167,7 @@ export type NoteResponse = z.infer<typeof noteResponseSchema>;
 
 /** One row of GET /api/v1/tree. Boolean flags are asserted server-side; the
  *  schema describes the contract the client codes against. Protected notes
- *  carry `contentJson` (the ciphertext payload) instead of a decodable body. */
+ *  carry `protectedVersion` in metadata mode or `contentJson` in legacy responses. */
 export const treePlacementSchema = z
   .object({
     placementId: z.string(),
@@ -175,6 +177,7 @@ export const treePlacementSchema = z
     title: z.string(),
     type: z.enum(["text", "code"]),
     contentJson: z.string().optional(),
+    protectedVersion: z.number().optional(),
     isProtected: z.boolean().optional(),
     isTrashed: z.boolean().optional(),
     isArchived: z.boolean().optional(),

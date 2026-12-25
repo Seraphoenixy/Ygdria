@@ -61,6 +61,7 @@ describe("editor clipboard handling", () => {
     await act(async () => button!.click());
   }
 
+  // REQ-117
   it.each(['<meta charset="utf-8">', '<input value="lost">', "<p></p>", "<p>&nbsp;</p>"])(
     "falls back to available plain text when HTML has no usable content: %s",
     async (html) => {
@@ -72,6 +73,7 @@ describe("editor clipboard handling", () => {
     },
   );
 
+  // REQ-117
   it("keeps rich formatting, links and tables instead of replacing them with plain text", async () => {
     await mount();
     await paste({
@@ -84,12 +86,14 @@ describe("editor clipboard handling", () => {
     expect(editor.getText()).not.toContain("plain representation");
   });
 
+  // REQ-117
   it("pastes ordinary plain text without HTML", async () => {
     await mount();
     await paste({ text: "ordinary <literal> text" });
     expect(editor.getText()).toBe("ordinary <literal> text");
   });
 
+  // REQ-117
   it.each([true, false])(
     "does not let a bitmap representation swallow mixed text (has plain text=%s)",
     async (plain) => {
@@ -106,6 +110,7 @@ describe("editor clipboard handling", () => {
     },
   );
 
+  // REQ-117
   it("preserves plain text even when accompanied by an image and unusable HTML", async () => {
     const upload = vi.fn();
     await mount({ onUploadImage: upload });
@@ -114,6 +119,7 @@ describe("editor clipboard handling", () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  // REQ-117
   it("uses current clipboard and upload handlers after the workspace changes", async () => {
     const oldUpload = vi.fn();
     const oldRead = vi.fn().mockResolvedValue("old");
@@ -150,6 +156,7 @@ describe("editor clipboard handling", () => {
     expect(write).toHaveBeenCalledWith("![](/api/v1/attachments/new-image)");
   });
 
+  // REQ-117
   it("still uploads a standalone screenshot", async () => {
     const upload = vi.fn().mockResolvedValue("/api/v1/attachments/test-image");
     await mount({ onUploadImage: upload });
@@ -158,6 +165,7 @@ describe("editor clipboard handling", () => {
     expect(editor.getHTML()).toContain("test-image");
   });
 
+  // REQ-117
   it("reports screenshot upload failures without modifying existing content", async () => {
     const error = vi.fn();
     await mount({
@@ -170,6 +178,7 @@ describe("editor clipboard handling", () => {
     expect(editor.getJSON()).toEqual(before);
   });
 
+  // REQ-117
   it("uses literal text for Ctrl+Shift+V, including angle brackets and newlines", async () => {
     await mount({ readClipboardText: vi.fn().mockResolvedValue("<b>literal</b>\nnext") });
     await act(async () => {
@@ -180,6 +189,7 @@ describe("editor clipboard handling", () => {
     expect(editor.getHTML()).not.toContain("<b>");
   });
 
+  // REQ-117
   it("falls back from empty HTML in the context menu", async () => {
     await mount({
       readClipboardHtml: vi.fn().mockResolvedValue('<meta charset="utf-8">'),
@@ -189,6 +199,7 @@ describe("editor clipboard handling", () => {
     expect(editor.getText()).toBe("menu <literal>");
   });
 
+  // REQ-117
   it("keeps usable menu HTML without requiring a plain text read", async () => {
     const readText = vi.fn().mockRejectedValue(new Error("unavailable"));
     await mount({
@@ -200,6 +211,7 @@ describe("editor clipboard handling", () => {
     expect(readText).not.toHaveBeenCalled();
   });
 
+  // REQ-117
   it("falls back to text when menu HTML reading is denied", async () => {
     await mount({
       readClipboardHtml: vi.fn().mockRejectedValue(new Error("denied")),
@@ -209,6 +221,7 @@ describe("editor clipboard handling", () => {
     expect(editor.getText()).toBe("fallback");
   });
 
+  // REQ-022
   it("does not paste into a read-only editor", async () => {
     const read = vi.fn().mockResolvedValue("unexpected");
     await mount({ readOnly: true, readClipboardText: read });
@@ -220,6 +233,7 @@ describe("editor clipboard handling", () => {
     expect(editor.getText()).toBe("");
   });
 
+  // REQ-117
   it("reports a denied plain text clipboard read", async () => {
     const error = vi.fn();
     await mount({
@@ -233,6 +247,7 @@ describe("editor clipboard handling", () => {
     expect(editor.getText()).toBe("");
   });
 
+  // REQ-117
   it("does not intercept contextmenu after a touch pointerdown so native selection controls stay usable", async () => {
     await mount({
       content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Hello mobile" }] }] },
@@ -246,6 +261,7 @@ describe("editor clipboard handling", () => {
     expect(host.querySelector(".editor-context-menu")).toBeNull();
   });
 
+  // REQ-117
   it("falls back to writeClipboardText when context menu copy cannot use execCommand", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     const originalExecCommand = document.execCommand;

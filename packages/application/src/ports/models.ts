@@ -25,6 +25,7 @@ export type NoteRow = {
   is_protected: 0 | 1;
 };
 export type TreeRow = {
+  protectedVersion?: number | null;
   placementId: string;
   noteId: string;
   parentPlacementId: string | null;

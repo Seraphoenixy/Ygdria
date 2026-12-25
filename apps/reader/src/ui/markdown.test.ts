@@ -36,6 +36,7 @@ function codeBlocks(source: string) {
     }));
 }
 
+// 工程检查 文档缓存淘汰
 it("reuses an unchanged file and evicts the least recently read document", () => {
   const a = parseFile("a", "# First");
   const b = parseFile("b", "# Second");
@@ -48,11 +49,13 @@ it("reuses an unchanged file and evicts the least recently read document", () =>
   expect(parseFile("a", "# First")).not.toBe(a);
 });
 
+// 工程检查 文档缓存容量
 it("does not retain large Markdown files", () => {
   const source = "x".repeat(256 * 1024 + 1);
   expect(parseFile("large", source)).not.toBe(parseFile("large", source));
 });
 
+// REQ-080
 it("keeps a multiline README header in its aligned HTML paragraphs", async () => {
   const image = vi.fn().mockResolvedValue("data:image/png;base64,AA==");
   vi.stubGlobal("reader", { image });
@@ -110,6 +113,7 @@ it("keeps a multiline README header in its aligned HTML paragraphs", async () =>
   expect(editor.querySelector("h2")?.dataset.heading).toBe("features");
 });
 
+// REQ-136
 it("preserves literal code and nonbreaking spaces and limits inline images to Reader", async () => {
   const source = [
     '<p align="right">',
@@ -130,6 +134,7 @@ it("preserves literal code and nonbreaking spaces and limits inline images to Re
   ]);
 });
 
+// REQ-080、REQ-136
 it("reads exported typography without accepting document-defined layout or resource URLs", async () => {
   const html = richNodeToHtml(
     {
@@ -161,11 +166,13 @@ it("reads exported typography without accepting document-defined layout or resou
   );
 });
 
+// REQ-139
 it("keeps masked text out of anchors and resolves reference labels before slugging", async () => {
   await render("# [[note:id|Title]] <span data-ygdria-redacted>Secret</span>");
   expect(body.querySelector("h1")?.dataset.heading).toMatch(/^title-?$/);
 });
 
+// REQ-136
 it("preserves code whitespace and literal markup from Markdown and exported HTML", () => {
   const blocks = codeBlocks(
     [
@@ -183,6 +190,7 @@ it("preserves code whitespace and literal markup from Markdown and exported HTML
   ]);
 });
 
+// REQ-136
 it("keeps reference titles in a single table cell and preserves literal code", async () => {
   const source = "| A | B |\n|---|---|\n| [[note:abc|Title]] | Other |\n\n`[[note:abc|Title]]`";
   await render(source);
@@ -194,6 +202,7 @@ it("keeps reference titles in a single table cell and preserves literal code", a
   expect(body.querySelector("td a")).toBeNull();
 });
 
+// REQ-136
 it("matches the mixed and nested task groups in notes with read-only checkboxes", async () => {
   const source = "1. First\n2. [x] Done\n   - [ ] Nested\n3. Last";
   await render(source);
@@ -215,6 +224,7 @@ it("matches the mixed and nested task groups in notes with read-only checkboxes"
   ).toContain("Nested");
 });
 
+// REQ-061
 it("accepts a flowchart in a less fence and keeps ordinary Less and text blocks unchanged", () => {
   const graph = "flowchart TD\n    A[Start] --> B[Check]\n    B -->|Retry| A";
   const block = codeBlocks(["~~~less", graph, "~~~"].join("\n"))[0];
@@ -225,6 +235,7 @@ it("accepts a flowchart in a less fence and keeps ordinary Less and text blocks 
   expect(isDiagram("text", graph)).toBe(false);
 });
 
+// REQ-061、REQ-084
 it("renders headings, duplicate anchors, formulas, code and tables", async () => {
   const source = [
     "# A heading",
@@ -251,6 +262,7 @@ it("renders headings, duplicate anchors, formulas, code and tables", async () =>
   expect(blocks[0].language).toBe("mermaid");
 });
 
+// REQ-080
 it("preserves document links without enabling navigation or page-controlled styling", async () => {
   const image = vi.fn().mockResolvedValue("data:image/png;base64,AA==");
   vi.stubGlobal("reader", { image });
@@ -267,6 +279,7 @@ it("preserves document links without enabling navigation or page-controlled styl
   expect(body.querySelector("a[data-link]")?.getAttribute("href")).toBe("#");
 });
 
+// REQ-080
 it("retains local HTML anchors, disclosure content and keyboard labels", async () => {
   await render(
     '<details open><summary>Details</summary><h2 id="custom">Heading</h2><p align="center">Press <kbd>Ctrl</kbd></p></details>',
@@ -277,6 +290,7 @@ it("retains local HTML anchors, disclosure content and keyboard labels", async (
   expect(body.querySelector("kbd")?.textContent).toBe("Ctrl");
 });
 
+// REQ-136
 it("keeps Markdown index tables and links inside their disclosure", async () => {
   await render([
     "<details>",
@@ -298,6 +312,7 @@ it("keeps Markdown index tables and links inside their disclosure", async () => 
   expect(body.querySelector("h2")?.textContent).toBe("Next");
 });
 
+// REQ-080
 it("retains unmatched disclosure content and ignores closing tags in code", () => {
   const source = "<details><summary>A</summary>\n\n```html\n</details>\n```\n\nAfter";
   const nodes = parse(source).content as RichNode[];

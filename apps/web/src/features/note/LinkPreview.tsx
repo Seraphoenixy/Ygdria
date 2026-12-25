@@ -223,17 +223,22 @@ export function LinkPreview({
   const id = anchor?.dataset.noteId;
   const placement = id ? firstLive(id) : undefined;
   const missing = Boolean(id && byId.size && !placement);
-  const decrypted = useProtectedPreview(
-    session,
-    placement?.isProtected ? placement.contentJson : undefined,
-  );
+
   const preview = useQuery({
     queryKey: ["note", id, false],
     queryFn: () => client.getNote(id!),
-    enabled: Boolean(id && !missing && !placement?.isProtected),
+    enabled: Boolean(
+      id &&
+      !missing &&
+      (!placement?.isProtected || (session?.isUnlocked && !placement.contentJson)),
+    ),
     staleTime: 15_000,
     retry: false,
   });
+  const decrypted = useProtectedPreview(
+    session,
+    placement?.isProtected ? (placement.contentJson ?? preview.data?.contentCiphertext) : undefined,
+  );
 
   useLayoutEffect(() => {
     const card = panel.current;

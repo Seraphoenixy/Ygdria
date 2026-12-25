@@ -144,6 +144,7 @@ describe("TreePanel auto-collapse", () => {
     return { host, renderPanel };
   }
 
+  // REQ-054、REQ-116
   it("renders the tree once when a tab or tree refresh leaves the expanded paths unchanged", async () => {
     const tree = vi.spyOn(treeView, "NoteTree");
     const { host, renderPanel } = setup();
@@ -169,6 +170,7 @@ describe("TreePanel auto-collapse", () => {
     expect(tree.mock.calls.at(-1)![0].expanded.has("sub-a")).toBe(false);
   });
 
+  // REQ-116
   it("cancels pending auto-collapse when toggling a descendant inside the branch", async () => {
     const { host, renderPanel } = setup();
     const tabA: WorkspaceTab = { id: "tab-a", kind: "note", noteId: "leaf-a-note", placementId: "leaf-a", isTrashed: false };
@@ -201,6 +203,7 @@ describe("TreePanel auto-collapse", () => {
     expect(host.textContent).toContain("Leaf A");
   });
 
+  // REQ-116
   it("reclaims stale auto-expanded branches after threshold operations elsewhere", async () => {
     const { host, renderPanel } = setup();
     const tabA: WorkspaceTab = { id: "tab-a", kind: "note", noteId: "leaf-a-note", placementId: "leaf-a", isTrashed: false };

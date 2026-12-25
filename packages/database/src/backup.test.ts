@@ -37,6 +37,7 @@ afterEach(async () => {
 });
 
 describe("backup and restore", () => {
+  // 工程检查 离线备份校验与恢复
   it("备份读取指定库及相邻附件，源库缺失时不创建空库", { timeout: 30_000 }, async () => {
     const otherDir = join(testDir, "other");
     await mkdir(otherDir);
@@ -68,6 +69,7 @@ describe("backup and restore", () => {
     expect(existsSync(dbPath)).toBe(false);
   });
 
+  // 工程检查 离线备份校验与恢复
   it("creates a backup with manifest, database copy, and attachments", async () => {
     const { sqlite } = createDatabase(dbPath);
     applyMigrations(sqlite);
@@ -92,6 +94,7 @@ describe("backup and restore", () => {
     sqlite.close();
   });
 
+  // 工程检查 离线备份校验与恢复
   it("verifies a valid backup", async () => {
     const { sqlite } = createDatabase(dbPath);
     applyMigrations(sqlite);
@@ -108,6 +111,7 @@ describe("backup and restore", () => {
     sqlite.close();
   });
 
+  // 工程检查 离线备份校验与恢复
   it("detects a corrupted database in verification", async () => {
     const { sqlite } = createDatabase(dbPath);
     applyMigrations(sqlite);
@@ -124,6 +128,7 @@ describe("backup and restore", () => {
     expect(verification.errors.some((e) => e.includes("SHA-256 mismatch"))).toBe(true);
   });
 
+  // 工程检查 离线备份校验与恢复
   it("restores a backup to a new directory", async () => {
     const { sqlite } = createDatabase(dbPath);
     applyMigrations(sqlite);
@@ -149,6 +154,7 @@ describe("backup and restore", () => {
     restoredDb.close();
   });
 
+  // 工程检查 离线备份校验与恢复
   it("refuses to restore a corrupted backup", async () => {
     const { sqlite } = createDatabase(dbPath);
     applyMigrations(sqlite);
@@ -161,6 +167,7 @@ describe("backup and restore", () => {
     await expect(restoreBackup(result.path, join(testDir, "restore"))).rejects.toThrow();
   });
 
+  // 工程检查 离线备份校验与恢复
   it("lists backups sorted by creation time", async () => {
     const { sqlite } = createDatabase(dbPath);
     applyMigrations(sqlite);
@@ -179,6 +186,7 @@ describe("backup and restore", () => {
     sqlite.close();
   });
 
+  // 工程检查 离线备份校验与恢复
   it("handles backup with no attachments directory", async () => {
     // Remove the attachments directory.
     await rm(attachmentRoot, { recursive: true, force: true });

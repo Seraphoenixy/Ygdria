@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { App } from "./App";
 
+// REQ-116
 it("restores the search query, results, and scroll after opening a result", async () => {
   const searchTab = { id: "search", kind: "search" };
   window.history.replaceState(

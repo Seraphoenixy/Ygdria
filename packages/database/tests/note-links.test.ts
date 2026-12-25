@@ -1,4 +1,3 @@
-// REQ-015
 import { createNoteService, type NoteService } from "@ygdria/application";
 import { applyMigrations, createDatabase, notebook, RelationService } from "@ygdria/database";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -26,6 +25,7 @@ describe("note_links projection", () => {
         .all(noteId) as Array<{ targetNoteId: string }>
     ).map((row) => row.targetNoteId);
 
+  // REQ-033
   it("保护后不保留出链，解除后重建出链，转换为代码后清空出链", () => {
     const a = notes.create({ title: "A" });
     const b = notes.create({ title: "B" });
@@ -50,6 +50,7 @@ describe("note_links projection", () => {
     expect(linksOf(id)).toEqual([]);
   });
 
+  // REQ-002
   it("出链写入失败时保留原正文、版本、修订和变更日志", () => {
     const source = notes.create({ title: "source" });
     const target = notes.create({ title: "target" });
@@ -77,6 +78,7 @@ describe("note_links projection", () => {
     expect(notes.version()).toBe(version);
   });
 
+  // REQ-057
   it("日志登记失败时回滚密文和版本", () => {
     const { id } = notes.create({ title: "source" });
     const locked = notes.setProtected(id, { expectedVersion: notes.get(id)!.version, protected: true, contentCiphertext: "initial" });
@@ -89,6 +91,7 @@ describe("note_links projection", () => {
     expect(notes.get(id)).toMatchObject({ version: locked.version, contentCiphertext: "initial" });
   });
 
+  // REQ-015
   it("deduplicates targets but preserves individual masked backlink contexts in document order", () => {
     const target = notes.create({ title: "Target" });
     const ref = { type: "noteReference", attrs: { noteId: target.id, title: "Alias" } };
@@ -130,6 +133,7 @@ describe("note_links projection", () => {
     expect(relations.listRelations(target.id).backlinks).toEqual([]);
   });
 
+  // REQ-015
   it("projects body note references on create and keeps them current on update", () => {
     const target = notes.create({ title: "Target" }).id;
     const source = notes.create({
@@ -155,6 +159,7 @@ describe("note_links projection", () => {
     expect(relations.listRelations(target).backlinks).toEqual([]);
   });
 
+  // REQ-012、REQ-015、REQ-191
   it("cascades with the source note and filters dangling targets in the graph", () => {
     const target = notes.create({ title: "Target" }).id;
     const source = notes.create({
@@ -191,6 +196,7 @@ describe("note_links projection", () => {
     expect(linksOf(source)).toEqual([]);
   });
 
+  // REQ-015
   it("skips protected and code notes entirely", () => {
     const note = notes.create({ title: "Protected" });
     notes.setProtected(note.id, { expectedVersion: notes.get(note.id)!.version, protected: true, contentCiphertext: "enc" });
@@ -199,6 +205,7 @@ describe("note_links projection", () => {
     expect(linksOf(code.id)).toEqual([]);
   });
 
+  // REQ-023
   it("indexes linked text contiguously and indexes link URLs for search", () => {
     const created = notes.create({
       title: "Link Search",

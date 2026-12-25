@@ -127,6 +127,7 @@ function insertCleanupJob(
 // ---------------------------------------------------------------------------
 
 describe("migration v12 compatibility", () => {
+  // 工程检查 同步数据迁移
   it("adds the peer-activity and tombstone-boundary columns without dropping any", () => {
     const sqlite = freshDb();
     const cursorCols = (
@@ -146,6 +147,7 @@ describe("migration v12 compatibility", () => {
     );
   });
 
+  // REQ-100
   it("treats an upgraded row with no activity timestamp as active at its last advance", () => {
     const sqlite = freshDb();
     advanceCursor(sqlite, "legacy", 4);
@@ -160,6 +162,7 @@ describe("migration v12 compatibility", () => {
     expect(collectSyncMaintenanceStats(sqlite, { now: NOW }).peers.active).toBe(1);
   });
 
+  // REQ-106
   it("deletes every legacy tombstone without an age or acknowledgement gate", () => {
     const sqlite = freshDb();
     sqlite
@@ -179,6 +182,7 @@ describe("migration v12 compatibility", () => {
 // ---------------------------------------------------------------------------
 
 describe("peer activity and expiry", () => {
+  // REQ-100
   it("keeps an idle but reachable peer, so it never loses incremental sync", () => {
     const sqlite = freshDb();
     syncTo(sqlite, "desktop", 12, NOW - 200 * DAY);
@@ -191,6 +195,7 @@ describe("peer activity and expiry", () => {
     expect(getCursor(sqlite, "desktop")).toMatchObject({ lastAdvanceId: 12 });
   });
 
+  // REQ-100
   it("expires a silent peer and drops its cursor so it re-baselines from the snapshot", () => {
     const sqlite = freshDb();
     syncTo(sqlite, "abandoned", 7, NOW - 120 * DAY);
@@ -203,6 +208,7 @@ describe("peer activity and expiry", () => {
     expect(getCursor(sqlite, "abandoned")).toBeNull();
   });
 
+  // REQ-037
   it("never invents a cursor for an unknown peer", () => {
     const sqlite = freshDb();
 
@@ -211,6 +217,7 @@ describe("peer activity and expiry", () => {
     expect(listPeerCursors(sqlite)).toEqual([]);
   });
 
+  // REQ-037
   it("restores incremental sync when an expired peer comes back", () => {
     const sqlite = freshDb();
     seedChanges(sqlite, 5);
@@ -233,6 +240,7 @@ describe("peer activity and expiry", () => {
 // ---------------------------------------------------------------------------
 
 describe("change log pruning", () => {
+  // REQ-100
   it("prunes only what every peer has consumed", () => {
     const sqlite = freshDb();
     const ids = seedChanges(sqlite, 6);
@@ -246,6 +254,7 @@ describe("change log pruning", () => {
     expect(changeLogIds(sqlite)).toEqual(ids.slice(2));
   });
 
+  // REQ-100
   it("prunes nothing while no peer has ever synced", () => {
     const sqlite = freshDb();
     const ids = seedChanges(sqlite, 4);
@@ -255,6 +264,7 @@ describe("change log pruning", () => {
     expect(changeLogIds(sqlite)).toEqual(expect.arrayContaining(ids));
   });
 
+  // REQ-100
   it("keeps the whole log when the only peer is still at zero", () => {
     const sqlite = freshDb();
     const ids = seedChanges(sqlite, 3);
@@ -264,6 +274,7 @@ describe("change log pruning", () => {
     expect(changeLogIds(sqlite)).toEqual(expect.arrayContaining(ids));
   });
 
+  // REQ-100
   it("expires a laggard and prunes in one transaction, leaving no resumable gap", () => {
     const sqlite = freshDb();
     const ids = seedChanges(sqlite, 6);
@@ -280,6 +291,7 @@ describe("change log pruning", () => {
     expect(survivingMin).toBeGreaterThanOrEqual(changeLogIds(sqlite)[0] - 1);
   });
 
+  // REQ-100
   it("ignores inbound in:* cursors when computing activeSyncBoundary, pruning, and expiring peers", () => {
     const sqlite = freshDb();
     const ids = seedChanges(sqlite, 4);
@@ -301,6 +313,7 @@ describe("change log pruning", () => {
 // ---------------------------------------------------------------------------
 
 describe("immediate permanent deletion", () => {
+  // REQ-106
   it("clears the tombstone while retaining the deletion change-log row", () => {
     const sqlite = freshDb();
     const deleted = deleteSetting(sqlite, "theme");
@@ -320,6 +333,7 @@ describe("immediate permanent deletion", () => {
     ).toEqual(expect.objectContaining({ pruned: 1 }));
   });
 
+  // REQ-106
   it("clears legacy tombstones immediately during maintenance regardless of cursor age", () => {
     const sqlite = freshDb();
     syncTo(sqlite, "behind", 0, NOW);
@@ -336,6 +350,7 @@ describe("immediate permanent deletion", () => {
 });
 
 describe("storage cleanup job retention", () => {
+  // 工程检查 清理队列裁剪
   it("retires completed jobs past the audit window", () => {
     const sqlite = freshDb();
     insertCleanupJob(sqlite, { id: "j1", key: "attachments/a", completedAt: NOW - 60 * DAY });
@@ -346,6 +361,7 @@ describe("storage cleanup job retention", () => {
     expect(sqlite.prepare("SELECT COUNT(*) c FROM storage_cleanup_jobs").get()).toEqual({ c: 0 });
   });
 
+  // 工程检查 清理队列裁剪
   it("keeps completed jobs inside the audit window", () => {
     const sqlite = freshDb();
     insertCleanupJob(sqlite, { id: "j1", key: "attachments/a", completedAt: NOW - 5 * DAY });
@@ -355,6 +371,7 @@ describe("storage cleanup job retention", () => {
     ).toBe(0);
   });
 
+  // 工程检查 清理队列裁剪
   it("never removes pending or failing jobs, however old", () => {
     const sqlite = freshDb();
     insertCleanupJob(sqlite, { id: "pending", key: "attachments/p", createdAt: NOW - 900 * DAY });
@@ -377,6 +394,7 @@ describe("storage cleanup job retention", () => {
     ).toEqual({ c: 2 });
   });
 
+  // 工程检查 清理任务复用
   it("lets a re-orphaned storage key be enqueued again after its job is retired", () => {
     const sqlite = freshDb();
     insertCleanupJob(sqlite, { id: "j1", key: "attachments/a", completedAt: NOW - 60 * DAY });
@@ -397,6 +415,7 @@ describe("storage cleanup job retention", () => {
 // ---------------------------------------------------------------------------
 
 describe("runSyncDataMaintenance", () => {
+  // 工程检查 同步维护事务
   it("expires, prunes and retires in a single atomic pass", () => {
     const sqlite = freshDb();
     // Delete first, so the active peer's cursor ends up past the tombstone's
@@ -427,6 +446,7 @@ describe("runSyncDataMaintenance", () => {
     expect(sqlite.prepare("SELECT COUNT(*) c FROM storage_cleanup_jobs").get()).toEqual({ c: 1 });
   });
 
+  // 工程检查 同步维护幂等
   it("is idempotent — a second pass changes nothing", () => {
     const sqlite = freshDb();
     const ids = seedChanges(sqlite, 5);
@@ -444,6 +464,7 @@ describe("runSyncDataMaintenance", () => {
     });
   });
 
+  // 工程检查 同步维护回滚
   it("participates in an outer transaction instead of opening its own", () => {
     const sqlite = freshDb();
     const ids = seedChanges(sqlite, 4);
@@ -459,6 +480,7 @@ describe("runSyncDataMaintenance", () => {
 });
 
 describe("collectSyncMaintenanceStats", () => {
+  // REQ-107
   it("reports retention state without mutating anything", () => {
     const sqlite = freshDb();
     const ids = seedChanges(sqlite, 10);
@@ -490,6 +512,7 @@ describe("collectSyncMaintenanceStats", () => {
 
   // Seeding 50k rows (the warn threshold itself) is CPU-bound and legitimately
   // slower than the default 5s budget when the whole workspace tests in parallel.
+  // REQ-107
   it("warns about an unacknowledged backlog instead of deleting it", () => {
     const sqlite = freshDb();
     seedChanges(sqlite, SYNC_CHANGE_LOG_WARN_ROWS);
@@ -506,6 +529,7 @@ describe("collectSyncMaintenanceStats", () => {
     expect(stats.changeLog.prunableRows).toBe(1);
   }, 30_000);
 
+  // REQ-107
   it("flags a pending cleanup backlog", () => {
     const sqlite = freshDb();
     sqlite.transaction(() => {
@@ -518,6 +542,7 @@ describe("collectSyncMaintenanceStats", () => {
     );
   });
 
+  // REQ-107
   it("reports a healthy database with no warnings", () => {
     const sqlite = freshDb();
     const ids = seedChanges(sqlite, 3);
@@ -526,6 +551,7 @@ describe("collectSyncMaintenanceStats", () => {
     expect(collectSyncMaintenanceStats(sqlite, { now: NOW }).warnings).toEqual([]);
   });
 
+  // REQ-106、REQ-107
   it("counts gated peers without retaining a tombstone", () => {
     const sqlite = freshDb();
     const tombstone = deleteSetting(sqlite, "theme", NOW - 900 * DAY);
@@ -549,6 +575,7 @@ describe("collectSyncMaintenanceStats", () => {
     });
   });
 
+  // REQ-106
   it("does not hold a tombstone for an unacknowledged peer", () => {
     const sqlite = freshDb();
     const tombstone = deleteSetting(sqlite, "theme", NOW - 900 * DAY);
@@ -569,6 +596,7 @@ describe("collectSyncMaintenanceStats", () => {
     expect(tombstoneCount(sqlite)).toBe(0);
   });
 
+  // 工程检查 同步维护预检
   it("promises exactly what a maintenance pass would actually delete", () => {
     const sqlite = freshDb();
     const tombstone = deleteSetting(sqlite, "theme", NOW - 900 * DAY);
@@ -616,6 +644,7 @@ function downgradeToV11(sqlite: Database.Database) {
 }
 
 describe("upgrading a v11 database", () => {
+  // 工程检查 同步数据迁移
   it("adds the new sync metadata without losing cursors, tombstones or content", () => {
     const sqlite = freshDb();
     const ids = seedChanges(sqlite, 10);
@@ -661,6 +690,7 @@ describe("upgrading a v11 database", () => {
     expect(countRebaselineRequired(sqlite)).toBe(0);
   });
 
+  // REQ-106
   it("does not recreate permanent-deletion tombstone triggers", () => {
     const sqlite = freshDb();
     seedChanges(sqlite, 4);
@@ -679,6 +709,7 @@ describe("upgrading a v11 database", () => {
     ).toEqual([]);
   });
 
+  // 工程检查 同步数据迁移
   it("is idempotent — re-running the upgrade changes nothing", () => {
     const sqlite = freshDb();
     downgradeToV11(sqlite);

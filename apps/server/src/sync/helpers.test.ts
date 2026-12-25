@@ -18,6 +18,7 @@ import {
 import { fullSnapshotChanges, resolveChangeEntities, syncWriter } from "@ygdria/database/sync";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+// 工程检查 同步事务回滚
 it("登记对端归属失败时回滚已接纳的对象", () => {
   const source = freshDb(),
     target = freshDb();
@@ -52,6 +53,7 @@ describe("sync attachment references", () => {
   const TEXT_ID = "22222222-2222-2222-2222-222222222222";
   const CODE_ID = "33333333-3333-3333-3333-333333333333";
 
+  // REQ-210
   it("returns the same attachment references when sync omits note payloads", () => {
     const db = freshDb();
     try {
@@ -84,6 +86,7 @@ describe("sync attachment references", () => {
     }
   });
 
+  // REQ-027
   it("only recognizes attachment URLs from image nodes", () => {
     const document = {
       type: "doc",
@@ -139,6 +142,7 @@ function sync(
 }
 
 describe("cross-device purge propagation", () => {
+  // REQ-007
   it("uses one calendar day when two desktops create it before syncing", () => {
     const peerA = freshDb();
     const peerB = freshDb();
@@ -161,6 +165,7 @@ describe("cross-device purge propagation", () => {
     }
   });
 
+  // REQ-087
   it("treats a repeated latest note snapshot as an idempotent sync retry", () => {
     const peerA = freshDb();
     const peerB = freshDb();
@@ -192,6 +197,7 @@ describe("cross-device purge propagation", () => {
     ).toBe("Saved");
   });
 
+  // REQ-051
   it("only reports older note snapshots that differ in user-visible state", () => {
     const source = freshDb();
     const destination = freshDb();
@@ -229,6 +235,7 @@ describe("cross-device purge propagation", () => {
     ).toMatchObject([{ entityId: note.id, localVersion: 9 }]);
   });
 
+  // REQ-106、REQ-191
   it("hard-deletes a locally-trashed note when the peer purges its trash", () => {
     const peerA = freshDb();
     const peerB = freshDb();
@@ -262,6 +269,7 @@ describe("cross-device purge propagation", () => {
     ).toBeUndefined();
   });
 
+  // REQ-106
   it("keeps an active (restored) note recoverable instead of hard-deleting on a peer deletion", () => {
     const peerA = freshDb();
     const peerB = freshDb();
@@ -289,6 +297,7 @@ describe("cross-device purge propagation", () => {
     expect(row.deletedAt).not.toBeNull();
   });
 
+  // REQ-106
   it("removes the trashed note's former tree positions on the peer", () => {
     const peerA = freshDb();
     const peerB = freshDb();
@@ -330,6 +339,7 @@ describe("cross-device purge propagation", () => {
     ).toBeDefined();
   });
 
+  // REQ-106
   it("restores a trashed note on the peer without leaving stale placements", () => {
     const peerA = freshDb();
     const peerB = freshDb();
@@ -365,6 +375,7 @@ describe("cross-device purge propagation", () => {
 });
 
 describe("atomic sibling-order sync", () => {
+  // REQ-087
   it("moves placements to a different parent on the peer", () => {
     const peerA = freshDb();
     const peerB = freshDb();
@@ -399,6 +410,7 @@ describe("atomic sibling-order sync", () => {
     ]);
   });
 
+  // REQ-087
   it("converges every sibling after a desktop-style reorder", () => {
     const peerA = freshDb();
     const peerB = freshDb();
@@ -443,6 +455,7 @@ describe("cross-device attachment deletion", () => {
       .run(id, "file.txt", "text/plain", 4, storageKey, `sha256:${id}`, Date.now());
   }
 
+  // REQ-190
   it("drops an unreferenced attachment on the peer when an explicit deletion is synced", () => {
     const peerB = freshDb();
     insertAttachment(peerB, ORPHAN_ID, "attachments/orphan");
@@ -469,6 +482,7 @@ describe("cross-device attachment deletion", () => {
     ).toBeUndefined();
   });
 
+  // REQ-190
   it("queues attachment cleanup when a snapshot permanently deletes a trashed note", () => {
     const peer = freshDb();
     try {
@@ -511,6 +525,7 @@ describe("cross-device attachment deletion", () => {
     }
   });
 
+  // REQ-190
   it("retains a still-referenced attachment despite a peer deletion change", () => {
     const peerB = freshDb();
     const notesB = createNoteService(notebook(peerB.sqlite));
@@ -547,6 +562,7 @@ describe("cross-device attachment deletion", () => {
 });
 
 describe("cross-device body links", () => {
+  // REQ-015
   it("rebuilds backlinks from synced documents and ignores legacy relation events", () => {
     const peerA = freshDb();
     const peerB = freshDb();
@@ -619,6 +635,7 @@ describe("soft-deleted note sync", () => {
     ).toHaveLength(0);
   };
 
+  // REQ-106
   it("transfers a note first seen in trash and keeps repeated delivery recoverable", () => {
     const a = freshDb();
     const b = freshDb();
@@ -633,6 +650,7 @@ describe("soft-deleted note sync", () => {
     assertTrash(b, note.id);
   });
 
+  // REQ-106
   it("includes trash in a pruned-log snapshot and reconciles an existing active copy", () => {
     const a = freshDb();
     const b = freshDb();
@@ -651,6 +669,7 @@ describe("soft-deleted note sync", () => {
     }
   });
 
+  // REQ-106
   it("does not replace a newer local restore with an older trash state", () => {
     const a = freshDb();
     const b = freshDb();
@@ -672,6 +691,7 @@ describe("LWW clock arbitration", () => {
     vi.useRealTimers();
   });
 
+  // REQ-006
   it("never merges system notes or reports them as conflicts", () => {
     const source = freshDb();
     const target = freshDb();
@@ -700,6 +720,7 @@ describe("LWW clock arbitration", () => {
     ).toEqual({ title: "Root" });
   });
 
+  // 工程检查 复制时钟上限
   it("caps incoming records that claim to be from the future", () => {
     const a = freshDb();
     const b = freshDb();
@@ -753,6 +774,7 @@ describe("LWW clock arbitration", () => {
 });
 
 describe("incremental tree dependencies", () => {
+  // REQ-038
   it("syncs a child moved into a new folder whose latest change was reordered later", () => {
     const source = freshDb(),
       target = freshDb();
@@ -787,6 +809,7 @@ describe("incremental tree dependencies", () => {
     }
   });
 
+  // REQ-087
   it("applies a newer server snapshot onto an existing client without triggering system-placement move aborts", () => {
     const server = freshDb();
     const client = freshDb();

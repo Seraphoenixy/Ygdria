@@ -5,6 +5,7 @@ import { buildApp } from "./host/index.js";
 const url = "/api/v1/maintenance/health-check";
 const statusUrl = "/api/v1/maintenance/status";
 
+// REQ-025、REQ-039、REQ-107、REQ-112
 it("uses the maintenance mutex and checks rich text and raw code without changing notes", async () => {
   const app = buildApp({ databaseUrl: ":memory:", maintenanceIntervalMs: 0 });
   try {
@@ -65,6 +66,7 @@ it("uses the maintenance mutex and checks rich text and raw code without changin
   }
 });
 
+// REQ-148
 it("requires local API authorization for both the check and the report", async () => {
   const app = buildApp({ databaseUrl: ":memory:", localToken: "test" });
   try {

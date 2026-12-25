@@ -5,11 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig, parseIni } from "./config.js";
 
+// REQ-042
 test("defaults to loopback without tokens or write settings", () => {
   assert.deepEqual(loadConfig({ YGDRIA_CONFIG_FILE: join(tmpdir(), "ygdria-no-config.ini") }), {
     baseUrl: "http://127.0.0.1:4318",
   });
 });
+// 工程检查 本机工具连接配置
 test("reads an optional URL and ignores retired credential settings", () => {
   const dir = mkdtempSync(join(tmpdir(), "ygdria-config-"));
   const file = join(dir, "config.ini");
@@ -26,6 +28,7 @@ test("reads an optional URL and ignores retired credential settings", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+// 工程检查 本机工具连接配置
 test("rejects remote hosts and non-origin URLs", () => {
   for (const url of [
     "https://example.com",

@@ -1,10 +1,10 @@
 import { notebook } from "@ygdria/database";
-// REQ-033 REQ-034
 import { createNoteService } from "@ygdria/application";
 import { applyMigrations, createDatabase, decodeStoredContent } from "@ygdria/database";
 import { describe, expect, it } from "vitest";
 
 describe("protected notes", () => {
+  // REQ-033
   it("stores ciphertext, clears plaintext projections, and excludes search and history", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -64,6 +64,7 @@ describe("protected notes", () => {
     );
   });
 
+  // REQ-033、REQ-057
   it("disabling protection stores plaintext and rebuilds FTS", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -97,6 +98,7 @@ describe("protected notes", () => {
     expect(notes.search("now visible")[0].title).toBe("Revealed");
   });
 
+  // REQ-023
   it("finds Chinese text occurring within a continuous Han string", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -114,6 +116,7 @@ describe("protected notes", () => {
     );
   });
 
+  // REQ-019
   it("stores code notes as raw source rather than a rich-text document", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -132,6 +135,7 @@ describe("protected notes", () => {
     });
   });
 
+  // REQ-004
   it("preserves source, language and tags on conversion and saves both original revisions", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -168,6 +172,7 @@ describe("protected notes", () => {
     ]);
   });
 
+  // REQ-004、REQ-019
   it("converts adjacent formatted text and hard breaks to source lines", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -194,6 +199,7 @@ describe("protected notes", () => {
     expect(code.content).toBe("ab\nc\nd");
   });
 
+  // REQ-023
   it("combines Han substring matching with ranked FTS terms", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -224,6 +230,7 @@ describe("protected notes", () => {
     expect(notes.search("学")).toEqual([]);
   });
 
+  // REQ-033
   it("rebuildSearchIndex skips protected notes (undo path safety)", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -258,6 +265,7 @@ describe("protected notes", () => {
     expect(ftsCount).toBe(0);
   });
 
+  // REQ-088
   it("ETAPI content and putContent reject protected notes", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -270,6 +278,7 @@ describe("protected notes", () => {
     expect(() => notes.putContent(note.id, "# test", "markdown", 2)).toThrow(/protected/);
   });
 
+  // REQ-008
   it("protected notes cannot be archived", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -280,6 +289,7 @@ describe("protected notes", () => {
     expect(() => notes.archiveNote(note.id, true)).toThrow(/Protected notes cannot be archived/);
   });
 
+  // REQ-009
   it("protected notes are excluded from archived list", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -300,4 +310,31 @@ describe("protected notes", () => {
     expect(archived.some((n: any) => n.id === normalNote.id)).toBe(true);
     expect(archived.some((n: any) => n.id === protectedNote.id)).toBe(false);
   });
+});
+
+// REQ-034、REQ-054
+it("目录元数据与密文大小无关，旧版目录仍提供密文", () => {
+  const { sqlite } = createDatabase(":memory:");
+  try {
+    applyMigrations(sqlite);
+    const notes = createNoteService(notebook(sqlite));
+    const note = notes.create({ title: "private" });
+    const contentCiphertext = "x".repeat(256 * 1024);
+    notes.setProtected(note.id, {
+      expectedVersion: note.version,
+      protected: true,
+      contentCiphertext,
+    });
+    const compact = notes.versionedTree(true);
+    expect(JSON.stringify(compact).length).toBeLessThan(4096);
+    expect(compact.items.find((item) => item.noteId === note.id)).toMatchObject({
+      protectedVersion: notes.get(note.id)!.version,
+      title: "",
+    });
+    expect(notes.versionedTree().items.find((item) => item.noteId === note.id)).toMatchObject({
+      contentJson: contentCiphertext,
+    });
+  } finally {
+    sqlite.close();
+  }
 });

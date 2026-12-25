@@ -6,6 +6,7 @@ import { act } from "react";
 import { it, expect, vi } from "vitest";
 import { ChildNoteList } from "./ChildNoteList";
 
+// REQ-123、REQ-168
 it("only requests newly expanded notes and shares cached content across placements", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const client = new YgdriaClient();

@@ -122,7 +122,7 @@ const createParser = () => new Marked({
       level: "inline",
       start: (src) => src.indexOf("[[note:"),
       tokenizer(src) {
-        const match = /^(!?)\[\[note:([^|\]]+)(?:\|([^\]]+))?\]\]/.exec(src);
+        const match = /^(!?)\[\[note:([^|\]]+)(?:\|([^\]]*))?\]\]/.exec(src);
         if (match)
           return {
             type: "ygdriaReference",
@@ -444,12 +444,41 @@ function codeSpan(value: string): string {
 }
 
 export function tiptapToMarkdown(document: NoteContent): { markdown: string; warnings: string[] } {
+  return renderMarkdown(document, "exchange");
+}
+
+/** 差异视图按显示行比较，结果不用于写回正文。 */
+export function tiptapToDiffLines(document: NoteContent): string[] {
+  return renderMarkdown(document, "diff")
+    .markdown.trimEnd()
+    .split("\n")
+    .map((line) => (line === "<p></p>" ? "" : line.trimEnd()));
+}
+
+function renderMarkdown(document: NoteContent, mode: "exchange" | "diff") {
   const warnings: string[] = [];
-  const html = (node: RichNode) => richNodeToHtml(node, warnings);
+  const html = (node: RichNode) => {
+    const value = richNodeToHtml(node, warnings);
+    // 只处理转换器生成的标签。围栏代码和行内代码中的字面量保持原样。
+    return mode === "diff" ? value.replaceAll("<br>", "\n") : value;
+  };
+  // Markdown 解析器会对非 ASCII 地址编码，并解释反斜杠转义与字符实体。
+  const entity = /&(?:#\d+|#x[\da-f]+|[a-z]\w*);/i;
+  const needsHtmlUrl = (url: string, title?: string) =>
+    /[^\x21-\x7e]|[\\<>|"^{}`[\]]/.test(url) ||
+    entity.test(url) ||
+    (title != null && (entity.test(title) || /[\r\n|]/.test(title)));
+  const ambiguousFormula = (formula: string) =>
+    !formula || formula.trim() !== formula || /[\r\n$]/.test(formula);
+  const ambiguousFootnote = (id: string) => !id || id.trim() !== id || /[\]\r\n|]/.test(id);
   const needsHtml = (node: RichNode): boolean => {
-    if (node.attrs?.textAlign && node.attrs.textAlign !== "left") return true;
+    if (node.attrs?.textAlign) return true;
+    if (node.type === "footnoteRef") return ambiguousFootnote(node.attrs?.id ?? "1");
+    if (node.type === "mathInline") return ambiguousFormula(node.attrs?.formula ?? "");
+    if (node.type === "hardBreak") return mode === "exchange";
+    if (node.type === "image") return true;
     if (
-      ["paragraph", "heading"].includes(node.type) &&
+      ["paragraph", "heading", "footnoteDef"].includes(node.type) &&
       (!node.content?.length ||
         /^\s/.test(node.content[0]?.text ?? "") ||
         /\s$/.test(node.content.at(-1)?.text ?? ""))
@@ -463,7 +492,7 @@ export function tiptapToMarkdown(document: NoteContent): { markdown: string; war
         marks.some(
           (m) =>
             (m.type === "link" &&
-              (/[\s<>]/.test(m.attrs?.href ?? "") ||
+              (needsHtmlUrl(m.attrs?.href ?? "", m.attrs?.title) ||
                 Boolean(m.attrs?.target) ||
                 Boolean(m.attrs?.rel))) ||
             (m.type === "code" && /\n/.test(node.text ?? "")),
@@ -475,22 +504,50 @@ export function tiptapToMarkdown(document: NoteContent): { markdown: string; war
     const children = node.content ?? [];
     return children.some(
       (child, i) =>
+        (node.type === "paragraph" && child.type === "paragraph") ||
         needsHtml(child) ||
-        (child.marks?.some((mark) => mark.type === "bold" || mark.type === "italic") &&
-          /[\p{P}\p{S}]$/u.test(child.text ?? "") &&
-          /^[\p{L}\p{N}]/u.test(children[i + 1]?.text ?? "")) ||
+        (child.type === "mathInline" && children[i + 1]?.type === "mathInline") ||
+        (child.marks?.some((mark) => ["bold", "italic", "strike"].includes(mark.type)) &&
+          ((/[\p{P}\p{S}]$/u.test(child.text ?? "") &&
+            /^[\p{L}\p{N}]/u.test(children[i + 1]?.text ?? "")) ||
+            (/^[\p{P}\p{S}]/u.test(child.text ?? "") &&
+              /[\p{L}\p{N}]$/u.test(children[i - 1]?.text ?? "")))) ||
         (i > 0 && Boolean(child.marks?.length) && Boolean(children[i - 1].marks?.length)),
     );
   };
   const quoteTitle = (title: unknown) =>
     title == null ? "" : ` "${String(title).replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
   const destination = (src: string) => (src.includes("(") || src.includes(")") ? `<${src}>` : src);
+  // 相邻的同类列表或引用用空行分隔时会被合并，后一个块保留独立的 HTML 边界。
+  const renderBlocks = (blocks: RichNode[]): string =>
+    blocks
+      .map((block, index) => {
+        if (
+          block.type === blocks[index - 1]?.type &&
+          ["bulletList", "orderedList", "taskList", "blockquote"].includes(block.type)
+        )
+          return html(block) + "\n\n";
+        // 旧版孤立行内节点占用独立段落，避免与下一块粘连。
+        if (
+          ["text", "mathInline", "noteReference", "footnoteRef", "hardBreak"].includes(block.type)
+        )
+          return render({ type: "paragraph", content: [block] });
+        return render(block);
+      })
+      .join("");
   const render = (node: RichNode): string => {
     const children = node.content ?? [];
     const kids = () => children.map(render).join("");
     switch (node.type) {
       case "doc":
-        return kids();
+        if (
+          children.length === 1 &&
+          children[0].type === "paragraph" &&
+          !children[0].content?.length &&
+          !children[0].attrs?.textAlign
+        )
+          return "";
+        return renderBlocks(children);
       case "paragraph":
       case "heading": {
         if (needsHtml(node)) return html(node) + "\n\n";
@@ -511,8 +568,6 @@ export function tiptapToMarkdown(document: NoteContent): { markdown: string; war
         if (mark.type === "strike") return `~~${value}~~`;
         if (mark.type === "link") {
           const href = String(mark.attrs?.href ?? "");
-          // Encoding a URL here would change it on reimport; HTML is lossless.
-          if (/[\s<>]/.test(href)) return html(node);
           return `[${value}](${destination(href)}${quoteTitle(mark.attrs?.title)})`;
         }
         return html(node);
@@ -523,7 +578,7 @@ export function tiptapToMarkdown(document: NoteContent): { markdown: string; war
         return "***\n\n";
       case "blockquote":
         return (
-          kids()
+          renderBlocks(children)
             .trimEnd()
             .split("\n")
             .map((line) => `> ${line}`)
@@ -531,7 +586,11 @@ export function tiptapToMarkdown(document: NoteContent): { markdown: string; war
         );
       case "codeBlock": {
         const code = children.map((child) => child.text ?? "").join("");
-        if (/\n$|\r/.test(code) || /[\s`]/.test(node.attrs?.language ?? ""))
+        if (
+          /\n$|\r/.test(code) ||
+          node.attrs?.language === "" ||
+          /[\s`]/.test(node.attrs?.language ?? "")
+        )
           return html(node) + "\n\n";
         const fence = "`".repeat(
           Math.max(2, ...Array.from(code.matchAll(/`+/g), (m) => m[0].length)) + 1,
@@ -539,7 +598,8 @@ export function tiptapToMarkdown(document: NoteContent): { markdown: string; war
         return `${fence}${node.attrs?.language || ""}\n${code}\n${fence}\n\n`;
       }
       case "orderedList":
-        if (orderedListType(node.attrs?.type)) return html(node) + "\n\n";
+        if (orderedListType(node.attrs?.type) || !/^\d{1,9}$/.test(String(node.attrs?.start ?? 1)))
+          return html(node) + "\n\n";
       case "bulletList":
       case "taskList":
         return (
@@ -552,8 +612,11 @@ export function tiptapToMarkdown(document: NoteContent): { markdown: string; war
                     ? `- [${item.attrs?.checked ? "x" : " "}] `
                     : "- ";
               // 早期文档可能直接在列表下保存文本节点。
+              const blocks = item.content ?? [];
               const content = (
-                item.type === "text" ? render(item) : (item.content ?? []).map(render).join("")
+                item.type === "text"
+                  ? render(item)
+                  : (blocks[0]?.type === "paragraph" ? "" : "<p></p>\n\n") + renderBlocks(blocks)
               ).trimEnd();
               const lines = content.split("\n");
               const indent = node.type === "orderedList" ? marker.length : 2;
@@ -576,16 +639,21 @@ export function tiptapToMarkdown(document: NoteContent): { markdown: string; war
       }
       case "image": {
         const { src = "", alt = "", title, width, height } = node.attrs ?? {};
-        if (width || height || /[\s<>]/.test(src)) return html(node) + "\n\n";
+        if (width || height || needsHtmlUrl(src, title)) return html(node) + "\n\n";
         return `![${escapeMarkdown(alt)}](${destination(src)}${quoteTitle(title)})\n\n`;
       }
       case "mathInline":
         return `$${node.attrs?.formula ?? ""}$`;
-      case "mathBlock":
-        return `$$\n${node.attrs?.formula ?? ""}\n$$\n\n`;
+      case "mathBlock": {
+        const formula = node.attrs?.formula ?? "";
+        if (formula.trim() !== formula || /\r|^\$\$[ \t]*$/m.test(formula))
+          return html(node) + "\n\n";
+        return `$$\n${formula}\n$$\n\n`;
+      }
       case "footnoteRef":
         return `[^${node.attrs?.id ?? "1"}]`;
       case "footnoteDef":
+        if (needsHtml(node) || ambiguousFootnote(node.attrs?.id ?? "1")) return html(node) + "\n\n";
         return `[^${node.attrs?.id ?? "1"}]: ${kids()}\n\n`;
       case "table": {
         const rows = children;
@@ -605,7 +673,7 @@ export function tiptapToMarkdown(document: NoteContent): { markdown: string; war
                 needsHtml(cell) ||
                 cell.content?.[0]?.content?.some(
                   (n) =>
-                    n.type === "hardBreak" ||
+                    (n.type === "mathInline" && n.attrs?.formula?.includes("|")) ||
                     (n.marks?.some((m) => m.type === "code") && n.text?.includes("|")),
                 ),
             ),

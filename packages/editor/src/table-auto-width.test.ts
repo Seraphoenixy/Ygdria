@@ -28,6 +28,7 @@ const uncapped = {
 const total = (widths: number[]) => widths.reduce((sum, width) => sum + width, 0);
 
 describe("computeColumnWidths", () => {
+  // REQ-020
   it("reserves the last fractional pixel of a short column when other columns wrap", () => {
     const cells = [600, 61.37, 600].map((width, column) => ({ column, colspan: 1, width }));
     const widths = computeColumnWidths(3, cells, 800);
@@ -35,6 +36,7 @@ describe("computeColumnWidths", () => {
     expect(total(widths)).toBe(800);
   });
 
+  // REQ-020
   it("keeps preferred widths when they fit", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 200 },
@@ -43,6 +45,7 @@ describe("computeColumnWidths", () => {
     expect(computeColumnWidths(2, cells, 700, uncapped)).toEqual([220, 320]);
   });
 
+  // REQ-020
   it("keeps a short table narrow instead of stretching it to the container", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 40 },
@@ -51,6 +54,7 @@ describe("computeColumnWidths", () => {
     expect(computeColumnWidths(2, cells, 900, uncapped)).toEqual([60, 60]);
   });
 
+  // REQ-020
   it("gives a short column its minimum and the rest to the long one", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 40 },
@@ -62,6 +66,7 @@ describe("computeColumnWidths", () => {
     expect(total(widths)).toBe(600);
   });
 
+  // REQ-020
   it("gives more space to longer content when columns overflow", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 100 },
@@ -75,6 +80,7 @@ describe("computeColumnWidths", () => {
     expect(widths.every((width) => width >= 60)).toBe(true);
   });
 
+  // REQ-020
   it("shares space across populated columns when long labels precede empty cells", () => {
     const row = (...widths: number[]): CellMeasure[] =>
       widths.map((width, column) => ({ column, colspan: 1, width }));
@@ -103,6 +109,7 @@ describe("computeColumnWidths", () => {
     expect(computeColumnWidths(5, cells, 2000)).toEqual([723, 84, 673, 349, 97]);
   });
 
+  // REQ-020
   it("redistributes width when empty cells are filled without changing the widest cell", () => {
     const cells = Array.from({ length: 10 }, (_, index) => [
       { column: 0, colspan: 1, width: 500 },
@@ -114,11 +121,13 @@ describe("computeColumnWidths", () => {
     expect(computeColumnWidths(2, filled, 500, uncapped)).toEqual([250, 250]);
   });
 
+  // REQ-137、REQ-150
   it("shares the width of overflowing merged content across its columns", () => {
     const cells = [{ column: 0, colspan: 2, width: 1000 }];
     expect(computeColumnWidths(2, cells, 500, uncapped)).toEqual([250, 250]);
   });
 
+  // REQ-020
   it("widens a merged cell's columns when the merged content does not fit", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 2, width: 400 },
@@ -130,6 +139,7 @@ describe("computeColumnWidths", () => {
     expect(widths[0]).toBeCloseTo(widths[1], 0);
   });
 
+  // REQ-020
   it("caps a single column at the ratio of the container", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 4000 },
@@ -145,6 +155,7 @@ describe("computeColumnWidths", () => {
     expect(widths[1]).toBe(100);
   });
 
+  // REQ-020
   it("lets a single-column table use the whole container", () => {
     const widths = computeColumnWidths(1, [{ column: 0, colspan: 1, width: 4000 }], 800, {
       minColumnWidth: 60,
@@ -155,6 +166,7 @@ describe("computeColumnWidths", () => {
     expect(widths[0]).toBe(800);
   });
 
+  // REQ-020
   it("returns minimum widths when the container cannot hold them", () => {
     const cells: CellMeasure[] = Array.from({ length: 12 }, (_, column) => ({
       column,
@@ -165,10 +177,12 @@ describe("computeColumnWidths", () => {
     expect(widths).toEqual(new Array(12).fill(60));
   });
 
+  // REQ-020
   it("fills the container for a table without text", () => {
     expect(computeColumnWidths(3, [], 600, uncapped)).toEqual([200, 200, 200]);
   });
 
+  // REQ-020
   it("returns whole pixels that add up exactly", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 71 },
@@ -180,6 +194,7 @@ describe("computeColumnWidths", () => {
     expect(total(widths)).toBe(400);
   });
 
+  // REQ-020
   it("is idempotent", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 120 },
@@ -195,12 +210,14 @@ describe("computeColumnWidths", () => {
     expect(second).toEqual(first);
   });
 
+  // REQ-020
   it("falls back to the content widths when no width is available", () => {
     expect(computeColumnWidths(2, [{ column: 0, colspan: 1, width: 100 }], 0, uncapped)).toEqual([
       120, 60,
     ]);
   });
 
+  // REQ-020
   it("does not cap a column below its content while the table still fits", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 600 },
@@ -217,6 +234,7 @@ describe("computeColumnWidths", () => {
     expect(widths).toEqual([620, 100]);
   });
 
+  // REQ-020
   it("applies the cap once the preferred widths overflow", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 600 },
@@ -233,6 +251,7 @@ describe("computeColumnWidths", () => {
     expect(total(widths)).toBe(900);
   });
 
+  // REQ-020
   it("rounds a column up rather than a fraction below its content", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 100.4 },
@@ -243,6 +262,7 @@ describe("computeColumnWidths", () => {
     expect(widths.every((width) => width >= 100.4)).toBe(true);
   });
 
+  // REQ-020
   it("keeps the total inside the container when rounding up would overflow", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 133.3 },
@@ -254,6 +274,7 @@ describe("computeColumnWidths", () => {
     expect(total(widths)).toBe(400);
   });
 
+  // REQ-020
   it("uses each cell's own padding instead of the shared default", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 100, padding: 40 },
@@ -262,6 +283,7 @@ describe("computeColumnWidths", () => {
     expect(computeColumnWidths(2, cells, 900, uncapped)).toEqual([140, 112]);
   });
 
+  // REQ-020
   it("gives narrow columns their full width before widening a wide one", () => {
     const cells: CellMeasure[] = [
       { column: 0, colspan: 1, width: 900 },
@@ -276,6 +298,7 @@ describe("computeColumnWidths", () => {
     expect(total(widths)).toBe(400);
   });
 
+  // REQ-020
   it("does not starve a single-row narrow column when wide columns have many rows", () => {
     const cells: CellMeasure[] = [
       { column: 1, colspan: 1, width: 90.2 },
@@ -291,10 +314,12 @@ describe("computeColumnWidths", () => {
 });
 
 describe("sampleRowIndices", () => {
+  // REQ-020
   it("returns every row for a small table", () => {
     expect(sampleRowIndices(3)).toEqual([0, 1, 2]);
   });
 
+  // REQ-020
   it("bounds the sample for a large table and keeps the tail", () => {
     const indices = sampleRowIndices(10_000);
     expect(indices.length).toBeLessThanOrEqual(56);
@@ -304,6 +329,7 @@ describe("sampleRowIndices", () => {
 });
 
 describe("estimateTextWidth", () => {
+  // REQ-020
   it("treats CJK glyphs as one em and Latin as less", () => {
     expect(estimateTextWidth("表格", 16)).toBe(32);
     expect(estimateTextWidth("ab", 16)).toBeLessThan(32);
@@ -336,6 +362,7 @@ function tableNode(): PmNode {
 }
 
 describe("tableHeaderRows", () => {
+  // REQ-020
   it("keeps consecutive header rows together and excludes the body", () => {
     const table = tableNode();
     const group = table.type.create(null, [table.child(0), table.child(0), table.child(1)]);
@@ -343,6 +370,7 @@ describe("tableHeaderRows", () => {
     expect(tableHeaderRows(table.type.create(null, [table.child(0)]))).toEqual([]);
   });
 
+  // REQ-020
   it("does not move a header spanning into body rows", () => {
     const table = tableNode();
     const first = table.child(0).child(0);
@@ -357,6 +385,7 @@ describe("tableHeaderRows", () => {
   });
 });
 
+// REQ-020、REQ-150
 it.each([170, 480, 1600])("matches static and note table widths at %i pixels", (available) => {
   const view = new AutoWidthTableView(tableNode(), 25);
   const root = document.body.appendChild(document.createElement("article"));
@@ -384,6 +413,7 @@ it.each([170, 480, 1600])("matches static and note table widths at %i pixels", (
   }
 });
 
+// REQ-020
 it("updates automatic widths without mapping all 10000 rows", () => {
   const small = tableNode();
   const table = small.type.create(
@@ -405,6 +435,7 @@ it("updates automatic widths without mapping all 10000 rows", () => {
 });
 
 describe("measureTableCells", () => {
+  // REQ-020
   it("invalidates row span information when a merged row changes", () => {
     const original = tableNode();
     const row = original.firstChild!;
@@ -418,6 +449,7 @@ describe("measureTableCells", () => {
     expect(hasRowSpans(original)).toBe(false);
   });
 
+  // REQ-020
   it("reuses the measurements of unchanged cells", () => {
     const host = document.createElement("table");
     host.innerHTML = "<tbody><tr><th>a</th><th>b</th></tr><tr><td>c</td><td>d</td></tr></tbody>";
@@ -434,6 +466,7 @@ describe("measureTableCells", () => {
     expect(reads).toBe(5);
   });
 
+  // REQ-020
   it("measures each cell's text and tracks visual columns", () => {
     const host = document.createElement("table");
     host.innerHTML = `
@@ -451,6 +484,7 @@ describe("measureTableCells", () => {
     ]);
   });
 
+  // REQ-020
   it("keeps visual columns after a rowspan cell", () => {
     const node = PmNode.fromJSON(tableSchema, {
       type: "table",
@@ -505,6 +539,7 @@ describe("measureTableCells", () => {
     ]);
   });
 
+  // REQ-020
   it("keeps visual columns after a cell spanning columns and rows", () => {
     const node = PmNode.fromJSON(tableSchema, {
       type: "table",
@@ -548,6 +583,7 @@ describe("measureTableCells", () => {
     ]);
   });
 
+  // REQ-020
   it("advances the column by colspan and starts a new line per paragraph", () => {
     const node = PmNode.fromJSON(tableSchema, {
       type: "table",
@@ -573,6 +609,7 @@ describe("measureTableCells", () => {
     expect(cells).toEqual([{ column: 0, colspan: 2, width: 40 }]);
   });
 
+  // REQ-020
   it("breaks lines at block boundaries and hard breaks", () => {
     const host = document.createElement("table");
     host.innerHTML = `<tbody><tr><td><p>one</p><p>three</p><br><span>two</span></td></tr></tbody>`;
@@ -584,6 +621,7 @@ describe("measureTableCells", () => {
     expect(cells[0].width).toBe(5);
   });
 
+  // REQ-020
   it("breaks a code block into lines instead of summing them", () => {
     const host = attachedTable(
       `<tbody><tr><td><pre style="padding: 0; border: 0"><code>a\nbb\nccc</code></pre></td></tr></tbody>`,
@@ -600,6 +638,7 @@ describe("measureTableCells", () => {
     }
   });
 
+  // REQ-020
   it("adds the horizontal box of the cell itself", () => {
     const host = attachedTable(
       `<tbody><tr><td style="padding-left: 11px; padding-right: 11px; border-left: 1px solid red; border-right: 1px solid red"><p>name</p></td></tr></tbody>`,
@@ -616,6 +655,7 @@ describe("measureTableCells", () => {
     }
   });
 
+  // REQ-020
   it("counts inline code padding once per element", () => {
     const host = attachedTable(
       `<tbody><tr><td><p>x <code style="padding-left: 2px; padding-right: 2px">ab</code></p></td></tr></tbody>`,
@@ -633,6 +673,7 @@ describe("measureTableCells", () => {
     }
   });
 
+  // REQ-020
   it("includes inline margins, letter spacing, and task item checkboxes", () => {
     const host = attachedTable(
       `<tbody>
@@ -665,10 +706,12 @@ function attachedTable(body: string): HTMLTableElement {
 }
 
 describe("firstRowColumnWidths and fillColumnWidths", () => {
+  // REQ-150
   it("reports zero for columns without a stored width", () => {
     expect(firstRowColumnWidths(tableNode())).toEqual([0, 0]);
   });
 
+  // REQ-150
   it("expands a merged cell's widths across its colspan", () => {
     const node = PmNode.fromJSON(tableSchema, {
       type: "table",
@@ -688,6 +731,7 @@ describe("firstRowColumnWidths and fillColumnWidths", () => {
     expect(firstRowColumnWidths(node)).toEqual([100, 140]);
   });
 
+  // REQ-150
   it("stores computed widths only for columns without a stored width", () => {
     const table = PmNode.fromJSON(tableSchema, {
       type: "table",
@@ -714,6 +758,7 @@ describe("firstRowColumnWidths and fillColumnWidths", () => {
     expect(filled.nodeSize).toBe(table.nodeSize);
   });
 
+  // REQ-020
   it("returns the same node when nothing is missing", () => {
     const table = tableNode();
     expect(fillColumnWidths(table, [150, 220], [150, 220])).toBe(table);
@@ -721,6 +766,7 @@ describe("firstRowColumnWidths and fillColumnWidths", () => {
 });
 
 describe("TABLE_AUTO_WIDTH_DEFAULTS", () => {
+  // REQ-020
   it("keeps readable bounds", () => {
     expect(TABLE_AUTO_WIDTH_DEFAULTS.minColumnWidth).toBeGreaterThan(25);
     expect(TABLE_AUTO_WIDTH_DEFAULTS.maxColumnRatio).toBeLessThan(1);

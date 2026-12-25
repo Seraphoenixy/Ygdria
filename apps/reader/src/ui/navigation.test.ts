@@ -4,6 +4,7 @@ const a = { root: "one", file: "README.md" };
 const b = { root: "two", file: "README.md" };
 const c = { root: "one", file: "docs/test.md" };
 
+// REQ-047
 it("replaces the active tab while preserving back, forward and anchors", () => {
   const one = navigate(initial, { open: { location: a, anchor: "intro" } });
   const two = navigate(one, { open: { location: b } });
@@ -18,6 +19,7 @@ it("replaces the active tab while preserving back, forward and anchors", () => {
   expect(navigate(three, { close: c })).toEqual(initial);
 });
 
+// REQ-047
 it("replaces in place and selects existing tabs even on an explicit new-tab request", () => {
   const one = navigate(initial, { open: { location: a } });
   const two = navigate(one, { open: { location: b }, newTab: true });
@@ -34,6 +36,7 @@ it("replaces in place and selects existing tabs even on an explicit new-tab requ
   expect(navigate(closed, { step: -1 })).toBe(closed);
 });
 
+// REQ-047
 it("keeps paths distinct, reuses tabs and truncates forward history", () => {
   const one = navigate(initial, { open: { location: a } });
   const two = navigate(one, { open: { location: b }, newTab: true });
@@ -50,6 +53,7 @@ it("keeps paths distinct, reuses tabs and truncates forward history", () => {
   expect(navigate(navigate(closed, { close: c }), { close: b })).toEqual(initial);
 });
 
+// REQ-047
 it("reorders tabs without changing the active page or back history", () => {
   const state = [a, b, c].reduce(
     (prior, location) => navigate(prior, { open: { location }, newTab: true }),

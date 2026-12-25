@@ -13,6 +13,7 @@ from catalog import local, read_catalog
 from relations import changed, impact, inspect
 from outline import check_outline
 from consistency import check_consistency
+from case_links import index_cases, read_cases
 
 
 def run(args):
@@ -22,6 +23,11 @@ def run(args):
     catalog = read_catalog(root)
     if args.command == "next-id":
         return {"id": catalog.next_id(args.kind)}, 0
+    if args.cases.count("-") + (getattr(args, "facts", None) == "-") > 1:
+        raise ValueError("标准输入只能读取一次")
+    cases = read_cases(root, args.cases)
+    case_errors = []
+    index = index_cases(cases, {k for k in catalog.records if k.startswith("REQ-")}, case_errors)
     if args.command == "impact":
         if args.base is not None and not args.base.strip():
             raise ValueError("--base 需要非空提交名称")
@@ -32,9 +38,29 @@ def run(args):
             local(root, path)
         if not paths and not args.id:
             paths = changed(root, args.base)
-        return impact(catalog, args.id, paths), 0
+        ids = set(args.id)
+        for path in paths:
+            for case in cases.get(path, []):
+                ids.update(req for req in case["requirements"] if req in index)
+        result = impact(catalog, ids, paths)
+        if cases:
+            result["missing_inputs"].extend(case_errors)
+            selected = {key for key in ids if key.startswith("REQ-")}
+            if paths or not selected:
+                selected.update(result["direct"] + result["related"])
+            result["cases"] = {}
+            for path, group in cases.items():
+                hits = group if path in paths else [
+                    case for case in group if selected.intersection(case["requirements"])]
+                if hits:
+                    result["cases"][path] = hits
+            result["unmapped"] = [p for p in result["unmapped"] if p not in result["cases"]]
+        return result, 0
     report = inspect(catalog)
     check_outline(catalog, report, args.item)
+    if cases:
+        report["errors"].extend(case_errors)
+        report["cases"] = cases
     if (args.links or args.module_graphs or args.facts is not None) and not args.consistency:
         raise ValueError("--links、--module-graphs 和 --facts 需与 --consistency 同时使用")
     if args.consistency:
@@ -58,6 +84,9 @@ def main():
     diff.add_argument("--id", action="append", default=[])
     diff.add_argument("--path", action="append", default=[])
     diff.add_argument("--base", help="比较指定提交和当前工作区，默认 HEAD")
+    for command in (check, diff):
+        command.add_argument("--cases", action="append", default=[], metavar="PATH",
+                             help="Python 测试目录、单个 .py 或用例清单 JSON，- 表示标准输入")
     try:
         result, status = run(parser.parse_args())
     except (OSError, ValueError, RuntimeError) as exc:

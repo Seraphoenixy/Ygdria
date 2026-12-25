@@ -1,4 +1,3 @@
-// REQ-017
 import { describe, it, expect, vi } from "vitest";
 import { createHash } from "node:crypto";
 import type { YgdriaClient } from "@ygdria/api-client";
@@ -58,6 +57,7 @@ const source = [
 ];
 
 describe("native note tree archives", () => {
+  // REQ-017
   it("records failed uploads and restores the body and remaining images", async () => {
     const { client, api, summary } = setup();
     const archive = await exportNoteArchive(client, [source[0]]);
@@ -95,6 +95,7 @@ describe("native note tree archives", () => {
     });
   });
 
+  // REQ-017
   it.each(["zip", "json"])(
     "restores bidirectional references, cloned branches and code in %s",
     async (format) => {
@@ -130,6 +131,7 @@ describe("native note tree archives", () => {
     },
   );
 
+  // REQ-017
   it("rejects unknown versions and invalid parent links before creating notes", async () => {
     const { client, api, summary } = setup();
     const archive = await exportNoteArchive(client, source);
@@ -147,6 +149,7 @@ describe("native note tree archives", () => {
     expect(api.createNote).not.toHaveBeenCalled();
   });
 
+  // REQ-017
   it("rejects incomplete image data before creating notes", async () => {
     const { client, api, summary } = setup();
     const archive = await exportNoteArchive(client, [source[0]]);

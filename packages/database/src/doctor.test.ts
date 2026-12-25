@@ -1,4 +1,3 @@
-// REQ-025
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,6 +30,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+// REQ-025
 it("checks an empty library and prefixed attachment hashes without writing", async () => {
   const fresh = await inspectDataHealth(database, attachments);
   expect(fresh).toMatchObject({ notes: 3, indexedNotes: 0, issues: [] });
@@ -57,6 +57,7 @@ it("checks an empty library and prefixed attachment hashes without writing", asy
   expect(sqlite.pragma("data_version", { simple: true })).toBe(before);
 });
 
+// REQ-025
 it("skips ciphertext and reports damaged records, missing projections and foreign keys", async () => {
   sqlite.pragma("foreign_keys = OFF");
   sqlite.exec(`
@@ -80,10 +81,12 @@ it("skips ciphertext and reports damaged records, missing projections and foreig
   expect(JSON.stringify(result)).not.toContain("broken-id");
 });
 
+// REQ-025
 it("does not create a database at a missing path", async () => {
   await expect(inspectDataHealth(join(root, "absent.db"), attachments)).rejects.toThrow();
 });
 
+// REQ-025
 it("keeps one read snapshot while writers commit between batches", async () => {
   const insert =
     sqlite.prepare(`INSERT INTO notes(id,title,type,content_data,content_codec,content_size,content_hash,plain_text,created_at,updated_at)

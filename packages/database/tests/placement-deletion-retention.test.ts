@@ -1,10 +1,10 @@
 import { notebook } from "@ygdria/database";
-// REQ-010 REQ-011 REQ-012
 import { createNoteService } from "@ygdria/application";
 import { applyMigrations, createDatabase } from "@ygdria/database";
 import { describe, expect, it } from "vitest";
 
 describe("placement deletion retention", () => {
+  // REQ-010
   it("removes snapshots beyond the count limit and retention period", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);

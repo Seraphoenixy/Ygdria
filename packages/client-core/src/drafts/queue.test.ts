@@ -34,6 +34,7 @@ function queue() {
   return { drafts, write };
 }
 
+// REQ-086
 it("持续编辑到十五秒后按最后输入提交", async () => {
   vi.useFakeTimers();
   const { drafts, write } = queue();
@@ -49,6 +50,7 @@ it("持续编辑到十五秒后按最后输入提交", async () => {
   expect(drafts.hasDrafts()).toBe(false);
 });
 
+// REQ-002、REQ-097、REQ-171
 it("在途回执只推进已提交批次，下一批使用新版本", async () => {
   vi.useFakeTimers();
   const { drafts, write } = queue();

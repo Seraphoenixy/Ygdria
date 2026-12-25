@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { App } from "./App";
 
+// REQ-159
 it.each([1200, 800, 390])("keeps only phone drawers mutually exclusive at %ipx", async (width) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const { happyDOM } = window as typeof window & {

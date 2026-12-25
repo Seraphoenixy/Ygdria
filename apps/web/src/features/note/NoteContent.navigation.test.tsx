@@ -16,6 +16,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+// REQ-116
 it.each([
   {
     type: "text" as const,
@@ -64,6 +65,7 @@ it.each([
   queryClient.clear();
 });
 
+// REQ-123
 it.each([false, true])("routes existing note references to workspace navigation when editing=%s", async (editing) => {
   const host = document.createElement("div");
   document.body.appendChild(host);

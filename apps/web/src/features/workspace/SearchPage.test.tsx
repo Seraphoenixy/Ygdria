@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { SearchPage } from "./SearchPage";
 
+// REQ-117
 it("keeps tag searches, manual scope, resets and clone navigation inside the focused branch", async () => {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -103,6 +104,7 @@ it("keeps tag searches, manual scope, resets and clone navigation inside the foc
   }
 });
 
+// REQ-159、REQ-164
 it("combines filters, appends the next page and opens the matching placement", async () => {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);

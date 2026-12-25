@@ -1,4 +1,3 @@
-// REQ-019
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { NoteContent } from "@ygdria/document";
@@ -10,6 +9,7 @@ import {
 import { StaticDocument } from "./renderer.js";
 
 describe("code highlighting", () => {
+  // REQ-019
   it("highlights registered languages and normalizes common aliases", () => {
     const result = highlightCode("const answer: number = 42;", "ts");
 
@@ -20,6 +20,7 @@ describe("code highlighting", () => {
     expect(JSON.stringify(result.tree)).toContain("hljs-keyword");
   });
 
+  // REQ-019、REQ-212
   it("falls back to escaped plain text for unknown languages", () => {
     const document: NoteContent = {
       type: "doc",
@@ -36,6 +37,7 @@ describe("code highlighting", () => {
     expect(markup).not.toContain("<script>");
   });
 
+  // REQ-019、REQ-048
   it("does not highlight code blocks larger than 100 KiB", () => {
     const result = highlightCode("x".repeat(MAX_HIGHLIGHTED_CODE_BYTES + 1), "javascript");
 
@@ -43,6 +45,7 @@ describe("code highlighting", () => {
     expect(result.highlighted).toBe(false);
   });
 
+  // REQ-019
   it("renders language metadata, copy control, and token classes", () => {
     const document: NoteContent = {
       type: "doc",
@@ -58,4 +61,33 @@ describe("code highlighting", () => {
     expect(markup).toContain("Copy code");
     expect(markup).toContain("hljs-keyword");
   });
+});
+
+// REQ-019
+it("至少十五种不同语言产生高亮标记", () => {
+  const samples = {
+    bash: "echo hello",
+    c: "int main(void) { return 0; }",
+    cpp: "class Example {};",
+    csharp: "public class Example {}",
+    css: "body { color: red; }",
+    go: "package main",
+    java: "public class Example {}",
+    javascript: "const answer = 42;",
+    json: '{"answer": 42}',
+    python: "def answer(): return 42",
+    ruby: "def answer; 42; end",
+    rust: "fn main() {}",
+    sql: "SELECT 42 FROM example",
+    typescript: "const answer: number = 42;",
+    xml: "<title>Example</title>",
+  };
+  const languages = new Set<string>();
+  for (const [name, sample] of Object.entries(samples)) {
+    const result = highlightCode(sample, name);
+    expect(result.highlighted, name).toBe(true);
+    expect(JSON.stringify(result.tree), name).toContain("hljs-");
+    languages.add(result.language);
+  }
+  expect(languages.size).toBeGreaterThanOrEqual(15);
 });

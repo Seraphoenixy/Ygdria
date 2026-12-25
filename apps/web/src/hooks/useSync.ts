@@ -345,6 +345,32 @@ export function useSync({
     setCheckError(undefined);
     setSyncProgress(t(locale, "syncPreparing"));
     return (async () => {
+      let changed = false;
+      const incomingIds = new Set<string>();
+      const refreshIncoming = async () => {
+        if (
+          !changed ||
+          syncEpoch !== syncEpochRef.current ||
+          authEpoch !== remoteAuthEpochRef.current
+        )
+          return;
+        const pending = [
+          Promise.resolve(refreshTree()),
+          ...["relations", "graph", "search", "tags", "tag-stats", "attachments", "revisions"].map(
+            (key) => queryClient.invalidateQueries({ queryKey: [key] }),
+          ),
+        ];
+        if (incomingIds.size)
+          pending.push(
+            queryClient.invalidateQueries({
+              queryKey: ["note"],
+              predicate: (query) =>
+                incomingIds.has(String(query.queryKey[1])) &&
+                !isBlocked?.(String(query.queryKey[1])),
+            }),
+          );
+        await Promise.all(pending);
+      };
       const { peer, deferred } = await runSyncRound({
         client,
         remoteClient,
@@ -371,11 +397,18 @@ export function useSync({
           setSyncItemCount((old) => ({ ...old, [direction]: count })),
         setPendingBaseline,
         setApplyingSnapshot,
-        refreshTree,
+        onIncoming: (batch) => {
+          changed = true;
+          for (const row of batch) if (row.entityType === "note") incomingIds.add(row.entityId);
+        },
         showToast,
         localSyncPeerId,
         isRebaselineRequiredError,
-        invalidateNotes: () => queryClient.invalidateQueries({ queryKey: ["note"] }),
+        invalidateNotes: async () => {
+          changed = true;
+          incomingIds.clear();
+          await queryClient.invalidateQueries({ queryKey: ["note"] });
+        },
         confirmRemoteCursor: (id, cursor, sessionId) =>
           confirmRemoteCursor(remoteClient, id, cursor, sessionId),
         assertActive: () => {
@@ -386,12 +419,7 @@ export function useSync({
           )
             throw new DOMException("Sync cancelled", "AbortError");
         },
-      });
-      await refreshTree();
-      // Sync writes remote changes directly into the local database. Refresh
-      // the note queries as well so an already-open note does not keep showing
-      // the pre-sync content from React Query's cache.
-      await queryClient.invalidateQueries({ queryKey: ["note"] });
+      }).finally(refreshIncoming);
       if (deferred) {
         if (syncEpoch === syncEpochRef.current) {
           setSyncState("pending");

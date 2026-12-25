@@ -1,6 +1,5 @@
-// REQ-014
 import { describe, expect, it } from "vitest";
-import { buildHunks, lcsDiff, linesFromContent } from "./DiffView.js";
+import { revertHunk, buildHunks, lcsDiff, linesFromContent } from "./DiffView.js";
 
 function doc(...paragraphs: string[]) {
   return {
@@ -12,15 +11,18 @@ function doc(...paragraphs: string[]) {
 }
 
 describe("linesFromContent", () => {
+  // REQ-055
   it("keeps one line per visual line for a string (code notes)", () => {
     expect(linesFromContent("a\nb")).toEqual(["a", "b"]);
   });
 
+  // REQ-055
   it("returns no lines for absent content", () => {
     expect(linesFromContent(undefined)).toEqual([]);
     expect(linesFromContent(null)).toEqual([]);
   });
 
+  // REQ-055
   it("joins inline text nodes of one paragraph into a single line", () => {
     const rich = {
       type: "doc",
@@ -37,6 +39,7 @@ describe("linesFromContent", () => {
     expect(linesFromContent(rich)).toEqual(["Hello **world**"]);
   });
 
+  // REQ-055
   it("splits code blocks and hard breaks into real lines", () => {
     const rich = {
       type: "doc",
@@ -52,6 +55,7 @@ describe("linesFromContent", () => {
     expect(lines).toContain("行2");
   });
 
+  // REQ-055
   it("separates paragraphs so an inline edit does not swallow the block boundary", () => {
     const before = doc("first", "second");
     const after = {
@@ -64,12 +68,14 @@ describe("linesFromContent", () => {
     expect(linesFromContent(after)).toEqual(["first", "second"]);
   });
 
+  // REQ-055
   it("renders empty paragraphs as empty diff lines, not HTML fallbacks", () => {
     expect(linesFromContent(doc("above", "", "below"))).toEqual(["above", "", "", "", "below"]);
   });
 });
 
 describe("lcsDiff + buildHunks", () => {
+  // REQ-055
   it("produces one replacement hunk for a changed line", () => {
     const ops = lcsDiff(["a", "b", "c"], ["a", "B", "c"]);
     expect(ops).toEqual([
@@ -89,7 +95,46 @@ describe("lcsDiff + buildHunks", () => {
     ]);
   });
 
+  // REQ-055
   it("returns no hunks for identical content", () => {
     expect(buildHunks(lcsDiff(["a"], ["a"]))).toHaveLength(0);
   });
+});
+
+// REQ-051、REQ-055、REQ-092
+it("差异按显式换行分行并保留代码中的字面标签", () => {
+  const source = "<p>one<br>two</p>";
+  const rich = {
+    type: "doc",
+    content: [
+      { type: "codeBlock", content: [{ type: "text", text: source }] },
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", marks: [{ type: "bold" }], text: "one" },
+          { type: "hardBreak" },
+          { type: "hardBreak" },
+          { type: "text", text: "two" },
+        ],
+      },
+    ],
+  };
+  expect(linesFromContent(rich)).toEqual(["```", source, "```", "", "**one**", "", "two"]);
+  expect(linesFromContent(source + "  ")).toEqual([source + "  "]);
+});
+
+// REQ-055
+it("比较 34759 行的分散修改并按原行号回退，整篇替换保留空行", () => {
+  const original = Array.from({ length: 34759 }, (_, i) => String(i));
+  const modified = original.slice();
+  modified.splice(10, 1, "x", "");
+  modified.splice(30000, 2, "y");
+  const hunks = buildHunks(lcsDiff(original, modified));
+  expect(hunks).toHaveLength(2);
+  expect(hunks.reduceRight((lines, h) => revertHunk(lines, h).split("\n"), modified)).toEqual(
+    original,
+  );
+  const all = original.map(() => "");
+  const [h] = buildHunks(lcsDiff(original, all));
+  expect(revertHunk(all, h)).toBe(original.join("\n"));
 });

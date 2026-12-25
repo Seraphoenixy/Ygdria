@@ -18,6 +18,7 @@ vi.mock("@capacitor/core", () => ({
 
 import { handleNoteBack, registerAndroidBackHandler } from "../platform/androidBack";
 
+// REQ-078、REQ-168
 it("dismisses the keyboard before leaving edit mode, focus mode and the note", () => {
   const order: string[] = [];
   const keyboard = () => order.push("keyboard");
@@ -39,6 +40,7 @@ describe("Android back dispatcher", () => {
     native.addListener.mockClear();
   });
 
+  // REQ-078
   it("installs the native back listener once and runs the newest handler first", () => {
     const order: string[] = [];
     unregister.push(registerAndroidBackHandler(() => (order.push("older"), false)));
@@ -52,6 +54,7 @@ describe("Android back dispatcher", () => {
     expect(native.minimizeApp).not.toHaveBeenCalled();
   });
 
+  // REQ-078
   it("minimizes the app when no registered handler claims the press", () => {
     unregister.push(registerAndroidBackHandler(() => false));
 
@@ -59,6 +62,7 @@ describe("Android back dispatcher", () => {
     expect(native.minimizeApp).toHaveBeenCalledTimes(1);
   });
 
+  // REQ-078
   it("stops dispatching after a handler is unregistered", () => {
     const handled = vi.fn(() => true);
     unregister.push(registerAndroidBackHandler(handled));

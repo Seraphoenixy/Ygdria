@@ -137,12 +137,14 @@ describe("NoteTree", () => {
     return { renderTree, row, drag, onMove };
   }
 
+  // REQ-116
   it("renders only the title when the protection flag is zero", async () => {
     const { renderTree, row } = setup();
     await renderTree(new Set(["root"]));
     expect(row("Folder").textContent).toBe("Folder");
   });
 
+  // REQ-006、REQ-117
   it.each([
     ["Second", "Folder", 2, "root", 0],
     ["Third", "Calendar", 30, "root", 0],
@@ -157,6 +159,7 @@ describe("NoteTree", () => {
     expect(onMove).toHaveBeenCalledExactlyOnceWith([from.toLowerCase()], parent, position);
   });
 
+  // REQ-006
   it("excludes the fixed calendar from a multi-selection and the insertion index", async () => {
     const { renderTree, row, drag, onMove } = setup(new Set(["calendar", "folder", "second"]));
     await renderTree(new Set(["root"]));
@@ -165,6 +168,7 @@ describe("NoteTree", () => {
     expect(onMove).toHaveBeenCalledExactlyOnceWith(["folder", "second"], "root", 1);
   });
 
+  // REQ-006
   it.each([
     ["Second", "Calendar", 2],
     ["Second", "Second", 30],
@@ -176,6 +180,7 @@ describe("NoteTree", () => {
     expect(onMove).not.toHaveBeenCalled();
   });
 
+  // REQ-116
   it("scrolls the active note item into view once its ancestor path expands", async () => {
     const { renderTree } = setup();
     const scrollIntoView = vi.fn();
@@ -196,4 +201,57 @@ describe("NoteTree", () => {
     await renderTree(new Set(["root", "folder", "other"]), "child");
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
   });
+});
+
+// REQ-116、REQ-117
+it("5000 个目录项只挂载视口行，远端选中项可定位，收起暂停渲染", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const rows = Array.from({ length: 5000 }, (_, i) => ({
+    ...placements[1],
+    parentPlacementId: null,
+    placementId: String(i),
+    noteId: String(i),
+    position: i,
+  }));
+  const render = (paused = false) =>
+    act(() =>
+      root.render(
+        <NoteTree
+          paused={paused}
+          placements={rows}
+          expanded={new Set()}
+          search=""
+          selectedPlacementId="4999"
+          selectedPlacementIds={new Set()}
+          locale="zh-CN"
+          matchesSearch={() => true}
+          decryptedTitles={new Map()}
+          onSelect={vi.fn()}
+          onToggle={vi.fn()}
+          onCreateChild={vi.fn()}
+          onContextMenu={vi.fn()}
+          onMove={vi.fn()}
+          creatingNote={false}
+        />,
+      ),
+    );
+  const top = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return new DOMRect(0, this === host ? 0 : -host.scrollTop, 240, 600);
+  });
+  try {
+    render();
+    expect(host.querySelectorAll(".tree-item").length).toBeLessThan(100);
+    expect(host.querySelector(".tree-item.active")).not.toBeNull();
+    render(true);
+    expect(host.querySelectorAll(".tree-item")).toHaveLength(0);
+    render();
+    expect(host.querySelector(".tree-item.active")).not.toBeNull();
+  } finally {
+    top.mockRestore();
+    act(() => root.unmount());
+    host.remove();
+  }
 });

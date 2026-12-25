@@ -1,11 +1,11 @@
 import { notebook } from "@ygdria/database";
-// REQ-005 REQ-006
 import { createNoteService } from "@ygdria/application";
 import { SYSTEM_ROOT_PLACEMENT_ID } from "@ygdria/contracts";
 import { applyMigrations, createDatabase } from "@ygdria/database";
 import { describe, expect, it } from "vitest";
 
 describe("NoteService.movePlacement", () => {
+  // REQ-006、REQ-117
   it("inserts at the requested sibling index and re-numbers the destination", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -34,6 +34,7 @@ describe("NoteService.movePlacement", () => {
     expect(siblings.find((placement) => placement.noteId === first.id)?.position).toBe(1);
   });
 
+  // REQ-006
   it("moves selected siblings together while preserving their order", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);

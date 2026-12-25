@@ -40,6 +40,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// REQ-203
 it("delivers the matching session key only as a local argument for desktop verification", async () => {
   const fixture = await loginFixture();
   const response = (body: unknown) => ({ status: 200, body, headers: {}, isBinary: false });
@@ -70,6 +71,7 @@ it("delivers the matching session key only as a local argument for desktop verif
   expect(JSON.stringify(init)).not.toContain(password);
 });
 
+// REQ-113
 it.each([true, false])(
   "verifies direct-client login before setting the token (valid proof: %s)",
   async (valid) => {

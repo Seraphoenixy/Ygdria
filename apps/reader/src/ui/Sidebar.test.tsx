@@ -136,7 +136,7 @@ function viewport(width: number) {
   });
 }
 
-// REQ-085
+// REQ-085、REQ-140
 it("previews the drag, commits on release and restores the file tree width independently of the outline", async () => {
   await render("readme.md");
   expect(sidebarWidth()).toBe("248px");
@@ -173,7 +173,7 @@ it("bounds the panel without overwriting the preferred width on a narrow window"
   expect(sidebarWidth()).toBe("420px");
 });
 
-// REQ-085
+// REQ-085、REQ-140
 it("sizes the right panel in the opposite direction and releases its column on compact windows", async () => {
   await render("readme.md");
   const right = host.querySelector<HTMLElement>(".inspector-resizer")!;
@@ -189,6 +189,7 @@ it("sizes the right panel in the opposite direction and releases its column on c
   expect(outlineWidth()).toBe("219px");
 });
 
+// REQ-085
 it("ignores other pointers and discards a cancelled drag", async () => {
   await render("readme.md");
   divider().setPointerCapture = vi.fn();
@@ -272,7 +273,7 @@ it("discards stale directory results after the authorized root changes", async (
   expect(open).toHaveBeenCalledExactlyOnceWith({ root: "other", file: "readme.md" });
 });
 
-// REQ-083、REQ-084
+// REQ-083
 it("reveals the newly selected file only after returning to the file tree", async () => {
   await render("readme.md");
   scroll.mockClear();
@@ -284,7 +285,7 @@ it("reveals the newly selected file only after returning to the file tree", asyn
   expect(host.querySelector(folder)?.getAttribute("aria-expanded")).toBe("true");
 });
 
-// REQ-083
+// REQ-083、REQ-118
 it("shows an error for an unreadable directory and retries it on expansion", async () => {
   await render("readme.md");
   list.mockRejectedValueOnce(new Error("Access denied"));

@@ -8,6 +8,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { EtapiClient } from "../client/etapi-client.js";
 import { registerTreeNavigation } from "./get-tree.js";
 
+// REQ-073
 test("tree navigation exposes only placement-ID based tools", async () => {
   const server = createServer({ baseUrl: "http://127.0.0.1:4318" });
   const client = new Client({ name: "test", version: "1.0.0" });
@@ -28,6 +29,7 @@ test("tree navigation exposes only placement-ID based tools", async () => {
   }
 });
 
+// REQ-073
 test("resolve_tree_nodes resolves a multi-segment path in one tool call", async () => {
   const server = new McpServer({ name: "tree-test", version: "1.0.0" });
   registerTreeNavigation(

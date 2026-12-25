@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import { MobileTabBar } from "./MobileTabBar";
 import { TabBar } from "./TabBar";
 
+// REQ-044
 it("opens sheets without creating notes or closing the current page on navigation", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.body.appendChild(document.createElement("div"));
@@ -54,6 +55,7 @@ it("opens sheets without creating notes or closing the current page on navigatio
   }
 });
 
+// REQ-159
 it("switches phone tabs and keeps pinned tabs open", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.body.appendChild(document.createElement("div"));

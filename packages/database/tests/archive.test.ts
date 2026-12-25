@@ -1,10 +1,10 @@
 import { notebook } from "@ygdria/database";
-// REQ-008 REQ-009
 import { ConflictError, createNoteService } from "@ygdria/application";
 import { applyMigrations, createDatabase } from "@ygdria/database";
 import { describe, expect, it } from "vitest";
 
 describe("NoteService archive", () => {
+  // REQ-008
   it("archives idempotently without changing content or creating a revision", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -30,6 +30,7 @@ describe("NoteService archive", () => {
     expect(service.archiveNote(note.id, false).archivedAt).toBeNull();
   });
 
+  // REQ-008
   it("does not archive a deleted note and keeps archive state through deletion", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -42,6 +43,7 @@ describe("NoteService archive", () => {
     expect(service.get(note.id)?.archivedAt).toEqual(expect.any(Number));
   });
 
+  // REQ-008
   it("archives a note together with its entire subtree", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -72,6 +74,7 @@ describe("NoteService archive", () => {
     expect(service.isArchived(grandchild.id)).toBe(false);
   });
 
+  // REQ-008
   it("后代更新失败时一并回滚根节点和变更日志", () => {
     const db = createDatabase(":memory:");
     try {
@@ -92,6 +95,7 @@ describe("NoteService archive", () => {
     }
   });
 
+  // REQ-008
   it("skips protected descendants when archiving a subtree", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);

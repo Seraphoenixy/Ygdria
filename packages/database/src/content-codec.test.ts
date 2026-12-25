@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { decodeStoredContent, encodeDocumentContent } from "./content-codec.js";
 import { readAttachmentIds, readNoteLinkTargets } from "./projections/note-links.js";
 
+// 工程检查 正文编码扫描
 it("scans byte ranges and escaped node types for both plain and compressed content", () => {
   const id = "11111111-1111-4111-8111-111111111111";
   for (const length of [0, 4000]) {
@@ -27,6 +28,7 @@ it("scans byte ranges and escaped node types for both plain and compressed conte
 });
 
 describe("note content codec", () => {
+  // REQ-207
   it("keeps documents below 2KB uncompressed", () => {
     const content = JSON.stringify({
       type: "doc",
@@ -38,6 +40,7 @@ describe("note content codec", () => {
     expect(decodeStoredContent(stored.data, stored.codec)).toBe(content);
   });
 
+  // REQ-207
   it("compresses repetitive documents at or above 2KB and decodes losslessly", () => {
     const content = JSON.stringify({
       type: "doc",

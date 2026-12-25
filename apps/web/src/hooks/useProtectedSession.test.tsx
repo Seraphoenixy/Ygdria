@@ -6,6 +6,7 @@ import type { YgdriaClient } from "@ygdria/api-client";
 import type { TreePlacement } from "../types/workspace";
 import { useProtectedSession } from "./useProtectedSession";
 
+// REQ-132
 it("子树保护遍历各位置，按笔记去重并合并读取和写入失败计数", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const root = createRoot(document.createElement("div"));
@@ -60,6 +61,73 @@ it("子树保护遍历各位置，按笔记去重并合并读取和写入失败�
       propertiesJson: expect.stringContaining("owner"),
     });
     expect(showToast).toHaveBeenCalledExactlyOnceWith("Protected 2 notes. Failed to protect 2.");
+  } finally {
+    await act(async () => root.unmount());
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
+
+// REQ-034、REQ-054、REQ-184、REQ-194
+it("锁定不读取密文，解锁按笔记版本复用标题，克隆只解密一次", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  let hook!: ReturnType<typeof useProtectedSession>;
+  let version = 1;
+  const getNote = vi.fn(async () => ({ version, contentCiphertext: "cipher" + version }));
+  const client = {
+    getNote,
+    protectedSession: async () => ({ configured: true, timeoutMs: 60000 }),
+  } as unknown as YgdriaClient;
+  function Probe({ treeData }: { treeData: TreePlacement[] }) {
+    hook = useProtectedSession({
+      client,
+      treeData,
+      deviceAccess: "ready",
+      requiresDeviceAuth: false,
+      setDeviceAccess: vi.fn(),
+      refreshTree: vi.fn(),
+      publishExternalNoteUpdate: vi.fn(),
+      locale: "en",
+      showToast: vi.fn(),
+    });
+    return null;
+  }
+  const render = () =>
+    act(async () =>
+      root.render(
+        <Probe
+          treeData={
+            ["p", "clone"].map((placementId) => ({
+              placementId,
+              noteId: "n",
+              isProtected: true,
+              protectedVersion: version,
+            })) as TreePlacement[]
+          }
+        />,
+      ),
+    );
+  try {
+    await render();
+    expect(getNote).not.toHaveBeenCalled();
+    vi.spyOn(hook.session, "isUnlocked", "get").mockReturnValue(true);
+    const decrypt = vi
+      .spyOn(hook.session, "decrypt")
+      .mockImplementation(async () => ({ title: "T" + version }));
+    await act(async () =>
+      hook.setProtectedSession({ unlocked: true, configured: true, timeoutMs: 60000 }),
+    );
+    await render();
+    expect(getNote).toHaveBeenCalledTimes(1);
+    expect(decrypt).toHaveBeenCalledTimes(1);
+    expect(hook.decryptedTitles.get("n")).toBe("T1");
+    version++;
+    await render();
+    expect(getNote).toHaveBeenCalledTimes(2);
+    expect(hook.decryptedTitles.get("n")).toBe("T2");
+    await act(async () => hook.session.lock());
+    expect(hook.decryptedTitles.size).toBe(0);
   } finally {
     await act(async () => root.unmount());
     vi.restoreAllMocks();

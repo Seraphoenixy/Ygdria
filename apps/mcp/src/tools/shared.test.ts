@@ -3,6 +3,7 @@ import test from "node:test";
 import { EtapiError } from "../client/etapi-client.js";
 import { versionConflict } from "./shared.js";
 
+// REQ-077
 test("versionConflict returns the latest note for a recoverable write conflict", async () => {
   const result = await versionConflict(
     {
@@ -24,6 +25,7 @@ test("versionConflict returns the latest note for a recoverable write conflict",
   });
 });
 
+// REQ-077
 test("versionConflict reports a latest-note read failure", async () => {
   const result = await versionConflict(
     {

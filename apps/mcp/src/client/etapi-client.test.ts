@@ -9,6 +9,7 @@ function mockFetch(
     handler(String(input), init ?? {})) as typeof fetch;
 }
 
+// REQ-076
 test("deleteNote sends an encoded DELETE target with version and external access header", async () => {
   const client = new EtapiClient({
     baseUrl: "http://127.0.0.1:4318",
@@ -28,6 +29,7 @@ test("deleteNote sends an encoded DELETE target with version and external access
   });
 });
 
+// REQ-076、REQ-077
 test("deleteNote preserves server errors without retrying the deletion", async () => {
   let calls = 0;
   const client = new EtapiClient({
@@ -46,6 +48,7 @@ test("deleteNote preserves server errors without retrying the deletion", async (
   assert.equal(calls, 1);
 });
 
+// REQ-149
 test("search uses local ETAPI headers without credentials and filters protected results", async () => {
   let capturedUrl = "";
   let capturedInit: RequestInit = {};
@@ -81,6 +84,7 @@ test("search uses local ETAPI headers without credentials and filters protected 
   );
 });
 
+// REQ-073
 test("search normalizes HTML snippets to plain text", async () => {
   const client = new EtapiClient({
     baseUrl: "http://127.0.0.1:4318",
@@ -103,6 +107,7 @@ test("search normalizes HTML snippets to plain text", async () => {
   ]);
 });
 
+// REQ-073
 test("searchByTag uses the ETAPI tag query and listTags uses its dedicated endpoint", async () => {
   const urls: string[] = [];
   const client = new EtapiClient({
@@ -121,6 +126,7 @@ test("searchByTag uses the ETAPI tag query and listTags uses its dedicated endpo
   ]);
 });
 
+// REQ-073
 test("searches can be scoped to a placement subtree", async () => {
   const urls: string[] = [];
   const client = new EtapiClient({
@@ -142,6 +148,7 @@ test("searches can be scoped to a placement subtree", async () => {
   assert.deepEqual(result.items[0]?.matchedPlacementIds, ["placement-2"]);
 });
 
+// REQ-075
 test("replaceContent sends markdown and If-Match", async () => {
   let capturedInit: RequestInit = {};
   const client = new EtapiClient({
@@ -161,6 +168,7 @@ test("replaceContent sends markdown and If-Match", async () => {
   assert.equal(capturedInit.body, "# New body");
 });
 
+// REQ-075
 test("editContent sends atomic literal edits as JSON", async () => {
   let capturedUrl = "";
   let capturedInit: RequestInit = {};
@@ -192,6 +200,7 @@ test("editContent sends atomic literal edits as JSON", async () => {
   });
 });
 
+// REQ-077
 test("createNote never retries a network failure", async () => {
   let calls = 0;
   const client = new EtapiClient({
@@ -209,6 +218,7 @@ test("createNote never retries a network failure", async () => {
   assert.equal(calls, 1);
 });
 
+// REQ-077
 test("HTTP errors are mapped without retrying", async () => {
   let calls = 0;
   const client = new EtapiClient({
@@ -229,6 +239,7 @@ test("HTTP errors are mapped without retrying", async () => {
   assert.equal(calls, 1);
 });
 
+// REQ-074
 test("getNote preserves timestamp and archivedAt fields from ETAPI response", async () => {
   const client = new EtapiClient({
     baseUrl: "http://127.0.0.1:4318",

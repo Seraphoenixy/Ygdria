@@ -46,6 +46,7 @@ describe("ETAPI recoverable note deletion", () => {
       headers: { ...headers, "if-match": String(version) },
     });
 
+  // REQ-037
   it("keeps a confirmed peer incremental after an ETAPI conflict, deletion and replacement", async () => {
     const syncHeaders = { ...admin, "x-ygdria-sync-protocol": "2" };
     const peerId = "existing-reader";
@@ -101,6 +102,7 @@ describe("ETAPI recoverable note deletion", () => {
     expect((await changes(page.json().cursor)).json().changes).toEqual([]);
   });
 
+  // REQ-010、REQ-069、REQ-176
   it("removes all leaf clones, signals changes, and restores the original content and placements", async () => {
     const note = await create("Delete leaf");
     const folder = await create("Clone folder");
@@ -140,6 +142,7 @@ describe("ETAPI recoverable note deletion", () => {
     expect(restored.placements).toEqual(original.placements);
   });
 
+  // REQ-069、REQ-076、REQ-119
   it("rejects missing or stale versions and children under any clone without mutations", async () => {
     const note = await create("Delete guarded");
     expect(
@@ -166,6 +169,7 @@ describe("ETAPI recoverable note deletion", () => {
     expect((await remove(SYSTEM_ROOT_NOTE_ID, 1)).statusCode).toBe(409);
   });
 
+  // REQ-069
   it("keeps protected notes and enforces the external access switch", async () => {
     const note = await create("Protected deletion target");
     expect(

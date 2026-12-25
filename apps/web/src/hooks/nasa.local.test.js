@@ -8,6 +8,7 @@ import {buildApp} from '../../../server/src/host/index'
 import {YgdriaClient} from '@ygdria/api-client'
 import {attachmentIdsFromDocument,SYSTEM_ROOT_PLACEMENT_ID} from '@ygdria/contracts'
 vi.mock('react', async original=>({...await original(),useRef:current=>({current})}))
+// REQ-017、REQ-090
 test.skipIf(!process.env.NASA_MODE)('NASA',async()=>{
 const mode=process.env.NASA_MODE
 const {useNoteTransfer}=await (mode==='old'?import('./nasaBaseline.local'):import('./useNoteTransfer'))

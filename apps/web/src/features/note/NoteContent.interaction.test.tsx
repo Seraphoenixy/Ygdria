@@ -1,4 +1,3 @@
-// REQ-022
 // @vitest-environment happy-dom
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -78,6 +77,7 @@ async function changeText(input: HTMLInputElement, value: string) {
   });
 }
 
+// REQ-116
 it("同一附件共用鉴权请求，离开笔记时取消未完成的下载", async () => {
   vi.stubGlobal("IntersectionObserver", undefined);
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) =>
@@ -103,6 +103,7 @@ it("同一附件共用鉴权请求，离开笔记时取消未完成的下载", a
   expect(onSaveContent).not.toHaveBeenCalled();
 });
 
+// REQ-116、REQ-126、REQ-164
 it("自定义属性在阅读时显示，编辑时可新增、修改和删除", async () => {
   const { host, render, onSaveContent } = await mount({
     note: { id: "props", title: "Note", content: { type: "doc" }, customProperties: { author: "Ada" } },
@@ -120,6 +121,7 @@ it("自定义属性在阅读时显示，编辑时可新增、修改和删除", a
   expect(onSaveContent).toHaveBeenLastCalledWith({ customProperties: { year: "2027" } });
 });
 
+// REQ-057、REQ-182、REQ-193
 it("受保护笔记的属性只随密文提交", async () => {
   const encrypt = vi.fn().mockResolvedValue("cipher");
   const { host, render, onSaveContent } = await mount({
@@ -142,6 +144,7 @@ it("受保护笔记的属性只随密文提交", async () => {
   });
 });
 
+// REQ-022、REQ-117、REQ-187
 it("maps the exact double-click to a position and excludes links and non-editable widgets", async () => {
   const { host, onEnterEdit, hit, doubleClick } = await mount();
   host.querySelector("p")!.click();
@@ -161,6 +164,7 @@ it("maps the exact double-click to a position and excludes links and non-editabl
   expect(onEnterEdit).toHaveBeenLastCalledWith("title");
 });
 
+// REQ-022
 it("preserves word selection with double-click editing disabled", async () => {
   const { doubleClick, onEnterEdit } = await mount();
   localStorage.setItem("ygdria.settings", JSON.stringify({ doubleClickEdit: false }));
@@ -168,6 +172,7 @@ it("preserves word selection with double-click editing disabled", async () => {
   expect(onEnterEdit).not.toHaveBeenCalled();
 });
 
+// REQ-022、REQ-187
 it("does not write content when toggling modes", async () => {
   const { render, host, onSaveContent } = await mount();
   const editor = host.querySelector(".ygdria-editor");
@@ -177,6 +182,7 @@ it("does not write content when toggling modes", async () => {
   expect(onSaveContent).not.toHaveBeenCalled();
 });
 
+// REQ-022
 it("keeps trash read-only even with an edit request", async () => {
   const { doubleClick, onEnterEdit, host, render } = await mount({ isTrashed: true });
   doubleClick(".ygdria-editor p");
@@ -186,6 +192,7 @@ it("keeps trash read-only even with an edit request", async () => {
   expect(onEnterEdit).not.toHaveBeenCalled();
 });
 
+// REQ-019
 it("mounts the source editor and saves the selected highlighting language with the code", async () => {
   const source = "const result = 1;";
   const { host, render, onSaveContent } = await mount({
@@ -218,6 +225,7 @@ it("mounts the source editor and saves the selected highlighting language with t
   expect(onSaveContent).toHaveBeenCalledOnce();
 });
 
+// REQ-019
 it("never opens malformed code content as an empty editable source", async () => {
   const { host, render, onSaveContent } = await mount({
     note: { id: "script", title: "Source", type: "code", content: { type: "doc" } },
@@ -228,6 +236,7 @@ it("never opens malformed code content as an empty editable source", async () =>
   expect(onSaveContent).not.toHaveBeenCalled();
 });
 
+// REQ-057、REQ-182、REQ-193
 it.each([true, false])(
   "encrypts source and language together (legacy payload: %s)",
   async (legacy) => {
@@ -272,6 +281,7 @@ it.each([true, false])(
   },
 );
 
+// REQ-034、REQ-184、REQ-194
 it("only offers unlocking for a locked protected note", async () => {
   const { host } = await mount({
     note: { id: "protected", title: "", content: null, isProtected: true },
@@ -281,6 +291,7 @@ it("only offers unlocking for a locked protected note", async () => {
   expect(host.querySelector(".note-title-input,.ygdria-editor")).toBeNull();
 });
 
+// REQ-123
 it.each([false, true])(
   "marks protected and missing references without saving when editing=%s",
   async (editing) => {
@@ -320,6 +331,7 @@ it.each([false, true])(
   },
 );
 
+// REQ-123
 it("previews the path and summary on hover and excludes redacted text", async () => {
   const getNote = vi.fn().mockResolvedValue({
     title: "Destination",
@@ -365,6 +377,7 @@ it("previews the path and summary on hover and excludes redacted text", async ()
   expect(getNote).toHaveBeenCalledWith("other");
 });
 
+// REQ-159、REQ-168
 it("previews web addresses on long press and suppresses the following click", async () => {
   const { host } = await mount({
     note: {
@@ -389,6 +402,7 @@ it("previews web addresses on long press and suppresses the following click", as
   expect(card.querySelector("p")?.textContent).toBe("https://example.org/page?q=1");
 });
 
+// REQ-034、REQ-194
 it("removes a decrypted link preview when the protected session locks", async () => {
   const session = {
     isUnlocked: true,

@@ -16,16 +16,19 @@ import {
 } from "@ygdria/client-core/protection/client-crypto";
 
 describe("ProtectedClientSession password bounds", () => {
+  // REQ-034、REQ-184
   it("starts locked", () => {
     const session = new ProtectedClientSession();
     expect(session.isUnlocked).toBe(false);
     expect(session.timeoutMs).toBe(DEFAULT_PROTECTED_SESSION_TIMEOUT_MS);
   });
 
+  // REQ-034、REQ-184、REQ-194
   it("rejects an auto-lock timeout below one minute", () => {
     expect(() => new ProtectedClientSession().setTimeoutMs(0)).toThrow("at least one minute");
   });
 
+  // REQ-101
   it("rejects oversized passwords before deriving a key during setup", async () => {
     const session = new ProtectedClientSession();
     await expect(session.setup("a".repeat(MAX_MASTER_PASSWORD_LENGTH + 1))).rejects.toThrow(
@@ -33,6 +36,7 @@ describe("ProtectedClientSession password bounds", () => {
     );
   });
 
+  // REQ-101
   it("rejects oversized passwords before deriving a key during unlock", async () => {
     const session = new ProtectedClientSession();
     await expect(session.unlock("a".repeat(MAX_MASTER_PASSWORD_LENGTH + 1), "ignored", "ignored")).rejects.toThrow(
@@ -42,12 +46,14 @@ describe("ProtectedClientSession password bounds", () => {
 });
 
 describe("master-password access-secret derivation", () => {
+  // REQ-101
   it("derives different accessSecrets for different salts (no key reuse)", async () => {
     const a = await deriveAccessSecret("master-password", generateSaltB64());
     const b = await deriveAccessSecret("master-password", generateSaltB64());
     expect(a).not.toBe(b);
   });
 
+  // REQ-101
   it("rejects an undersized master password", async () => {
     await expect(deriveAccessSecret("short", generateSaltB64())).rejects.toThrow("at least 8 characters");
   });
@@ -56,6 +62,7 @@ describe("master-password access-secret derivation", () => {
 describe("SRP-6a client/server handshake", () => {
   const masterPassword = "a strong master password";
 
+  // REQ-101
   it("completes a full PAKE round-trip with mutual proof verification", async () => {
     // Client: derive accessSecret, register (produce srpSalt + verifier).
     const accessSalt = generateSaltB64();
@@ -90,6 +97,7 @@ describe("SRP-6a client/server handshake", () => {
     expect(() => srpVerifyServer(clientEphemeral, clientSession, serverSession.proof)).not.toThrow();
   });
 
+  // REQ-113
   it("fails when the wrong master password is used (proofs mismatch)", async () => {
     const accessSalt = generateSaltB64();
     const correctSecret = await deriveAccessSecret(masterPassword, accessSalt);
@@ -118,6 +126,7 @@ describe("SRP-6a client/server handshake", () => {
     ).toThrow();
   });
 
+  // REQ-113
   it("rejects a forged server proof (client-side mutual auth)", async () => {
     const accessSalt = generateSaltB64();
     const accessSecret = await deriveAccessSecret(masterPassword, accessSalt);
@@ -149,34 +158,40 @@ describe("assertAuthConfigSupported", () => {
     };
   }
 
+  // REQ-204
   it("accepts a config matching the compiled-in constants", () => {
     expect(() => assertAuthConfigSupported(validConfig())).not.toThrow();
   });
 
+  // REQ-204
   it("rejects an unsupported protocol version", () => {
     const c = validConfig();
     c.protocolVersion = "srp6a-v9";
     expect(() => assertAuthConfigSupported(c)).toThrow("Unsupported auth protocol version");
   });
 
+  // REQ-204
   it("rejects an unsupported KDF version", () => {
     const c = validConfig();
     c.kdfVersion = "argon2-v1";
     expect(() => assertAuthConfigSupported(c)).toThrow("Unsupported KDF version");
   });
 
+  // REQ-204
   it("rejects a mismatched PBKDF2 iteration count", () => {
     const c = validConfig();
     c.pbkdf2Iterations = 1000;
     expect(() => assertAuthConfigSupported(c)).toThrow("Unsupported PBKDF2 iterations");
   });
 
+  // REQ-204
   it("rejects a mismatched access-secret context", () => {
     const c = validConfig();
     c.accessSecretContext = "other-context";
     expect(() => assertAuthConfigSupported(c)).toThrow("Unsupported access-secret context");
   });
 
+  // REQ-204
   it("rejects a mismatched SRP username", () => {
     const c = validConfig();
     c.srpUsername = "someone-else";

@@ -25,6 +25,7 @@ afterEach(async () => {
   root = undefined;
 });
 
+// REQ-086
 it("saves 10 seconds after the last input and does not save unchanged code", async () => {
   const app = workspace(codeNote("a", 1, "base"));
   await app.render("a", true);
@@ -44,6 +45,7 @@ it("saves 10 seconds after the last input and does not save unchanged code", asy
   expect(app.notes.hasDrafts()).toBe(false);
 });
 
+// REQ-003
 it("persists a language-only change and reloads it without rewriting the source", async () => {
   const app = workspace(codeNote("a", 1, "x"));
   await app.render("a", true);
@@ -59,6 +61,7 @@ it("persists a language-only change and reloads it without rewriting the source"
   expect(app.notes.note.data).toMatchObject({ content: "x", codeLanguage: "typescript" });
 });
 
+// REQ-004
 it("flushes source and language before converting with the saved version", async () => {
   const app = workspace(codeNote("a", 1, "old"));
   await app.render("a", true);
@@ -78,6 +81,7 @@ it("flushes source and language before converting with the saved version", async
   expect(app.updateNote).toHaveBeenNthCalledWith(2, "a", { expectedVersion: 2, type: "text" });
 });
 
+// REQ-086
 it("limits continuous typing to a 15 second draft window and merges tag updates", async () => {
   const app = workspace(codeNote("a", 1));
   await app.render("a", true);
@@ -101,6 +105,7 @@ it("limits continuous typing to a 15 second draft window and merges tag updates"
   );
 });
 
+// REQ-092
 it("keeps a failed draft across navigation and retries with the original version", async () => {
   const app = workspace(codeNote("a", 3), codeNote("b", 1));
   await app.render("a", true);
@@ -117,6 +122,7 @@ it("keeps a failed draft across navigation and retries with the original version
   expect(app.notes.hasDrafts()).toBe(false);
 });
 
+// REQ-057
 it("waits for encryption and writes only the latest ciphertext before close", async () => {
   let close!: () => Promise<boolean>;
   window.ygdria = {
@@ -145,6 +151,7 @@ it("waits for encryption and writes only the latest ciphertext before close", as
   });
 });
 
+// REQ-002
 it("does not overwrite newer typing with an earlier save response", async () => {
   const app = workspace(codeNote("a", 1));
   const first = deferred<NoteResponse>();
@@ -165,6 +172,7 @@ it("does not overwrite newer typing with an earlier save response", async () => 
   expect(app.stored.get("a")?.content).toBe("two");
 });
 
+// REQ-092、REQ-172、REQ-188
 it("keeps newer typing through a conflict, dismissal and an explicit overwrite", async () => {
   const app = workspace(codeNote("a", 1));
   await app.render("a", true);
@@ -185,6 +193,7 @@ it("keeps newer typing through a conflict, dismissal and an explicit overwrite",
   expect(app.stored.get("a")).toMatchObject({ content: "latest edit", version: 3 });
 });
 
+// REQ-117
 it.each(["pagehide", "ygdria:pause"])(
   "commits pending input on %s without leaving edit mode",
   async (event) => {
@@ -199,6 +208,7 @@ it.each(["pagehide", "ygdria:pause"])(
   },
 );
 
+// REQ-057
 it("keeps a protected draft blocked on encryption failure until retry succeeds", async () => {
   const app = workspace({ ...codeNote("a", 1), isProtected: true, content: null });
   await app.render("a", true);
@@ -284,6 +294,7 @@ function workspace(...notes: NoteResponse[]) {
   };
 }
 
+// REQ-008
 it.each([true, false])("saves before changing archived to %s", async (archived) => {
   const app = workspace(codeNote("a", 1));
   await app.render("a", true);
@@ -295,6 +306,7 @@ it.each([true, false])("saves before changing archived to %s", async (archived) 
   expect(app.stored.get("a")?.content).toBe("draft");
 });
 
+// REQ-008
 it("blocks archive after a failed save", async () => {
   const app = workspace(codeNote("a", 1));
   await app.render("a", true);
@@ -307,6 +319,7 @@ it("blocks archive after a failed save", async () => {
   expect(app.notes.hasDrafts()).toBe(true);
 });
 
+// REQ-092
 it("keeps the server body when resolving a title-only conflict", async () => {
   const app = workspace(codeNote("a", 1, "original"));
   await app.render("a");
@@ -318,6 +331,7 @@ it("keeps the server body when resolving a title-only conflict", async () => {
   expect(app.stored.get("a")).toMatchObject({ title: "mine", content: "remote" });
 });
 
+// REQ-002
 it("keeps a late save response scoped to the note that was saved", async () => {
   const app = workspace(codeNote("first", 9), codeNote("second", 1));
   let completeSave!: (note: NoteResponse) => void;
@@ -340,6 +354,7 @@ it("keeps a late save response scoped to the note that was saved", async () => {
   expect(app.stored.get("second")?.content).toBe("second edit");
 });
 
+// REQ-002
 it("uses a newly loaded lower version for the same note after sync", async () => {
   const app = workspace(codeNote("note", 9));
   await app.render("note");
@@ -360,6 +375,7 @@ it("uses a newly loaded lower version for the same note after sync", async () =>
   expect(app.stored.get("note")?.content).toBe("edit after sync");
 });
 
+// REQ-002
 it("uses the title response version when flushing a draft from the same snapshot", async () => {
   const app = workspace(codeNote("note", 1));
   await app.render("note", true);
@@ -381,6 +397,7 @@ it("uses the title response version when flushing a draft from the same snapshot
   expect(app.stored.get("note")).toMatchObject({ title: "New title", content: "body edit" });
 });
 
+// REQ-092、REQ-172、REQ-188
 it("retries a user-approved overwrite with the version shown in the conflict dialog", async () => {
   const app = workspace(codeNote("note", 9));
   await app.render("note");
@@ -397,4 +414,89 @@ it("retries a user-approved overwrite with the version shown in the conflict dia
     expect.objectContaining({ expectedVersion: 1, code: "local edit" }),
   );
   expect(app.stored.get("note")?.content).toBe("local edit");
+});
+
+// REQ-002、REQ-054
+it("初次打开、连续保存和切回不重复读取，区间缺口仍重新加载外部写入", async () => {
+  const cache = new QueryClient();
+  let version = 1;
+  const data = new Map([
+    ["a", codeNote("a", 1, "base")],
+    ["b", codeNote("b", 1, "base")],
+  ]);
+  const getNote = vi.fn(async (id: string) => ({ ...data.get(id)!, workspaceVersion: version }));
+  const tree = vi.fn(async (report: (v: number) => void) => {
+    report(version);
+    return [];
+  });
+  const client = {
+    getServerUrl: () => "fixture",
+    tree,
+    getNote,
+    workspaceVersion: async () => ({ version }),
+    updateNote: async (id: string, patch: { code: string }) => {
+      const next = codeNote(id, data.get(id)!.version + 1, patch.code);
+      data.set(id, next);
+      const before = version;
+      version += 2;
+      return { ...next, workspaceChange: { before, after: version } };
+    },
+  } as unknown as YgdriaClient;
+  let api!: ReturnType<typeof useNotes>;
+  function Probe({ id }: { id: string }) {
+    api = useNotes({
+      client,
+      selected: id,
+      selectedTrashed: false,
+      settingsOpen: false,
+      editing: true,
+      locale: "en",
+      dataAccessReady: true,
+      onNoteCreated: vi.fn(),
+      onNoteRestored: vi.fn(),
+    });
+    return null;
+  }
+  root = createRoot(document.createElement("div"));
+  const render = async (id: string) => {
+    await act(async () =>
+      root!.render(
+        <QueryClientProvider client={cache}>
+          <Probe id={id} />
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  };
+  const poll = () =>
+    act(async () => {
+      await cache.invalidateQueries({ queryKey: ["workspace-version"] });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  await render("a");
+  for (const text of ["first", "second"]) {
+    await act(async () => {
+      api.autoSave(text);
+      await api.flushAll();
+    });
+  }
+  await poll();
+  expect(getNote).toHaveBeenCalledTimes(1);
+  expect(tree).toHaveBeenCalledTimes(1);
+  expect(api.note.data?.content).toBe("second");
+  await render("b");
+  await render("a");
+  expect(getNote).toHaveBeenCalledTimes(2);
+  version++;
+  data.set("b", codeNote("b", 2, "external"));
+  await act(async () => {
+    api.autoSave("third");
+    await api.flushAll();
+  });
+  await poll();
+  expect(tree).toHaveBeenCalledTimes(2);
+  await render("b");
+  expect(api.note.data?.content).toBe("external");
 });

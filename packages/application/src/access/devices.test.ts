@@ -1,9 +1,9 @@
-// REQ-030 REQ-032
 import { DEVICE_TOKEN_IDLE_TIMEOUT_MS } from "@ygdria/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DeviceError, Devices } from "./devices.js";
 
 describe("Devices", () => {
+  // REQ-032
   it("rejects bootstrap pairing token after first device is paired", () => {
     const devices = new Devices();
     const { pairingToken } = devices.createBootstrapPairingToken();
@@ -11,6 +11,7 @@ describe("Devices", () => {
     expect(() => devices.createBootstrapPairingToken()).toThrow(DeviceError);
   });
 
+  // REQ-109
   it("issues a device credential that verifies correctly", () => {
     const devices = new Devices();
     const { pairingToken } = devices.createBootstrapPairingToken();
@@ -21,11 +22,13 @@ describe("Devices", () => {
     expect(device!.label).toBe("桌面端");
   });
 
+  // REQ-109
   it("rejects an unknown device token", () => {
     const devices = new Devices();
     expect(devices.verify("not-a-real-token")).toBeNull();
   });
 
+  // REQ-032
   it("invalidates a pairing token after single use", () => {
     const devices = new Devices();
     const { pairingToken } = devices.createBootstrapPairingToken();
@@ -33,6 +36,7 @@ describe("Devices", () => {
     expect(() => devices.pair(pairingToken, "第二台")).toThrow(DeviceError);
   });
 
+  // REQ-032
   it("rejects pairing with empty label", () => {
     const devices = new Devices();
     const { pairingToken } = devices.createBootstrapPairingToken();
@@ -40,6 +44,7 @@ describe("Devices", () => {
     expect(() => devices.pair(pairingToken, "   ")).toThrow(DeviceError);
   });
 
+  // REQ-032
   it("lets a paired device issue a new pairing token for mobile", () => {
     const devices = new Devices();
     const { pairingToken: bootstrap } = devices.createBootstrapPairingToken();
@@ -55,6 +60,7 @@ describe("Devices", () => {
     expect(devices.list()).toHaveLength(2);
   });
 
+  // REQ-146
   it("revokes a device and invalidates its token immediately", () => {
     const devices = new Devices();
     const { pairingToken } = devices.createBootstrapPairingToken();
@@ -65,6 +71,7 @@ describe("Devices", () => {
     expect(devices.list()).toHaveLength(0);
   });
 
+  // REQ-146
   it("revokeAllExcept keeps only the specified device", () => {
     const devices = new Devices();
     const { pairingToken: b1 } = devices.createBootstrapPairingToken();
@@ -83,6 +90,7 @@ describe("Devices", () => {
     expect(devices.list()[0].id).toBe(d1);
   });
 
+  // REQ-109
   it("list() never exposes token hashes", () => {
     const devices = new Devices();
     const { pairingToken } = devices.createBootstrapPairingToken();
@@ -95,6 +103,7 @@ describe("Devices", () => {
   describe("idle timeout", () => {
     afterEach(() => vi.useRealTimers());
 
+    // REQ-030
     it("refreshes lastActiveAt on every authenticated request", () => {
       const devices = new Devices();
       const { pairingToken } = devices.createBootstrapPairingToken();
@@ -108,6 +117,7 @@ describe("Devices", () => {
       expect(device!.lastActiveAt).toBe(base + 1000);
     });
 
+    // REQ-030
     it("rejects and deletes a token idle longer than 5 days", () => {
       const devices = new Devices();
       const { pairingToken } = devices.createBootstrapPairingToken();
@@ -120,6 +130,7 @@ describe("Devices", () => {
       expect(devices.list()).toHaveLength(0);
     });
 
+    // REQ-030
     it("keeps a token valid just under the 5-day idle window", () => {
       const devices = new Devices();
       const { pairingToken } = devices.createBootstrapPairingToken();
@@ -129,6 +140,7 @@ describe("Devices", () => {
     });
   });
 
+  // REQ-066
   it("revokeAll invalidates every device including the caller", () => {
     const devices = new Devices();
     const { pairingToken: b1 } = devices.createBootstrapPairingToken();

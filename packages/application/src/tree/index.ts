@@ -191,17 +191,20 @@ export function treeCommands(repo: TreeStore, notes: ReturnType<typeof noteComma
     return true;
   }
 
-  function tree() {
+  function tree(metadataOnly = false) {
     const rows = repo.tree({
+      metadataOnly,
       root: SYSTEM_ROOT_NOTE_ID,
       trash: SYSTEM_TRASH_NOTE_ID,
       calendar: CALENDAR_NOTE_ID,
       trashPlacement: SYSTEM_TRASH_PLACEMENT_ID,
       trashParent: SYSTEM_TRASH_PLACEMENT_ID,
     });
-    return rows.map(({ contentData, contentCodec, ...row }) =>
+    return rows.map(({ contentData, contentCodec, protectedVersion, ...row }) =>
       contentData === null
-        ? row
+        ? protectedVersion != null
+          ? { ...row, protectedVersion }
+          : row
         : {
             ...row,
             contentJson: repo.decodeStoredContent(contentData, contentCodec as ContentCodec),

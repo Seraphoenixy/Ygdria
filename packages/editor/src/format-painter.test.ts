@@ -18,6 +18,7 @@ function createTestEditor(content: Record<string, unknown>) {
 }
 
 describe("format-painter", () => {
+  // REQ-125
   it("segments Chinese words with Intl.Segmenter instead of selecting the whole run", () => {
     const text = "测试中文分词效果";
     const result = findWordOffsetsInText(text, 3);
@@ -26,12 +27,14 @@ describe("format-painter", () => {
     expect(selected.length).toBeLessThan(text.length);
   });
 
+  // REQ-125
   it("handles mixed Chinese and English word boundaries", () => {
     const text = "使用 TypeScript 开发";
     const result = findWordOffsetsInText(text, 6);
     expect(text.slice(result.start, result.end)).toBe("TypeScript");
   });
 
+  // REQ-125
   it("only includes block formatting when selection is collapsed or covers the full block", () => {
     const editor = createTestEditor({
       type: "doc",
@@ -54,6 +57,7 @@ describe("format-painter", () => {
     }
   });
 
+  // REQ-125
   it("preserves target block type when applying partial inline format including redacted", () => {
     const editor = createTestEditor({
       type: "doc",

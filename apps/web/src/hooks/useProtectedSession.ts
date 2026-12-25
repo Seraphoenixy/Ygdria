@@ -16,7 +16,7 @@ import {
 } from "@ygdria/client-core/protection/client-crypto";
 import type { Locale } from "@ygdria/workspace-ui/i18n";
 import { t } from "@ygdria/workspace-ui/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { clearRemoteCredential } from "../platform/credentialStorage";
 import { treeIndex } from "@ygdria/client-core/tree";
 import type { TreePlacement } from "../types/workspace";
@@ -84,6 +84,8 @@ export function useProtectedSession({
     unlocked: boolean;
     timeoutMs: number;
   }>({ configured: false, unlocked: false, timeoutMs: DEFAULT_PROTECTED_SESSION_TIMEOUT_MS });
+  const titleCache = useRef(new Map<string, { version: number; title: string }>());
+  const server = client.getServerUrl?.();
   const [decryptedTitles, setDecryptedTitles] = useState<Map<string, string>>(new Map());
   const [passwordDialog, setPasswordDialog] = useState<PasswordDialogMode>(null);
   const pendingProtectRef = useRef<{ rootNoteId: string; protect: boolean } | null>(null);
@@ -114,6 +116,7 @@ export function useProtectedSession({
   // Auto-lock callback: when the client session locks, update UI state
   useEffect(() => {
     session.setOnLock(() => {
+      titleCache.current.clear();
       setProtectedSession((prev) => {
         if (prev.unlocked) return { ...prev, unlocked: false };
         return prev;
@@ -124,37 +127,67 @@ export function useProtectedSession({
     return () => session.setOnLock(null);
   }, [session, refreshTree]);
 
-  // Decrypt protected note titles for the tree when the session is unlocked.
+  useLayoutEffect(() => {
+    titleCache.current.clear();
+    setDecryptedTitles((previous) => (previous.size ? new Map() : previous));
+  }, [client, server]);
+
   useEffect(() => {
-    if (!protectedSession.unlocked) {
-      setDecryptedTitles((titles) => (titles.size ? new Map() : titles));
-      return;
-    }
-    const placements = treeData ?? [];
-    const protectedPlacements = placements.filter((p) => p.isProtected && p.contentJson);
-    if (protectedPlacements.length === 0) {
-      setDecryptedTitles((titles) => (titles.size ? new Map() : titles));
+    const cache = titleCache.current;
+    if (!protectedSession.unlocked || deviceAccess !== "ready") {
+      cache.clear();
+      setDecryptedTitles((previous) => (previous.size ? new Map() : previous));
       return;
     }
     let cancelled = false;
-    void (async () => {
-      const next = new Map<string, string>();
-      for (const placement of protectedPlacements) {
-        if (cancelled) return;
-        if (next.has(placement.noteId)) continue;
+    const pending = new Map<string, TreePlacement>();
+    const titles = new Map<string, string>();
+    for (const item of treeData ?? []) {
+      if (!item.isProtected) continue;
+      const hit = cache.get(item.noteId);
+      if (hit && hit.version === item.protectedVersion) titles.set(item.noteId, hit.title);
+      else pending.set(item.noteId, item);
+    }
+    for (const id of cache.keys()) if (!titles.has(id)) cache.delete(id);
+    const publish = () =>
+      setDecryptedTitles((previous) =>
+        previous.size === titles.size &&
+        [...titles].every(([id, title]) => previous.get(id) === title)
+          ? previous
+          : new Map(titles),
+      );
+    publish();
+    const work = pending.values();
+    const read = async () => {
+      for (const item of work) {
+        if (cancelled || !session.isUnlocked) return;
         try {
-          const payload = await session.decrypt<ProtectedPayload>(placement.contentJson!);
-          if (payload.title) next.set(placement.noteId, payload.title);
+          const note = item.contentJson
+            ? undefined
+            : await (item.isTrashed
+                ? client.getTrashedNote(item.noteId)
+                : client.getNote(item.noteId));
+          const ciphertext = item.contentJson ?? note?.contentCiphertext;
+          if (cancelled || !session.isUnlocked || !ciphertext) continue;
+          const payload = await session.decrypt<ProtectedPayload>(ciphertext);
+          if (cancelled || !session.isUnlocked) return;
+          if (payload.title) {
+            titles.set(item.noteId, payload.title);
+            if (note?.version !== undefined && note.version === item.protectedVersion)
+              cache.set(item.noteId, { version: note.version, title: payload.title });
+          }
         } catch {
-          // Skip unreadable payloads — the placeholder will be shown instead.
+          // 获取或解密失败时保留占位标题，下一次目录刷新时重试。
         }
       }
-      if (!cancelled) setDecryptedTitles(next);
-    })();
+    };
+    void Promise.all(Array.from({ length: Math.min(4, pending.size) }, read)).then(() => {
+      if (!cancelled && session.isUnlocked) publish();
+    });
     return () => {
       cancelled = true;
     };
-  }, [protectedSession.unlocked, treeData, session]);
+  }, [protectedSession.unlocked, deviceAccess, treeData, session, client, server]);
 
   const handleProtectedSessionToggle = useCallback(() => {
     if (protectedSession.unlocked) {

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { resolveTabEditing, updateNoteTabPlacement, useWorkspaceTabs } from "./useWorkspaceTabs";
 import type { WorkspaceTab } from "../types/workspace";
 
+// REQ-117、REQ-122
 it("replaces unpinned notes, preserves pinned tabs and activates an existing clone", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const root = createRoot(document.createElement("div"));
@@ -33,6 +34,7 @@ it("replaces unpinned notes, preserves pinned tabs and activates an existing clo
   }
 });
 
+// REQ-022、REQ-187
 it("honors quick edit on a read-only tab and restores ordinary tab switches", () => {
   expect(resolveTabEditing(true, false, true)).toBe(true);
   expect(resolveTabEditing(true, true, false)).toBe(true);
@@ -49,14 +51,17 @@ describe("updateNoteTabPlacement", () => {
     placementId: "clone-a",
   };
 
+  // REQ-005、REQ-122
   it("updates an existing note tab when another clone is opened", () => {
     expect(updateNoteTabPlacement(tab, "clone-b")).toEqual({ ...tab, placementId: "clone-b" });
   });
 
+  // REQ-122
   it("preserves the known placement when the caller has no placement context", () => {
     expect(updateNoteTabPlacement(tab)).toBe(tab);
   });
 
+  // REQ-122
   it("does not change non-note tabs", () => {
     const settings: WorkspaceTab = { id: "settings", kind: "settings" };
     expect(updateNoteTabPlacement(settings, "ignored")).toBe(settings);

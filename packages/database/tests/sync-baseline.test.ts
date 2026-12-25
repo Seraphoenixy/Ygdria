@@ -4,6 +4,7 @@ import { advanceCursor, applyMigrations, createDatabase, notebook } from "@ygdri
 import { describe, expect, it } from "vitest";
 
 describe("authoritative snapshot absence", () => {
+  // REQ-059
   it("removes synchronized missing notes, preserves unsent creations and recovers offline edits", () => {
     const { sqlite } = createDatabase(":memory:");
     applyMigrations(sqlite);
@@ -32,6 +33,7 @@ describe("authoritative snapshot absence", () => {
     }
   });
 
+  // REQ-059
   it("keeps unsent children reachable when their synchronized parent is absent", () => {
     const { sqlite } = createDatabase(":memory:");
     applyMigrations(sqlite);
@@ -56,6 +58,7 @@ describe("authoritative snapshot absence", () => {
       sqlite.close();
     }
   });
+  // REQ-059
   it("changes unacknowledged identities once per compaction generation and retains their content", () => {
     const { sqlite } = createDatabase(":memory:");
     applyMigrations(sqlite);

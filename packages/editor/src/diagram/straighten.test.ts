@@ -26,6 +26,7 @@ function graph(nodes: Node[], edges: Edge[]): LayoutData {
   };
 }
 
+// REQ-048
 it("keeps the login success arrow pointing up into Ready beside the failure loop", () => {
   const x = 146.66666666666669;
   const success = edge("Login", "Ready", [
@@ -49,6 +50,7 @@ it("keeps the login success arrow pointing up into Ready beside the failure loop
   expect(loop).toEqual(before);
 });
 
+// REQ-048、REQ-061
 it("drops duplicate ports on either end without removing the real elbow", () => {
   const link = edge("a", "b", [
     [40, 0],
@@ -65,6 +67,7 @@ it("drops duplicate ports on either end without removing the real elbow", () => 
   ]);
 });
 
+// REQ-048、REQ-061
 it("connects offset nodes vertically without moving nodes or reusing a busy port", () => {
   const branch = edge("a", "b", [
     [0, 20],
@@ -89,6 +92,7 @@ it("connects offset nodes vertically without moving nodes or reusing a busy port
   expect(branch.curve).toBe("rounded");
 });
 
+// REQ-048、REQ-061
 it.each([
   [1, 1],
   [-1, 1],
@@ -116,6 +120,7 @@ it.each([
   },
 );
 
+// REQ-048、REQ-061
 it("projects both diamond ports onto the original lane even without simplification", () => {
   const link = edge("a", "b", [
     [8, 16],
@@ -129,6 +134,7 @@ it("projects both diamond ports onto the original lane even without simplificati
   expect(link.points!.at(-1)!.y).toBe(185);
 });
 
+// REQ-048、REQ-061
 it("keeps horizontal diamond entry and exit on the actual outline", () => {
   const link = edge("a", "b", [
     [32, 4],
@@ -142,6 +148,7 @@ it("keeps horizontal diamond entry and exit on the actual outline", () => {
   expect(link.points!.at(-1)!.x).toBe(170);
 });
 
+// REQ-048、REQ-061
 it("uses orthogonal rounded fallback segments even when the graph exceeds the search budget", () => {
   const link = edge("a", "b", [
     [0, 20],
@@ -160,6 +167,7 @@ it("uses orthogonal rounded fallback segments even when the graph exceeds the se
   expect(link.curve).toBe("rounded");
 });
 
+// REQ-048、REQ-061
 it("keeps a relay clear of the middle node and uses its existing side lane", () => {
   const link = edge("a", "b", [
     [0, 20],
@@ -178,6 +186,7 @@ it("keeps a relay clear of the middle node and uses its existing side lane", () 
   ]);
 });
 
+// REQ-048、REQ-061
 it("routes around a crossing when every direct path would cut the other edge", () => {
   const branch = edge("a", "b", [
     [0, 20],
@@ -205,6 +214,7 @@ it("routes around a crossing when every direct path would cut the other edge", (
   expect(points.at(-1)).toEqual({ x: 200, y: 220 });
 });
 
+// REQ-048、REQ-061
 it("leaves the original path intact when a label blocks the shortcut", () => {
   const link = edge("a", "b", [
     [-40, 0],
@@ -232,6 +242,7 @@ it("leaves the original path intact when a label blocks the shortcut", () => {
   ]);
 });
 
+// REQ-048、REQ-061
 it("skips groups, oversized diagrams, unmeasured paths and self loops", () => {
   for (const kind of ["group", "size", "missing", "loop"]) {
     const link = edge("a", "b", [

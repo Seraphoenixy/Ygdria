@@ -30,6 +30,31 @@
     ],
     "bindings": [
       {
+        "requirement": "REQ-019",
+        "document": "docs/design/02-详细设计/2.2-工作区与阅读.md",
+        "path": "apps/web/quality/codeLines.tsx"
+      },
+      {
+        "requirement": "REQ-020",
+        "document": "docs/design/02-详细设计/2.2-工作区与阅读.md",
+        "path": "packages/editor/src/table-layout.ts"
+      },
+      {
+        "requirement": "REQ-044",
+        "document": "docs/design/02-详细设计/2.2-工作区与阅读.md",
+        "path": "apps/web/quality/scenes.tsx"
+      },
+      {
+        "requirement": "REQ-060",
+        "document": "docs/design/02-详细设计/2.6-远端与同步.md",
+        "path": "apps/web/src/hooks/useSync.editing.test.tsx"
+      },
+      {
+        "requirement": "REQ-184",
+        "document": "docs/design/02-详细设计/2.5-认证与保护.md",
+        "path": "apps/web/src/hooks/useProtectedSession.ts"
+      },
+      {
         "requirement": "REQ-213",
         "document": "docs/design/03-专项设计/3.3-配置设计.md",
         "path": "apps/desktop/scripts/reader.nsh"

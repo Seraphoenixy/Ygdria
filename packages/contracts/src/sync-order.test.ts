@@ -7,6 +7,7 @@ const placement = (id: string, parentPlacementId: string | null) => ({
   data: { id, parentPlacementId },
 });
 describe("materialized sync dependency order", () => {
+  // REQ-038
   it("keeps stable passes when duplicate parents become ready in different rounds", () => {
     const changes = [
       placement("leaf", "branch"),
@@ -19,6 +20,7 @@ describe("materialized sync dependency order", () => {
     ];
     expect(orderSyncChanges(changes)).toEqual([2, 3, 4, 1, 5, 0, 6].map((i) => changes[i]));
   });
+  // REQ-038
   it("retains unresolved baseline rows after all acyclic placements", () => {
     const rows = [
       { id: "a", parentPlacementId: "b" },
@@ -27,6 +29,7 @@ describe("materialized sync dependency order", () => {
     ];
     expect(orderPlacements(rows, (row) => row, true)).toEqual([rows[1], rows[0], rows[2]]);
   });
+  // REQ-038
   it("orders notes, ancestors, descendants, and order snapshots without mutating inputs", () => {
     const changes = [
       placement("child", "parent"),
@@ -44,6 +47,7 @@ describe("materialized sync dependency order", () => {
     ]);
     expect(changes[0].entityId).toBe("child");
   });
+  // REQ-038
   it("retains duplicates and permits parents that already exist outside this batch", () => {
     const p = placement("parent", "existing");
     expect(orderSyncChanges([placement("child", "parent"), p, p]).map((c) => c.entityId)).toEqual([
@@ -53,6 +57,7 @@ describe("materialized sync dependency order", () => {
     ]);
     expect(orderSyncChanges([1, 2, 3])).toEqual([1, 2, 3]);
   });
+  // REQ-038、REQ-111
   it("reports cycles before partial application, while malformed ids can be validated by the receiver", () => {
     expect(() => orderSyncChanges([placement("a", "b"), placement("b", "a")])).toThrow(/cycle/);
     expect(

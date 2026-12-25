@@ -1,28 +1,77 @@
-import { useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+
+const fixedLineHeight = 24;
+
+// 大代码块的源码仍由编辑器完整持有。行号只覆盖窗口及上下各一行。
+function VisibleLineNumbers({ count }: { count: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const numbers = ref.current;
+    const gutter = numbers?.parentElement;
+    if (!numbers || !gutter) return;
+    let frame = 0;
+    let previousStart = -1;
+    let previousEnd = -1;
+    const update = () => {
+      frame = 0;
+      const { top } = gutter.getBoundingClientRect();
+      const start = Math.max(0, Math.floor(-top / fixedLineHeight) - 1);
+      const end = Math.min(count, Math.ceil((window.innerHeight - top) / fixedLineHeight) + 1);
+      if (start === previousStart && end === previousEnd) return;
+      previousStart = start;
+      previousEnd = end;
+      const lines = [];
+      for (let i = start; i < end; i++) lines.push(i + 1);
+      numbers.style.top = start * fixedLineHeight + "px";
+      numbers.textContent = lines.join("\n");
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    schedule();
+    const scroller = gutter.closest(".document-scroll") ?? window;
+    scroller.addEventListener("scroll", schedule, true);
+    window.addEventListener("resize", schedule);
+    const observer =
+      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedule);
+    observer?.observe(gutter.closest(".ygdria-editor") ?? gutter);
+    return () => {
+      cancelAnimationFrame(frame);
+      scroller.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("resize", schedule);
+      observer?.disconnect();
+    };
+  }, [count]);
+  return <span ref={ref} />;
+}
 
 export function CodeBlockBody({
   code,
   active,
-  maxNumberedLines = Infinity,
+  maxMeasuredLines = Infinity,
   codePreRef,
   children,
 }: {
   code: string;
   active: boolean;
-  maxNumberedLines?: number;
+  maxMeasuredLines?: number;
   codePreRef: RefObject<HTMLPreElement | null>;
   children: ReactNode;
 }) {
   const [lineTops, setLineTops] = useState<number[]>([]);
-  const starts = useMemo(() => {
-    if (!active) return [];
-    const offsets = [0];
+  const { starts, fixedCount } = useMemo(() => {
+    const offsets: number[] = [];
+    if (!active) return { starts: offsets, fixedCount: 0 };
+    let count = 1;
+    if (maxMeasuredLines > 0) offsets.push(0);
     for (let index = code.indexOf("\n"); index !== -1; index = code.indexOf("\n", index + 1)) {
-      if (offsets.length >= maxNumberedLines) return [];
-      offsets.push(index + 1);
+      count++;
+      if (count <= maxMeasuredLines) offsets.push(index + 1);
     }
-    return offsets;
-  }, [active, code, maxNumberedLines]);
+    return count > maxMeasuredLines
+      ? { starts: [], fixedCount: count }
+      : { starts: offsets, fixedCount: 0 };
+  }, [active, code, maxMeasuredLines]);
   useLayoutEffect(() => {
     const pre = codePreRef.current;
     if (!pre || !starts.length || typeof document.createRange().getClientRects !== "function")
@@ -88,25 +137,31 @@ export function CodeBlockBody({
     };
   }, [active, code, codePreRef, starts]);
 
+  const fixedStyle = fixedCount ? { lineHeight: fixedLineHeight + "px" } : undefined;
+  const measured = starts.length > 0 && lineTops.length === starts.length;
   return (
-    <div className="ygdria-code-block-body">
+    <div
+      className={fixedCount ? "ygdria-code-block-body is-fixed-lines" : "ygdria-code-block-body"}
+    >
       <div
-        hidden={active && !starts.length}
-        className={`ygdria-code-block-gutter${lineTops.length === starts.length ? " is-measured" : ""}`}
+        style={fixedStyle}
+        className={`ygdria-code-block-gutter${measured ? " is-measured" : ""}`}
         aria-hidden="true"
         contentEditable={false}
       >
-        {active &&
+        {fixedCount > 0 ? (
+          <VisibleLineNumbers count={fixedCount} />
+        ) : (
           starts.map((_, i) => (
-            <span
-              key={i}
-              style={lineTops.length === starts.length ? { top: `${lineTops[i]}px` } : undefined}
-            >
+            <span key={i} style={measured ? { top: `${lineTops[i]}px` } : undefined}>
               {i + 1}
             </span>
-          ))}
+          ))
+        )}
       </div>
-      <pre ref={codePreRef}>{children}</pre>
+      <pre ref={codePreRef} style={fixedStyle}>
+        {children}
+      </pre>
     </div>
   );
 }

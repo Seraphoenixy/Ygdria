@@ -1,3 +1,4 @@
+import { sameDocument } from "@ygdria/document";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
@@ -226,13 +227,12 @@ const FootnoteDef = Node.create({
   addNodeView() { return ReactNodeViewRenderer(FootnoteDefView); },
 });
 
-function normalizeMathContent(content: NoteContent): NoteContent {
-  // Preserve the original tree when neither legacy formulas nor inline math are present.
+function createMathNormalizer() {
+  const cache = new WeakMap<object, NoteContent>();
   const hasMath = (node: any): boolean =>
     node?.type === "mathInline" ||
     (typeof node?.text === "string" && node.text.includes("$")) ||
     (Array.isArray(node?.content) && node.content.some(hasMath));
-  if (!hasMath(content)) return content;
   const splitInlineMath = (node: any) => {
     if (node?.type !== "text" || typeof node.text !== "string") return [normalizeNode(node)];
     const formulaPattern = /(?<!\\)\$([^$\n]+?)\$/g;
@@ -240,7 +240,8 @@ function normalizeMathContent(content: NoteContent): NoteContent {
     let position = 0;
     let match: RegExpExecArray | null;
     while ((match = formulaPattern.exec(node.text))) {
-      if (match.index > position) parts.push({ ...node, text: node.text.slice(position, match.index) });
+      if (match.index > position)
+        parts.push({ ...node, text: node.text.slice(position, match.index) });
       parts.push({ type: "mathInline", attrs: { formula: match[1].trim() } });
       position = match.index + match[0].length;
     }
@@ -250,26 +251,53 @@ function normalizeMathContent(content: NoteContent): NoteContent {
   };
   const normalizeNode = (node: any): any => {
     if (!node || typeof node !== "object") return node;
-    const hasMalformedMath = node.type === "paragraph" && (node.content ?? []).some(
-      (child: any) => child.type === "mathInline" && /[\u3400-\u9fff\u3000-\u303f“”]/.test(child.attrs?.formula ?? ""),
-    );
+    const cached = cache.get(node);
+    if (cached) return cached;
+    const result = normalizeUncached(node);
+    cache.set(node, result);
+    return result;
+  };
+  const normalizeUncached = (node: any): any => {
+    if (!node || typeof node !== "object") return node;
+    const hasMalformedMath =
+      node.type === "paragraph" &&
+      (node.content ?? []).some(
+        (child: any) =>
+          child.type === "mathInline" &&
+          /[\u3400-\u9fff\u3000-\u303f“”]/.test(child.attrs?.formula ?? ""),
+      );
     if (hasMalformedMath) {
-      const restored = (node.content ?? []).map((child: any) =>
-        child.type === "mathInline" ? `$${child.attrs?.formula ?? ""}$` : child.type === "text" ? child.text ?? "" : "",
-      ).join("");
+      const restored = (node.content ?? [])
+        .map((child: any) =>
+          child.type === "mathInline"
+            ? `$${child.attrs?.formula ?? ""}$`
+            : child.type === "text"
+              ? (child.text ?? "")
+              : "",
+        )
+        .join("");
       return normalizeNode({ ...node, content: [{ type: "text", text: restored }] });
     }
-    const text = node.type === "paragraph"
-      ? (node.content ?? []).every((child: any) => child.type === "text")
-        ? (node.content ?? []).map((child: any) => child.text ?? "").join("")
-        : ""
-      : "";
+    const text =
+      node.type === "paragraph"
+        ? (node.content ?? []).every((child: any) => child.type === "text")
+          ? (node.content ?? []).map((child: any) => child.text ?? "").join("")
+          : ""
+        : "";
     const blockFormula = text.match(/^\$\$\s*([\s\S]*?)\s*\$\$$/);
     if (blockFormula) return { type: "mathBlock", attrs: { formula: blockFormula[1].trim() } };
     if (!Array.isArray(node.content)) return node;
-    return { ...node, content: node.content.flatMap(splitInlineMath) };
+    let changed = false;
+    const content = [];
+    for (const child of node.content) {
+      const parts = splitInlineMath(child);
+      if (parts.length !== 1 || parts[0] !== child) changed = true;
+      for (const part of parts) content.push(part);
+    }
+    return changed ? { ...node, content } : node;
   };
-  return normalizeNode(content) as NoteContent;
+  return (content: NoteContent) =>
+    hasMath(content) ? (normalizeNode(content) as NoteContent) : content;
 }
 
 export function YgdriaEditor({
@@ -346,7 +374,15 @@ export function YgdriaEditor({
   onSaveRef.current = onSave;
   if (onSave) lastEditableOnSaveRef.current = onSave;
   onUploadErrorRef.current = onUploadError;
-  const normalizedContent = useMemo(() => normalizeMathContent(content), [content]);
+  const normalizeMathContent = useMemo(createMathNormalizer, [documentId]);
+  const emitted = useRef<NoteContent | undefined>(undefined);
+  const normalizedContent = useMemo(
+    () =>
+      content === emitted.current && documentId === documentIdRef.current
+        ? content
+        : normalizeMathContent(content),
+    [content, normalizeMathContent, documentId],
+  );
   const blockCount = normalizedContent.content?.length ?? 0;
   // 仅扩展组合变化时重建实例。正文、语言与编辑状态在原视图上更新。
   const isExternal = !!externalDocument;
@@ -404,7 +440,10 @@ export function YgdriaEditor({
       // View-mode transactions (including plugin and selection updates) must
       // never persist content. Otherwise a stale editor can overwrite the
       // note selected after it.
-      if (editor.isEditable) onSaveRef.current?.(snapshot(editor.state.doc));
+      if (editor.isEditable) {
+        emitted.current = snapshot(editor.state.doc);
+        onSaveRef.current?.(emitted.current);
+      }
     },
     editorProps: {
       attributes,
@@ -561,8 +600,9 @@ export function YgdriaEditor({
     // by an external update (for example, a completed sync), without emitting
     // a save. Comparing the documents avoids resetting the cursor after the
     // normal save response republishes content that is already on screen.
-    if (!documentChanged && JSON.stringify(snapshot(editor.state.doc)) === JSON.stringify(normalizedContent)) return;
+    if (!documentChanged && sameDocument(snapshot(editor.state.doc), normalizedContent)) return;
     const { from, to } = editor.state.selection;
+    emitted.current = undefined;
     editor.commands.setContent(normalizedContent as any, { emitUpdate: false });
     if (!documentChanged) editor.commands.setTextSelection({ from, to });
     documentIdRef.current = documentId;

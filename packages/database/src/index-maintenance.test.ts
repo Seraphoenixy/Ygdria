@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { applyMigrations, createDatabase, openReadOnly } from "./index.js";
 
+// REQ-039
 it("索引检查只读，重建失败时回滚", () => {
   const cwd = mkdtempSync(join(tmpdir(), "ygdria-cli-"));
   const file = join(cwd, "ygdria.db");

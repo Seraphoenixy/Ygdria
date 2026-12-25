@@ -60,7 +60,7 @@ export const Document = memo(function Document(props: DocumentProps) {
     <article className="note-content note-content-code">
       <div className="code-note-editor">
         <div className="ygdria-document ygdria-editor code-note-document">
-          <StaticCodeBlock code={source} language={language} maxNumberedLines={10000} />
+          <StaticCodeBlock code={source} language={language} />
         </div>
       </div>
     </article>

@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { createReaderSession } from "./index.js";
 
+// REQ-047
 it("导航或关闭后忽略过期的文件内容和错误", async () => {
   const session = createReaderSession();
   const page = { root: "root", file: "first.md" };

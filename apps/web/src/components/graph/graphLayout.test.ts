@@ -27,6 +27,7 @@ function fixture() {
 
 afterEach(() => vi.unstubAllGlobals());
 
+// REQ-016
 it("matches nearest visible hit targets across grid boundaries, zoom levels and touch radii", () => {
   const { points } = fixture();
   for (const k of [0.05, 0.8, 4]) {
@@ -49,6 +50,7 @@ it("matches nearest visible hit targets across grid boundaries, zoom levels and 
   }
 });
 
+// REQ-016
 it("sends only geometry to the worker and preserves a dragged point on incoming frames", () => {
   const worker = {
     postMessage: vi.fn(),
@@ -89,6 +91,7 @@ it("sends only geometry to the worker and preserves a dragged point on incoming 
   expect(worker.onmessage).toBeNull();
 });
 
+// REQ-016
 it("continues layout locally if the worker fails to load", async () => {
   const worker = {
     postMessage: vi.fn(),
@@ -114,6 +117,7 @@ it("continues layout locally if the worker fails to load", async () => {
   }
 });
 
+// REQ-016
 it("offloads medium graphs (>= 60 nodes) to the layout worker", () => {
   const worker = {
     postMessage: vi.fn(),

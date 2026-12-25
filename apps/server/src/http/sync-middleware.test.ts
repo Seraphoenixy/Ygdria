@@ -1,4 +1,3 @@
-// REQ-036
 import Fastify from "fastify";
 import { brotliDecompressSync,gunzipSync,gzipSync } from "node:zlib";
 import { afterEach,describe,expect,it } from "vitest";
@@ -22,6 +21,7 @@ function codecApp(limit = 1024) {
 }
 
 describe("sync request compression security", () => {
+  // REQ-050
   it("retains gzip and identity support on the sync push route", async () => {
     const app = codecApp();
     const body = { changes: [] };
@@ -37,6 +37,7 @@ describe("sync request compression security", () => {
     }
   });
 
+  // REQ-050、REQ-208
   it("rejects Brotli and stacked encodings without invoking their decoders", async () => {
     const app = codecApp();
     for (const encoding of ["br", "gzip, br", "deflate"]) {
@@ -50,6 +51,7 @@ describe("sync request compression security", () => {
     }
   });
 
+  // REQ-050
   it("does not decode custom sync bodies on unrelated endpoints", async () => {
     const app = codecApp();
     const response = await app.inject({
@@ -61,6 +63,7 @@ describe("sync request compression security", () => {
     expect(response.statusCode).toBe(415);
   });
 
+  // REQ-050
   it("enforces the decoded route limit during gzip expansion, including concatenated members", async () => {
     const app = codecApp(1024);
     for (const payload of [
@@ -77,6 +80,7 @@ describe("sync request compression security", () => {
     }
   });
 
+  // REQ-050
   it("rejects oversized encoded bodies before processing", async () => {
     const app = codecApp(128);
     const response = await app.inject({
@@ -88,6 +92,7 @@ describe("sync request compression security", () => {
     expect(response.statusCode).toBe(413);
   });
 
+  // REQ-050
   it("reports invalid gzip and invalid JSON as client errors", async () => {
     const app = codecApp();
     for (const payload of [Buffer.from("not gzip"), gzipSync("not JSON")]) {
@@ -101,6 +106,7 @@ describe("sync request compression security", () => {
     }
   });
 
+  // REQ-109
   it("keeps device authentication ahead of decoding and rejects compression on public login", async () => {
     const app = buildApp({ databaseUrl: ":memory:", enableDeviceAuth: true });
     applications.push(app);
@@ -119,6 +125,7 @@ describe("sync request compression security", () => {
     }
   });
 
+  // 工程检查 HTTP响应压缩
   it("retains gzip and Brotli response compression", async () => {
     const app = codecApp();
     for (const encoding of ["gzip", "br"]) {

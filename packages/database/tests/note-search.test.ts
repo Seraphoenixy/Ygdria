@@ -1,5 +1,4 @@
 import { notebook } from "@ygdria/database";
-// REQ-023
 import { createNoteService, type NoteService, NotFoundError } from "@ygdria/application";
 import {
   applyMigrations,
@@ -19,6 +18,7 @@ beforeEach(() => {
 });
 afterEach(() => sqlite.close());
 
+// REQ-023、REQ-104
 it("filters a subtree by keyword, exact tag, type and local date bounds before paging", () => {
   const root = notes.create({ title: "Audit" });
   const parent = notes.tree().find((p) => p.noteId === root.id)!.placementId;
@@ -78,6 +78,7 @@ it("filters a subtree by keyword, exact tag, type and local date bounds before p
   expect(() => notes.searchPage({ placementId: "missing" })).toThrow(NotFoundError);
 });
 
+// REQ-023
 it("verifies adjacency, supports supplementary Han, and ranks title matches first", () => {
   notes.create({ title: "软件  件安  安全" });
   const title = notes.create({ title: "软件安全标准 𠀀𠀁" });
@@ -91,6 +92,7 @@ it("verifies adjacency, supports supplementary Han, and ranks title matches firs
   expect(notes.search("OR")).toEqual([]);
 });
 
+// REQ-023
 it("keeps the Han index in sync with edits, archive, deletion, restoration and protection", () => {
   const n = notes.create({ title: "测试标题" });
   notes.update(n.id, { title: "修改标题", expectedVersion: n.version });
@@ -121,6 +123,7 @@ it("keeps the Han index in sync with edits, archive, deletion, restoration and p
   expect(matches()).toHaveLength(0);
 });
 
+// REQ-023
 it("uses a stable tie break across pages with the same modification time", () => {
   for (let i = 0; i < 65; i++) notes.create({ title: "Audit test " + i, tags: ["audit"] });
   sqlite.exec("UPDATE notes SET updated_at=1000");

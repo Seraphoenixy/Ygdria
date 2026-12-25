@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { assertSecureNode } from "./node-security.mjs";
 
+// 工程检查 Node 运行版本校验
 test("release runtime rejects old, unsupported and prerelease Node versions", () => {
   for (const version of [
     "24.18.0",
@@ -20,6 +21,7 @@ test("release runtime rejects old, unsupported and prerelease Node versions", ()
   }
 });
 
+// 工程检查 Node 运行版本校验
 test("local and CI runtime pins agree with the security floor", () => {
   const version = readFileSync(new URL("../.nvmrc", import.meta.url), "utf8").trim();
   assertSecureNode(version);

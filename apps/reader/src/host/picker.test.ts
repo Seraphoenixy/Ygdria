@@ -23,6 +23,7 @@ function dialog(...filePaths: string[]) {
   return vi.fn(async () => ({ canceled: !filePaths.length, filePaths }));
 }
 
+// REQ-079
 it("shares the selected folder or file's parent across dialogs and Reader sessions", async () => {
   const folderDialog = dialog(project);
   await createPicker(profile, new Library(), folderDialog)(true);
@@ -43,6 +44,7 @@ it("shares the selected folder or file's parent across dialogs and Reader sessio
   await expect(library.list({ root, file: "" })).rejects.toThrow("Invalid path");
 });
 
+// REQ-079
 it("retains the last directory after cancellation or a rejected selection", async () => {
   const library = new Library();
   await createPicker(profile, library, dialog(project))(true);
@@ -55,6 +57,7 @@ it("retains the last directory after cancellation or a rejected selection", asyn
   expect(next).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: project }));
 });
 
+// REQ-079
 it("falls back to the system default when the directory disappears or becomes a file", async () => {
   const library = new Library();
   await createPicker(profile, library, dialog(project))(true);
@@ -71,6 +74,7 @@ it("falls back to the system default when the directory disappears or becomes a 
   });
 });
 
+// REQ-079
 it("opens a file even when the preference cannot be written", async () => {
   const location = await createPicker(document, new Library(), dialog(document))(false);
   expect(location).toEqual({ root: path.dirname(document), file: "guide.md" });

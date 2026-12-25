@@ -1,3 +1,4 @@
+import { useRowWindow } from "../../hooks/useRowWindow";
 import { ChevronRight, Code2, FileText, Folder, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useTagStats } from "../../hooks/useTagStats";
@@ -153,6 +154,7 @@ export function NewTabSearch({ treeData, focusedPlacementId, loading = false, lo
 
   const showEmpty = rows.length === 0;
   const phone = isPhoneLayout();
+  const { ref, start, end, style } = useRowWindow(rows.length, phone ? 49 : 35, selectedIndex);
   const emptyMessage = isSearching
     ? t(locale, "searchNoResults")
     : loading && placements.length === 0
@@ -206,8 +208,15 @@ export function NewTabSearch({ treeData, focusedPlacementId, loading = false, lo
       {showEmpty ? (
         <div className="nts-empty">{emptyMessage}</div>
       ) : (
-        <div className="nts-tree" role="listbox" aria-label={t(locale, "noteTree")}>
-          {rows.map((row, index) => {
+        <div
+          ref={ref}
+          style={style}
+          className="nts-tree"
+          role="listbox"
+          aria-label={t(locale, "noteTree")}
+        >
+          {rows.slice(start, end).map((row, offset) => {
+            const index = start + offset;
             const placement = row.placement;
             const children = childrenByParent.get(placement.placementId) ?? [];
             const hasChildren = children.length > 0;
@@ -258,8 +267,17 @@ export function NewTabSearch({ treeData, focusedPlacementId, loading = false, lo
       )}
 
       <div className="nts-footer">
-        {isSearching && rows.length > 0 && <span className="nts-count">{t(locale, "newTabSearchCount", { count: String(rows.length) })}</span>}
-        <button className="nts-new-note" type="button" disabled={creatingNote} onClick={() => void createNewNote()}>
+        {isSearching && rows.length > 0 && (
+          <span className="nts-count">
+            {t(locale, "newTabSearchCount", { count: String(rows.length) })}
+          </span>
+        )}
+        <button
+          className="nts-new-note"
+          type="button"
+          disabled={creatingNote}
+          onClick={() => void createNewNote()}
+        >
           <Plus size={16} />
           {t(locale, "newNote")}
         </button>

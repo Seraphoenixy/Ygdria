@@ -29,6 +29,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// REQ-211
 it("retries the same changes GET after an Electron connection timeout", async () => {
   request.mockRejectedValueOnce(timeout).mockResolvedValueOnce(response);
   const client = new RemoteProxyClient(serverUrl, "en");
@@ -39,6 +40,7 @@ it("retries the same changes GET after an Electron connection timeout", async ()
   expect(request.mock.calls[1]).toEqual(request.mock.calls[0]);
 });
 
+// REQ-211
 it("does not replay a cursor write on connection timeout", async () => {
   request.mockRejectedValue(timeout);
   const client = new RemoteProxyClient(serverUrl, "en");
@@ -102,6 +104,7 @@ async function advance(ms: number) {
   });
 }
 
+// REQ-211
 it("reports exhausted retries, suppresses overlapping polls and recovers on reconnection", async () => {
   request.mockImplementation(
     () => new Promise((_, reject) => setTimeout(() => reject(timeout), 10000)),
@@ -132,6 +135,7 @@ it("reports exhausted retries, suppresses overlapping polls and recovers on reco
   }
 });
 
+// REQ-211
 it("backs off after each failed round, caps at five minutes and resets on success", async () => {
   request.mockRejectedValue(new Error("Remote request failed (UND_ERR_CONNECT_TIMEOUT)"));
   const app = await mountSync();
@@ -162,6 +166,7 @@ it("backs off after each failed round, caps at five minutes and resets on succes
   }
 });
 
+// REQ-211
 it("counts a failed transfer after a pending check and allows manual sync during backoff", async () => {
   const pending = { ...response, body: { ...page, changes: [{ changeId: 9419 }] } };
   request.mockImplementation(async ({ path }) => {
@@ -189,6 +194,7 @@ it("counts a failed transfer after a pending check and allows manual sync during
   }
 });
 
+// REQ-211
 it("keeps HTTP errors on the normal schedule and stops checks for invalid credentials", async () => {
   request
     .mockResolvedValueOnce({ ...response, status: 503, body: "upstream timed out" })
@@ -205,6 +211,7 @@ it("keeps HTTP errors on the normal schedule and stops checks for invalid creden
   }
 });
 
+// REQ-211
 it("checks a new server immediately and cancels the old retry timer", async () => {
   request.mockRejectedValue(timeout);
   const app = await mountSync();

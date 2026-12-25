@@ -14,7 +14,11 @@
 import type Database from "better-sqlite3";
 import { createHash } from "node:crypto";
 import { encodeDocumentContent, type ContentCodec } from "../content-codec.js";
-import { readNoteLinkTargets } from "../projections/note-links.js";
+import {
+  readNoteLinkTargets,
+  registerAttachmentExtractor,
+  rebuildAttachmentReferences,
+} from "../projections/note-links.js";
 import { installHanIndex, registerHanTokenizer } from "../projections/han-index.js";
 import {
   SYSTEM_ROOT_NOTE_ID,
@@ -501,6 +505,35 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 29,
+    description: "按当前富文本正文维护附件引用反向索引",
+    checksum: "a81fc3ad00cec720",
+    up(sqlite) {
+      sqlite.exec(`
+        CREATE TABLE IF NOT EXISTS note_attachments (
+          note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+          attachment_id TEXT NOT NULL,
+          PRIMARY KEY(note_id,attachment_id)
+        ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS note_attachments_reverse ON note_attachments(attachment_id,note_id);
+        CREATE TRIGGER IF NOT EXISTS note_attachments_insert AFTER INSERT ON notes
+        WHEN NEW.type='text' AND NEW.is_protected=0
+        BEGIN
+          INSERT INTO note_attachments SELECT NEW.id,value
+          FROM json_each(ygdria_attachment_ids(NEW.content_data,NEW.content_codec));
+        END;
+        CREATE TRIGGER IF NOT EXISTS note_attachments_update AFTER UPDATE OF content_data,content_codec,type,is_protected ON notes
+        BEGIN
+          DELETE FROM note_attachments WHERE note_id=NEW.id;
+          INSERT INTO note_attachments SELECT NEW.id,value
+          FROM json_each(ygdria_attachment_ids(NEW.content_data,NEW.content_codec))
+          WHERE NEW.type='text' AND NEW.is_protected=0;
+        END;
+      `);
+      rebuildAttachmentReferences(sqlite);
+    },
+  },
 ];
 
 /** The supported migration history begins at v11. Older migration records are
@@ -518,6 +551,7 @@ const MIGRATIONS: Migration[] = [
  */
 export function applyMigrations(sqlite: Database.Database): void {
   registerHanTokenizer(sqlite);
+  registerAttachmentExtractor(sqlite);
   // Ensure the migration tracking table exists first.
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

@@ -18,6 +18,7 @@ function diagrams(text) {
   return blocks;
 }
 
+// 工程检查 设计图与职责表一致性
 test("架构说明表和依赖图覆盖总体模块分层图中的每个分组", () => {
   const section = architecture.split("## 架构分层与依赖关系\n")[1]?.split("\n## ")[0];
   assert.ok(section, "缺少架构分层说明");
@@ -35,6 +36,7 @@ test("架构说明表和依赖图覆盖总体模块分层图中的每个分组",
   }
 });
 
+// 工程检查 设计图与职责表一致性
 test("分解图随层展开，协作目录的每个场景都有独立的协作图", () => {
   const sections = overview.split("## 模块协作关系\n")[0].split(/^### /m).slice(1);
   const overviewGraph = sections.find((s) => s.startsWith("总体模块分层图\n"));
@@ -83,6 +85,7 @@ const moduleRows =
     .slice(2)
     .map((line) => line.split(" | ").slice(1, 3)) ?? [];
 
+// 工程检查 设计图与职责表一致性
 test("一级模块和二级模块在职责表中使用完整名称", () => {
   assert.ok(moduleRows.length, "缺少模块职责表");
   for (const [parent, child] of moduleRows) {
@@ -91,6 +94,7 @@ test("一级模块和二级模块在职责表中使用完整名称", () => {
   }
 });
 
+// 工程检查 设计图与职责表一致性
 test("详细设计按功能分列数据流图与控制流图，总览可直达各图", () => {
   const modules = new Set(moduleRows.map(([parent, child]) => (child === "—" ? parent : child)));
   const index = read(root + "design.md")
@@ -157,6 +161,7 @@ test("详细设计按功能分列数据流图与控制流图，总览可直达�
   }
 });
 
+// 工程检查 设计图与职责表一致性
 test("使用编辑器依赖的 Mermaid 逐图解析设计分册", async (t) => {
   const editor = createRequire(new URL("../../../packages/editor/package.json", import.meta.url));
   const load = (name) => import(pathToFileURL(editor.resolve(name)));

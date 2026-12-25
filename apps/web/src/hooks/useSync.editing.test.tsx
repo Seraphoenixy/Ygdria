@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-// REQ-038
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { YgdriaClient } from "@ygdria/api-client";
 import { act } from "react";
@@ -15,6 +14,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
+// REQ-060
 it.each([true, false])(
   "rechecks the cursor after editing and saving (still rejected: %s)",
   async (rejected) => {

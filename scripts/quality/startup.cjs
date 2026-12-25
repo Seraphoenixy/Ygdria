@@ -162,6 +162,7 @@ async function run(BrowserWindow) {
     const tab = encodeURIComponent(JSON.stringify({ id: "search", kind: "search" }));
     await win.loadURL(origin + "/?ygdria-tab=" + tab);
     await until(".search-page-input input");
+    // @case cold-search REQ-114
     const coldBytes = [...assets.values()].reduce((sum, size) => sum + size, 0);
     assert.ok(coldBytes < 1000000, "Initial search JavaScript exceeds 1 MB");
     assert.ok(
@@ -175,13 +176,16 @@ async function run(BrowserWindow) {
     await runScript('document.querySelector(".search-page-form").requestSubmit()');
     await until(".search-result");
     await runScript('document.querySelector(".search-result").click()');
+    // @case search-open REQ-116
     await until(".ygdria-search-current");
     assert.equal(
       await runScript('document.querySelector(".ygdria-search-current").textContent'),
       "needle",
     );
+    // @case search-edit REQ-022
     await runScript('document.querySelector(".note-mode-action").click()');
     await until('.ygdria-editor[contenteditable="true"]');
+    // @case initial-tree REQ-054
     assert.equal(treeRequests, 1, "Duplicate initial tree download");
     assert.deepEqual(errors, []);
     const report = { coldBytes, treeRequests, highlighted: true, editing: true };

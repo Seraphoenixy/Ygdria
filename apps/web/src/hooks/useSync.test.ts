@@ -23,63 +23,75 @@ function base(): AutoSyncOptions {
 // ---------------------------------------------------------------------------
 
 describe("shouldAutoSync", () => {
+  // REQ-087
   it("returns true when all preconditions are met", () => {
     expect(shouldAutoSync(base())).toBe(true);
   });
 
   // --- isDesktop guard ---
+  // REQ-098
   it("returns false when isDesktop is false (non-desktop platforms)", () => {
     expect(shouldAutoSync({ ...base(), isDesktop: false })).toBe(false);
   });
 
   // --- syncing guard (concurrent sync protection) ---
+  // REQ-087
   it("returns false when syncing is true", () => {
     expect(shouldAutoSync({ ...base(), syncing: true })).toBe(false);
   });
 
   // --- syncLocked guard (ref-based concurrent sync protection) ---
+  // REQ-087
   it("returns false when syncLocked is true", () => {
     expect(shouldAutoSync({ ...base(), syncLocked: true })).toBe(false);
   });
 
   // --- reauthRequired guard ---
+  // REQ-087
   it("returns false when remote re-authentication is required", () => {
     expect(shouldAutoSync({ ...base(), remoteReauthRequired: true })).toBe(false);
   });
 
   // --- remoteClientAvailable guard ---
+  // REQ-087
   it("returns false when remote client is not available", () => {
     expect(shouldAutoSync({ ...base(), remoteClientAvailable: false })).toBe(false);
   });
 
   // --- state guard ---
+  // REQ-087
   it("returns false when state is 'synced'", () => {
     expect(shouldAutoSync({ ...base(), state: "synced" })).toBe(false);
   });
 
+  // REQ-087
   it("returns false when state is 'unconfigured'", () => {
     expect(shouldAutoSync({ ...base(), state: "unconfigured" })).toBe(false);
   });
 
   // --- Combination tests ---
+  // REQ-087
   it("returns false when non-desktop and syncing", () => {
     expect(
       shouldAutoSync({ ...base(), isDesktop: false, syncing: true }),
     ).toBe(false);
   });
 
+  // REQ-087
   it("returns false when syncLocked and state is synced", () => {
     expect(
       shouldAutoSync({ ...base(), syncLocked: true, state: "synced" }),
     ).toBe(false);
   });
 
+  // REQ-087
   it("returns false when all good except isDesktop", () => {
     expect(shouldAutoSync({ ...base(), isDesktop: false })).toBe(false);
   });
 });
 
 describe("mapWithConcurrency", () => {
+  // 工程检查 并行任务失败处理
   it("stops assigning new work after failure and finishes in-flight tasks", async () => {
     const started: number[] = [];
     const completed: number[] = [];
@@ -93,6 +105,7 @@ describe("mapWithConcurrency", () => {
     expect(started).toEqual([1, 2]);
     expect(completed).toEqual([2]);
   });
+  // 工程检查 并行任务顺序及并发限制
   it("caps concurrent work while preserving input order", async () => {
     let active = 0;
     let peak = 0;
@@ -110,12 +123,14 @@ describe("mapWithConcurrency", () => {
 });
 
 describe("isInvalidDeviceToken", () => {
+  // REQ-211
   it("requires re-authentication for an explicit invalid token or HTTP 401", () => {
     expect(isInvalidDeviceToken(new Error("Invalid device token"))).toBe(true);
     const unauthorized = Object.assign(new Error("HTTP 401"), { statusCode: 401 });
     expect(isInvalidDeviceToken(unauthorized)).toBe(true);
   });
 
+  // REQ-211
   it("does not mistake a proxy or WAF HTTP 403 for an invalid device token", () => {
     const forbidden = Object.assign(new Error("HTTP 403"), { statusCode: 403 });
     expect(isInvalidDeviceToken(forbidden)).toBe(false);
@@ -127,15 +142,18 @@ describe("protectedSessionSyncAction", () => {
   const first = { configured: true, salt: "salt-1", verifier: "verifier-1", timeoutMs: 600_000 };
   const second = { configured: true, salt: "salt-2", verifier: "verifier-2", timeoutMs: 600_000 };
 
+  // REQ-087、REQ-205
   it("seeds an unconfigured server from the first configured device", () => {
     expect(protectedSessionSyncAction(first, none)).toBe("publish-local");
   });
 
+  // REQ-087、REQ-205
   it("adopts the server record on a new or mismatched device", () => {
     expect(protectedSessionSyncAction(none, first)).toBe("adopt-remote");
     expect(protectedSessionSyncAction(second, first)).toBe("adopt-remote");
   });
 
+  // REQ-205
   it("does not write a key record when neither side is configured", () => {
     expect(protectedSessionSyncAction(none, none)).toBe("unconfigured");
   });

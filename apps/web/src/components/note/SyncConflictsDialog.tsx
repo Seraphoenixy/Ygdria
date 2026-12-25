@@ -3,7 +3,7 @@ import { AlertTriangle, ChevronDown, ChevronRight, X } from "lucide-react";
 import type { YgdriaClient } from "@ygdria/api-client";
 import { noteContentSchema, sameCustomProperties } from "@ygdria/contracts";
 import { t, type Locale } from "@ygdria/workspace-ui/i18n";
-import { DiffView, summarizeDiff } from "./DiffView";
+import { DiffView, useDiff } from "./DiffView";
 import type { SnapshotProperties, SyncConflict } from "../../hooks/useSync";
 
 type SyncConflictsDialogProps = {
@@ -96,8 +96,8 @@ function SyncConflictCard({
   const theirs: TheirsSnapshot | null = hasSnapshot
     ? { version: conflict.theirsVersion, content: conflict.theirsContent, title: conflict.theirsTitle, properties: conflict.theirsProperties }
     : liveTheirs;
-  const mineBody = snapshotBody(conflict.mineContent);
-  const theirsBody = snapshotBody(theirs?.content);
+  const mineBody = useMemo(() => snapshotBody(conflict.mineContent), [conflict.mineContent]);
+  const theirsBody = useMemo(() => snapshotBody(theirs?.content), [theirs?.content]);
 
   useEffect(() => {
     let cancelled = false;
@@ -178,12 +178,10 @@ function SyncConflictCard({
   const theirsTitle = theirs?.title;
   const titleChanged =
     theirsTitle !== undefined && theirsTitle !== conflict.title && !conflict.isProtected;
-  const diffStats = useMemo(
-    () =>
-      !conflict.isProtected && theirs
-        ? summarizeDiff(theirs.content, conflict.mineContent)
-        : null,
-    [conflict.isProtected, conflict.mineContent, theirs],
+  const diffStats = useDiff(
+    theirs?.content,
+    conflict.mineContent,
+    expanded && !conflict.isProtected && !!theirs,
   );
 
   return (
@@ -223,7 +221,9 @@ function SyncConflictCard({
         {diffStats && (diffStats.added > 0 || diffStats.removed > 0) ? (
           <span className="conflict-diff-stats">
             {diffStats.added > 0 ? <span className="stat-added">+{diffStats.added}</span> : null}
-            {diffStats.removed > 0 ? <span className="stat-removed">−{diffStats.removed}</span> : null}
+            {diffStats.removed > 0 ? (
+              <span className="stat-removed">−{diffStats.removed}</span>
+            ) : null}
           </span>
         ) : null}
       </h3>
@@ -276,26 +276,51 @@ function SyncConflictCard({
                   )}
                 </span>
               </div>
-              {tagsChanged && <>
-                <h4>{t(locale, "syncConflictTags")}</h4>
-                <DiffView oldContent={remote.tags.join("\n")} newContent={mine.tags.join("\n")} locale={locale} mode={diffMode} />
-              </>}
-              {propertiesChanged && <>
-                <h4>{t(locale, "customProperties")}</h4>
-                <DiffView oldContent={JSON.stringify(remote.customProperties ?? {}, null, 2)}
-                  newContent={JSON.stringify(mine.customProperties ?? {}, null, 2)} locale={locale} mode={diffMode} />
-              </>}
-              {languageChanged && <>
-                <h4>{t(locale, "syncConflictLanguage")}</h4>
-                <DiffView oldContent={remote.codeLanguage ?? ""} newContent={mine.codeLanguage ?? ""} locale={locale} mode={diffMode} />
-              </>}
+              {tagsChanged && (
+                <>
+                  <h4>{t(locale, "syncConflictTags")}</h4>
+                  <DiffView
+                    oldContent={remote.tags.join("\n")}
+                    newContent={mine.tags.join("\n")}
+                    locale={locale}
+                    mode={diffMode}
+                  />
+                </>
+              )}
+              {propertiesChanged && (
+                <>
+                  <h4>{t(locale, "customProperties")}</h4>
+                  <DiffView
+                    oldContent={JSON.stringify(remote.customProperties ?? {}, null, 2)}
+                    newContent={JSON.stringify(mine.customProperties ?? {}, null, 2)}
+                    locale={locale}
+                    mode={diffMode}
+                  />
+                </>
+              )}
+              {languageChanged && (
+                <>
+                  <h4>{t(locale, "syncConflictLanguage")}</h4>
+                  <DiffView
+                    oldContent={remote.codeLanguage ?? ""}
+                    newContent={mine.codeLanguage ?? ""}
+                    locale={locale}
+                    mode={diffMode}
+                  />
+                </>
+              )}
               <div className="revision-diff">
                 <DiffView
-                  oldContent={theirs.content}
-                  newContent={conflict.mineContent}
+                  hunks={diffStats.hunks}
                   locale={locale}
                   mode={diffMode}
-                  emptyHint={titleChanged || tagsChanged || propertiesChanged || languageChanged ? "" : t(locale, "conflictNoDiff")}
+                  emptyHint={
+                    diffStats.pending
+                      ? t(locale, "loading")
+                      : titleChanged || tagsChanged || propertiesChanged || languageChanged
+                        ? ""
+                        : t(locale, "conflictNoDiff")
+                  }
                 />
               </div>
             </>

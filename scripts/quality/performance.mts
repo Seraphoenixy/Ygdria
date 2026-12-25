@@ -1,3 +1,5 @@
+import { buildHunks, lcsDiff } from "../../apps/web/src/components/note/diff.ts";
+import { sameDocument } from "../../packages/document/src/index.ts";
 import { Fragment, Schema, Slice } from "@tiptap/pm/model";
 import { tableNodes } from "@tiptap/pm/tables";
 import assert from "node:assert/strict";
@@ -39,6 +41,16 @@ function measure(name: string, budgetMs: number, expected: number, run: () => nu
   results.push({ name, medianMs: percentile(0.5), p95Ms: percentile(0.95), budgetMs });
 }
 
+const sourceLines = Array.from({ length: 34759 }, (_, i) => String(i));
+const revised = sourceLines.slice();
+revised[17000] = "replacement";
+// REQ-055
+measure("code-diff-34759", 20, 1, () => {
+  const hunks = buildHunks(lcsDiff(sourceLines, revised));
+  assert.equal(hunks[0].newStart, 16998);
+  return hunks.length;
+});
+
 const placements = Array.from({ length: 10_000 }, (_, i) => ({
   placementId: String(i),
   noteId: String(i),
@@ -46,6 +58,7 @@ const placements = Array.from({ length: 10_000 }, (_, i) => ({
   title: "Entry " + i,
   parentPlacementId: "root",
 }));
+// REQ-116
 measure(
   "tree-group-10000",
   8,
@@ -57,12 +70,14 @@ const chain = placements
   .reverse();
 const byId = new Map(chain.map((node) => [node.placementId, node]));
 const children = groupPlacements(chain, "parentPlacementId");
+// REQ-117
 measure(
   "tree-filter-10000",
   10,
   10_000,
   () => matchingPaths(byId, (node) => node.title.includes("999")).size,
 );
+// REQ-117
 measure("tree-focus-10000", 10, 9_000, () => subtreeIds("1000", children).size);
 const reversed = chain.slice(-2000).map(({ placementId, parentPlacementId }) => ({
   entityType: "placement",
@@ -70,6 +85,7 @@ const reversed = chain.slice(-2000).map(({ placementId, parentPlacementId }) => 
   changeKind: "updated",
   data: { id: placementId, parentPlacementId },
 }));
+// REQ-038
 measure("sync-order-2000", 8, 2000, () => {
   const result = orderSyncChanges(reversed);
   return result.every((item, i) => item.entityId === String(i)) ? result.length : -1;
@@ -89,6 +105,7 @@ const fragments = Array.from({ length: 10_000 }, (_, i) =>
   schema.text(i % 2 ? "ble text " : "searcha", i % 2 ? strong : []),
 );
 const doc = schema.node("doc", null, [schema.node("paragraph", null, fragments)]);
+// REQ-021
 measure(
   "editor-find-10000",
   12,
@@ -110,6 +127,7 @@ const sampled = sampleRowIndices(rows.length).flatMap((row) =>
 );
 assert.ok(sampled.length <= 560);
 assert.equal(hasRowSpans(table), false);
+// REQ-020
 measure("table-edit-layout-10000x10", 5, 1100, () => {
   const changed = table.replace(4, 4, table.slice(3, 4));
   if (hasRowSpans(changed)) return -1;
@@ -119,6 +137,7 @@ measure("table-edit-layout-10000x10", 5, 1100, () => {
 const largeDocument = schema.node("doc", null, [table]);
 const snapshotDocument = createDocumentSnapshot();
 let editIndex = 0;
+// 工程检查 编辑快照开销
 measure("editor-snapshot-10000x10", 12, 10000, () => {
   const edited = largeDocument.replace(
     4,
@@ -133,10 +152,19 @@ measure("editor-snapshot-10000x10", 12, 10000, () => {
   return snapshot.content[0].content.length;
 });
 
+const original = snapshotDocument(largeDocument);
+const cloned = {
+  ...original,
+  content: original.content!.map((block: any) => ({ ...block, content: block.content.slice() })),
+};
+// REQ-086
+measure("editor-confirm-10000x10", 8, 1, () => Number(sameDocument(original, cloned)));
+
 const markdown = Array.from(
   { length: 250 },
   (_, i) => `## Section ${i}\n\n**Review** [SWE-${i}](https://example.org/${i}) 安全审计`,
 ).join("\n\n");
+// REQ-018
 measure("markdown-roundtrip-500", 100, 500, () => {
   const source = markdownToTiptap(markdown).document;
   return markdownToTiptap(tiptapToMarkdown(source).markdown).document.content?.length ?? 0;
@@ -156,6 +184,7 @@ try {
       insert.run(String(i), "SWE-" + i, body + (i % 50 === 0 ? "危险分析" : ""), i);
   })();
   for (const q of ["危险", "危险分析"]) {
+    // REQ-023
     measure(`han-search-5000-${q.length}`, 10, 100, () => {
       const page = service.searchPage({ q });
       assert.equal(page.items.length, 30);
@@ -185,22 +214,62 @@ try {
     for (let i = 0; i < 5000; i++)
       place.run("p" + i, String(i), i === 0 ? SYSTEM_ROOT_PLACEMENT_ID : "p0", i);
   })();
+  // REQ-054
   measure("workspace-tree-5000", 50, baseCount + 5000, () => service.tree().length);
+  // REQ-009
   measure("recent-paths-200-of-5000", 10, 200, () => {
     const history = service.recentHistory();
     assert.ok(history.some((row) => row.path.includes("SWE-0")));
     return history.length;
   });
+  // 工程检查 目录容量统计
   measure("placement-size-5000", 40, 5000, () => service.sizeForPlacement("p0").subtree.noteCount);
   sqlite
     .prepare(
       "INSERT INTO attachments VALUES ('fixture','example.png','image/png',42,'attachments/fixture','hash',0)",
     )
     .run();
+  // REQ-028
   measure("attachments-overview-5000", 80, 2, () => {
     const overview = attachmentService.attachmentOverview();
     assert.equal(overview.unusedCount, 1);
     return overview.attachments.length + overview.unusedCount;
+  });
+  const attachmentId = "12345678-1111-4444-8111-123456789012";
+  const image = { type: "image", attrs: { src: "/api/v1/attachments/" + attachmentId } };
+  const owner = service.create({ title: "owner" });
+  let version = owner.version;
+  const put = sqlite.prepare(
+    "INSERT INTO attachments VALUES (?, 'a.png','image/png',10,'attachments/owner','hash',0)",
+  );
+  // REQ-027、REQ-190
+  measure("attachment-remove-5000", 16, 0, () => {
+    put.run(attachmentId);
+    for (const content of [[image], []]) {
+      version = service.update(owner.id, {
+        expectedVersion: version,
+        content: { type: "doc", content },
+        createRevision: false,
+      }).version;
+    }
+    return Number(
+      sqlite.prepare("SELECT count(*) FROM attachments WHERE id=?").pluck().get(attachmentId),
+    );
+  });
+  const privateNote = service.create({ title: "private" });
+  service.setProtected(privateNote.id, {
+    expectedVersion: privateNote.version,
+    protected: true,
+    contentCiphertext: "X".repeat(256 * 1024),
+  });
+  const parent = service.tree().find((item) => item.noteId === privateNote.id)!;
+  place.run("clone", privateNote.id, "p0", 50_000);
+  // REQ-054、REQ-034
+  measure("protected-tree-5000", 60, 2, () => {
+    const rows = service.versionedTree(true).items.filter((row) => row.noteId === privateNote.id);
+    assert.ok(rows.some((row) => row.placementId === parent.placementId));
+    assert.ok(JSON.stringify(rows).length < 1024);
+    return rows.length;
   });
 } finally {
   store.sqlite.close();

@@ -62,11 +62,11 @@ export function treeRecords(sqlite: SqliteDatabase): TreeRecords {
     deleteTrashed: (noteId) =>
       sqlite.prepare("DELETE FROM notes WHERE id=? RETURNING updated_at updatedAt").get(noteId) as
         { updatedAt: number } | undefined,
-    tree: ({ root, trash, calendar, trashPlacement, trashParent }) =>
+    tree: ({ root, trash, calendar, trashPlacement, trashParent, metadataOnly }) =>
       sqlite
         .prepare(
           `SELECT p.id placementId,p.note_id noteId,p.parent_placement_id parentPlacementId,p.position,n.title,
-                CASE WHEN n.is_protected=1 THEN n.content_data END contentData,
+                ${metadataOnly ? "NULL contentData,CASE WHEN n.is_protected=1 THEN n.version END protectedVersion" : "CASE WHEN n.is_protected=1 THEN n.content_data END contentData"},
                 n.content_codec contentCodec,n.is_protected isProtected,n.type,
                 n.deleted_at IS NOT NULL isTrashed, n.archived_at IS NOT NULL isArchived, n.id IN (?,?) isSystem, n.id=? isCalendar, p.id=? isTrash
          FROM placements p JOIN notes n ON p.note_id=n.id

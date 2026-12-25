@@ -2,6 +2,7 @@
 import { expect, it, vi } from "vitest";
 import { prepareDocumentForPrint, whenNearby } from "../nearby-blocks.js";
 
+// REQ-048
 it("prioritizes visible diagrams, cancels work outside the margin and activates print immediately", () => {
   vi.useFakeTimers();
   type Notify = (entries: Partial<IntersectionObserverEntry>[]) => void;

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import type { NoteResponse } from "@ygdria/contracts";
 import type { YgdriaClient } from "@ygdria/api-client";
 import { t, type Locale } from "@ygdria/workspace-ui/i18n";
-import { DiffView, summarizeDiff } from "./DiffView";
+import { DiffView, useDiff } from "./DiffView";
 import type { SaveConflict } from "../../hooks/useNotes";
 
 type ConflictDialogProps = {
@@ -51,12 +51,10 @@ export function ConflictDialog({ client, locale, conflict, onResolve, onClose }:
     isCode && conflict.localContent && typeof conflict.localContent !== "string"
       ? conflict.localContent.code
       : conflict.localContent;
-  const diffStats = useMemo(
-    () =>
-      !conflict.isProtected && serverNote && localForDiff !== undefined
-        ? summarizeDiff(serverNote.content, localForDiff)
-        : null,
-    [conflict.isProtected, localForDiff, serverNote],
+  const diffStats = useDiff(
+    serverNote?.content,
+    localForDiff,
+    !conflict.isProtected && !!serverNote && localForDiff !== undefined,
   );
   const keepMine = () => {
     if (!serverNote) return;
@@ -110,28 +108,62 @@ export function ConflictDialog({ client, locale, conflict, onResolve, onClose }:
                 <span className="conflict-legend-pill local">{t(locale, "conflictLocalVersion")}</span>
                 {diffStats && (diffStats.added > 0 || diffStats.removed > 0) ? (
                   <span className="conflict-diff-stats">
-                    {diffStats.added > 0 ? <span className="stat-added">+{diffStats.added}</span> : null}
-                    {diffStats.removed > 0 ? <span className="stat-removed">−{diffStats.removed}</span> : null}
+                    {diffStats.added > 0 ? (
+                      <span className="stat-added">+{diffStats.added}</span>
+                    ) : null}
+                    {diffStats.removed > 0 ? (
+                      <span className="stat-removed">−{diffStats.removed}</span>
+                    ) : null}
                   </span>
                 ) : null}
               </div>
-              {conflict.localTitle !== undefined && <DiffView oldContent={serverNote.title} newContent={conflict.localTitle} locale={locale} mode={diffMode} />}
-              {conflict.localTags && <DiffView oldContent={serverNote.tags?.join(", ") ?? ""} newContent={conflict.localTags.join(", ")} locale={locale} mode={diffMode} />}
-              {conflict.localProperties && <>
-                <h4>{t(locale, "customProperties")}</h4>
-                <DiffView oldContent={JSON.stringify(serverNote.customProperties ?? {}, null, 2)}
-                  newContent={JSON.stringify(conflict.localProperties, null, 2)} locale={locale} mode={diffMode} />
-              </>}
-              {conflict.localLanguage && <DiffView oldContent={serverNote.codeLanguage ?? ""} newContent={conflict.localLanguage} locale={locale} mode={diffMode} />}
-              {localForDiff !== undefined && <div className="revision-diff">
+              {conflict.localTitle !== undefined && (
                 <DiffView
-                  oldContent={serverNote.content}
-                  newContent={localForDiff}
+                  oldContent={serverNote.title}
+                  newContent={conflict.localTitle}
                   locale={locale}
                   mode={diffMode}
-                  emptyHint={t(locale, "conflictNoDiff")}
                 />
-              </div>}
+              )}
+              {conflict.localTags && (
+                <DiffView
+                  oldContent={serverNote.tags?.join(", ") ?? ""}
+                  newContent={conflict.localTags.join(", ")}
+                  locale={locale}
+                  mode={diffMode}
+                />
+              )}
+              {conflict.localProperties && (
+                <>
+                  <h4>{t(locale, "customProperties")}</h4>
+                  <DiffView
+                    oldContent={JSON.stringify(serverNote.customProperties ?? {}, null, 2)}
+                    newContent={JSON.stringify(conflict.localProperties, null, 2)}
+                    locale={locale}
+                    mode={diffMode}
+                  />
+                </>
+              )}
+              {conflict.localLanguage && (
+                <DiffView
+                  oldContent={serverNote.codeLanguage ?? ""}
+                  newContent={conflict.localLanguage}
+                  locale={locale}
+                  mode={diffMode}
+                />
+              )}
+              {localForDiff !== undefined && (
+                <div className="revision-diff">
+                  <DiffView
+                    hunks={diffStats.hunks}
+                    locale={locale}
+                    mode={diffMode}
+                    emptyHint={
+                      diffStats.pending ? t(locale, "loading") : t(locale, "conflictNoDiff")
+                    }
+                  />
+                </div>
+              )}
             </>
           )}
         </div>

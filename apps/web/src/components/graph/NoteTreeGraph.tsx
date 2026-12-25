@@ -23,7 +23,7 @@ type NoteTreeGraphProps = {
 export function NoteTreeGraph({ client, locale, onOpenNote, switcher }: NoteTreeGraphProps) {
   const tree = useQuery({
     queryKey: ["tree"],
-    queryFn: () => client.tree(),
+    queryFn: () => client.tree(() => {}),
     staleTime: 30_000,
     select: groupBranches,
   });

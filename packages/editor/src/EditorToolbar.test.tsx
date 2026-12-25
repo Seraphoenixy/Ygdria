@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { EditorToolbar } from "./EditorToolbar.js";
 
+// REQ-117
 it("retains the toolbar row without interactive controls in view mode", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");

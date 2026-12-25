@@ -1,10 +1,10 @@
 import { notebook } from "@ygdria/database";
-// REQ-024
 import { createNoteService } from "@ygdria/application";
 import { applyMigrations, createDatabase } from "@ygdria/database";
 import { describe, expect, it } from "vitest";
 
 describe("tags", () => {
+  // REQ-126
   it("creates a note with tags", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -24,6 +24,7 @@ describe("tags", () => {
     expect(JSON.parse(row.properties_json)).toEqual({ tags: ["work", "project"] });
   });
 
+  // REQ-001、REQ-126
   it("creates a code note with tags and codeLanguage", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -43,6 +44,7 @@ describe("tags", () => {
     expect(parsed.codeLanguage).toBe("plaintext");
   });
 
+  // REQ-126
   it("updates tags on an existing note", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -61,6 +63,7 @@ describe("tags", () => {
     expect(notes.revisions(note.id)).toHaveLength(0);
   });
 
+  // REQ-126
   it("preserves existing tags when updating content without tags", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -80,6 +83,7 @@ describe("tags", () => {
     expect(updated.tags).toEqual(["work"]);
   });
 
+  // REQ-126
   it("clears tags when updating with empty array", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -96,6 +100,7 @@ describe("tags", () => {
     expect(updated.tags).toEqual([]);
   });
 
+  // REQ-003
   it("preserves tags when updating codeLanguage", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -113,6 +118,7 @@ describe("tags", () => {
     expect(updated.codeLanguage).toBe("typescript");
   });
 
+  // REQ-003
   it("preserves codeLanguage when updating tags", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -134,6 +140,7 @@ describe("tags", () => {
     expect(withTags.tags).toEqual(["work"]);
   });
 
+  // REQ-126
   it("preserves tags when updating code content", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -152,6 +159,7 @@ describe("tags", () => {
     expect(updated.content).toBe("new code");
   });
 
+  // REQ-126
   it("normalizes tags: trims, deduplicates, enforces limits", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -167,6 +175,7 @@ describe("tags", () => {
     expect(note.tags).toEqual(["work", "fun"]);
   });
 
+  // REQ-057
   it("protects a note hiding tags in DB", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -187,6 +196,7 @@ describe("tags", () => {
     expect(row.is_protected).toBe(1);
   });
 
+  // REQ-057
   it("unprotects a note restoring tags from encrypted payload", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -214,6 +224,7 @@ describe("tags", () => {
     expect(unprotected.isProtected).toBe(false);
   });
 
+  // REQ-104
   it("searchByTag returns notes with exact tag match", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -240,6 +251,7 @@ describe("tags", () => {
     expect(results[0].tags).toContain("work");
   });
 
+  // REQ-023
   it("searchByTag excludes deleted notes", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -256,6 +268,7 @@ describe("tags", () => {
     expect(notes.searchByTag("work")).toEqual([]);
   });
 
+  // REQ-009
   it("searchByTag excludes archived notes", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -272,6 +285,7 @@ describe("tags", () => {
     expect(notes.searchByTag("work")).toEqual([]);
   });
 
+  // REQ-023
   it("searchByTag excludes protected notes", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -288,6 +302,7 @@ describe("tags", () => {
     expect(notes.searchByTag("private")).toEqual([]);
   });
 
+  // REQ-024
   it("tagStats aggregates tag usage counts", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -316,6 +331,7 @@ describe("tags", () => {
     expect(funStat?.count).toBe(1);
   });
 
+  // REQ-024
   it("tagStats excludes deleted notes", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -332,6 +348,7 @@ describe("tags", () => {
     expect(notes.tagStats()).toEqual([]);
   });
 
+  // REQ-105
   it("search returns tags in results", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -349,6 +366,7 @@ describe("tags", () => {
     expect(results[0].tags).toEqual(["work"]);
   });
 
+  // REQ-105
   it("get returns tags for non-protected note", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);
@@ -365,6 +383,7 @@ describe("tags", () => {
     expect(fetched?.tags).toEqual(["work"]);
   });
 
+  // REQ-033
   it("get returns no tags for protected note", () => {
     const db = createDatabase(":memory:");
     applyMigrations(db.sqlite);

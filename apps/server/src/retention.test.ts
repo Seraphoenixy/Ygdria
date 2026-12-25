@@ -1,5 +1,4 @@
 import { notebook } from "@ygdria/database";
-// REQ-013 REQ-014
 import { createNoteService } from "@ygdria/application";
 import {
 advanceCursor,
@@ -24,6 +23,7 @@ afterEach(async () => {
 });
 
 describe("server retention scheduling", () => {
+  // REQ-028、REQ-128、REQ-198
   it.each([0, 7 * 86_400_000])(
     "无到期笔记时每天清理未引用附件，重启不重复清理（保留期限 %i 毫秒）",
     async (trashRetentionMs) => {
@@ -77,6 +77,7 @@ describe("server retention scheduling", () => {
     },
   );
 
+  // REQ-206
   it("recognizes the exact installation position saved before the receipt migration", async () => {
     const root = await mkdtemp(join(tmpdir(), "ygdria-upgrade-"));
     roots.push(root);
@@ -110,6 +111,7 @@ describe("server retention scheduling", () => {
     }
   });
 
+  // REQ-037
   it("resumes a confirmed cursor after restart, login and expiry only while history remains", async () => {
     const root = await mkdtemp(join(tmpdir(), "ygdria-resume-"));
     roots.push(root);
@@ -168,6 +170,7 @@ describe("server retention scheduling", () => {
     }
   });
 
+  // REQ-036、REQ-037
   it("blocks legacy and unknown peers after tombstone retirement until a full snapshot is confirmed", async () => {
     const root = await mkdtemp(join(tmpdir(), "ygdria-protocol-"));
     roots.push(root);
@@ -233,6 +236,7 @@ describe("server retention scheduling", () => {
     }
   });
 
+  // REQ-014、REQ-127、REQ-196、REQ-197
   it("runs without a browser, preserves reusable SQLite pages, and stops before database shutdown", async () => {
     const root = await mkdtemp(join(tmpdir(), "ygdria-retention-"));
     roots.push(root);

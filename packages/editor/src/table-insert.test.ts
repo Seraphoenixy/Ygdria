@@ -40,6 +40,7 @@ describe("insertTable reproduction", () => {
     document.body.innerHTML = "";
   });
 
+  // REQ-020
   it("inserts while focused", () => {
     editor = makeEditor();
     editor.commands.focus("start");
@@ -48,6 +49,7 @@ describe("insertTable reproduction", () => {
     expect(tableCount(editor)).toBe(1);
   });
 
+  // REQ-020
   it("inserts after the editor was blurred", () => {
     editor = makeEditor();
     editor.commands.focus("start");
@@ -67,6 +69,7 @@ describe("insertTable reproduction", () => {
   ];
 
   for (const [label, content] of positions) {
+    // REQ-020
     it(`inserts when the cursor is ${label}`, () => {
       editor = makeEditor(content);
       editor.commands.focus("end");

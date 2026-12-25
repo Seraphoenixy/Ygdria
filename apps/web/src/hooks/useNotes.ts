@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { useWorkspaceChanges } from "./useWorkspaceChanges";
 import { useNoteDrafts } from "./useNoteDrafts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -63,10 +63,18 @@ export function useNotes({
     queryKey: ["note", selected, selectedTrashed],
     queryFn: () => (selectedTrashed ? client.getTrashedNote(selected!) : client.getNote(selected!)),
     enabled: dataAccessReady && !!selected && !settingsOpen,
+    staleTime: 30_000,
   });
 
-  const drafts = useNoteDrafts(client, selectedTrashed ? undefined : note.data, editing);
-  useWorkspaceChanges(client, dataAccessReady, !!selected && drafts.isBlocked(selected), treeVersion);
+  const published = useMemo(() => new Map<number, number>(), [client]);
+  const drafts = useNoteDrafts(client, selectedTrashed ? undefined : note.data, editing, published);
+  useWorkspaceChanges(
+    client,
+    dataAccessReady,
+    !!selected && drafts.isBlocked(selected),
+    treeVersion,
+    published,
+  );
   const history = useQuery({
     queryKey: ["history"],
     queryFn: () => client.history(),
@@ -177,11 +185,10 @@ export function useNotes({
     },
   });
 
-  const refreshTree = () => {
-    qc.invalidateQueries({ queryKey: ["tree"] });
-    qc.invalidateQueries({ queryKey: ["history"] });
-    qc.invalidateQueries({ queryKey: ["archived"] });
-  };
+  const refreshTree = () =>
+    Promise.all(
+      ["tree", "history", "archived"].map((key) => qc.invalidateQueries({ queryKey: [key] })),
+    );
 
   // Protection conversion writes outside the save queue. Publish that
   // response as the snapshot for subsequent editor updates.

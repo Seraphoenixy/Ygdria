@@ -42,14 +42,15 @@ async function capture(name, width, height) {
   // Windows clamps the initial window size to the display work area; resizing after creation
   // restores the requested viewport on machines whose screen is smaller than the scene.
   win.setContentSize(width, height, false);
+  const errors = [];
   try {
-    const errors = [];
     win.webContents.on("console-message", (details) => {
       if (details.level === "error") errors.push(details.message);
     });
     await win.loadFile(join(work, "index.html"), { hash: name });
     const layout = await win.webContents.executeJavaScript("window.sceneReady");
-    if (!layout || errors.length) throw new Error(errors.join("\n") || "Missing scene");
+    if (!layout) throw new Error("Missing scene");
+    if (errors.length) throw new Error("Renderer reported errors");
     const image = await win.webContents.capturePage();
     if (image.isEmpty() || image.getSize().width !== width || image.getSize().height !== height) {
       throw new Error("Unexpected viewport dimensions");
@@ -75,6 +76,7 @@ async function capture(name, width, height) {
   } catch (error) {
     const screenshot = await win.webContents.capturePage();
     if (!screenshot.isEmpty()) writeFileSync(join(output, name + ".png"), screenshot.toPNG());
+    if (errors.length) throw new Error([error.message, ...errors].join("\n"), { cause: error });
     throw error;
   } finally {
     win.destroy();

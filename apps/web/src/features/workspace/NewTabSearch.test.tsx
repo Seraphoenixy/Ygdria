@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { NewTabSearch } from "./NewTabSearch";
 
+// REQ-122
 it("filters nested branches and opens the selected clone at its own placement", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.body.appendChild(document.createElement("div"));
@@ -85,6 +86,56 @@ it("filters nested branches and opens the selected clone at its own placement", 
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    cache.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+// REQ-122
+it("5000 个候选位置仅挂载窗口行，筛选后仍按真实位置打开", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const rootHost = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(rootHost);
+  const cache = new QueryClient();
+  const open = vi.fn();
+  const rows = Array.from({ length: 5000 }, (_, i) => ({
+    placementId: "p" + i,
+    parentPlacementId: null,
+    noteId: "n" + i,
+    position: i,
+    title: "candidate " + i,
+  }));
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={cache}>
+          <NewTabSearch
+            locale="en"
+            treeData={rows}
+            decryptedTitles={new Map()}
+            openNote={open}
+            creatingNote={false}
+            createNewNote={async () => {}}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    expect(rootHost.querySelectorAll(".nts-row").length).toBeLessThan(100);
+    const input = rootHost.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "candidate 4999",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(open).toHaveBeenCalledWith("n4999", false, false, false, "p4999");
+  } finally {
+    await act(async () => root.unmount());
+    rootHost.remove();
     cache.clear();
     vi.unstubAllGlobals();
   }

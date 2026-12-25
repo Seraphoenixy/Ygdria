@@ -22,6 +22,7 @@ function measure(width: number, height: number) {
   return { node, group, label, side };
 }
 
+// REQ-048
 it.each([
   [32, 17],
   [64, 17],
@@ -42,6 +43,7 @@ it.each([
   expect(polygon.getAttribute("points")).toBe(`0,${h} ${w},0 0,${-h} ${-w},0`);
 });
 
+// REQ-048、REQ-061
 it("intersects both axes and sloped sides after ELK positions the node", () => {
   const { node, group } = measure(64, 17);
   compactDecision(node, group);
@@ -55,6 +57,7 @@ it("intersects both axes and sloped sides after ELK positions the node", () => {
   expect((100 - diagonal.x) / bounds.width + (diagonal.y - 80) / bounds.height).toBeCloseTo(0.5);
 });
 
+// REQ-048、REQ-061
 it("leaves other shapes and unmeasured labels unchanged", () => {
   const { node, group, side } = measure(64, 17);
   const other = { ...node, shape: "hexagon" } as const;

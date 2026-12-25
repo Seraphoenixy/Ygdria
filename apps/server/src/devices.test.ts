@@ -94,6 +94,7 @@ describe("device auth (SRP-6a)", () => {
   });
   afterAll(() => app.close());
 
+  // REQ-108
   it("reports uninitialized auth state before setup", async () => {
     const response = await app.inject({ method: "GET", url: "/api/v1/health" });
     expect(response.statusCode).toBe(200);
@@ -105,6 +106,7 @@ describe("device auth (SRP-6a)", () => {
     });
   });
 
+  // REQ-108
   it("exposes public auth config without verifier or sensitive material", async () => {
     const response = await app.inject({ method: "GET", url: "/api/v1/auth/config" });
     expect(response.statusCode).toBe(200);
@@ -118,6 +120,7 @@ describe("device auth (SRP-6a)", () => {
     expect(config.srpSalt).toBeUndefined();
   });
 
+  // REQ-098、REQ-109
   it("allows Capacitor origins but not the packaged desktop loopback or arbitrary origins", async () => {
     // Desktop Electron does NOT need CORS: the main process proxies all
     // remote requests via Node fetch (not subject to CORS). Only the
@@ -151,6 +154,7 @@ describe("device auth (SRP-6a)", () => {
     expect(untrusted.headers["access-control-allow-origin"]).toBeUndefined();
   });
 
+  // REQ-113
   it("returns a generic authentication failure when challenge is attempted before initialization", async () => {
     const localApp = buildDeviceApp();
     const response = await localApp.inject({
@@ -163,10 +167,12 @@ describe("device auth (SRP-6a)", () => {
     await localApp.close();
   });
 
+  // REQ-109、REQ-110
   it("rejects protected APIs before authentication", async () => {
     expect((await app.inject({ method: "GET", url: "/api/v1/tree" })).statusCode).toBe(401);
   });
 
+  // REQ-031
   it("initializes the master password, first device, and protected session in one transaction", async () => {
     const { deviceToken, accessSalt, fileSalt, fileVerifier } = await initialize(app);
     expect(
@@ -200,6 +206,7 @@ describe("device auth (SRP-6a)", () => {
     expect(ps.verifier).toBe(fileVerifier);
   });
 
+  // REQ-031
   it("rejects initialization without file material (unified master-password requirement)", async () => {
     const accessSalt = generateAccessSalt();
     const accessSecret = deriveAccessSecret(MASTER_PASSWORD, accessSalt);
@@ -213,6 +220,7 @@ describe("device auth (SRP-6a)", () => {
     expect(response.json().error.message).toMatch(/fileSalt and fileVerifier are required/);
   });
 
+  // REQ-031、REQ-109
   it("does not allow master-password reinitialization", async () => {
     const accessSalt = generateAccessSalt();
     const accessSecret = deriveAccessSecret("attacker password", accessSalt);
@@ -230,6 +238,7 @@ describe("device auth (SRP-6a)", () => {
     expect(response.statusCode).toBe(409);
   });
 
+  // REQ-113、REQ-163
   it("completes a correct SRP login and verifies the server proof", async () => {
     const config = (await app.inject({ method: "GET", url: "/api/v1/auth/config" })).json();
     const { deviceToken, serverSessionProof, clientEphemeral, clientSession } = await srpLogin(
@@ -252,6 +261,7 @@ describe("device auth (SRP-6a)", () => {
     ).toBe(200);
   });
 
+  // REQ-113
   it("rejects an incorrect master password without leaking the reason", async () => {
     const config = (await app.inject({ method: "GET", url: "/api/v1/auth/config" })).json();
     const accessSecret = deriveAccessSecret("incorrect password", config.accessSalt);
@@ -285,6 +295,7 @@ describe("device auth (SRP-6a)", () => {
     expect(rejected.json().error.message).not.toMatch(/password|user|exist/i);
   });
 
+  // REQ-113、REQ-204
   it("rejects a replayed challenge (one-time use)", async () => {
     const config = (await app.inject({ method: "GET", url: "/api/v1/auth/config" })).json();
     const accessSecret = deriveAccessSecret(MASTER_PASSWORD, config.accessSalt);
@@ -317,6 +328,7 @@ describe("device auth (SRP-6a)", () => {
     expect(replay.statusCode).toBe(401);
   });
 
+  // REQ-113
   it("fails client-side when the server proof is forged (mutual auth)", () => {
     // A tampered server proof must be rejected by verifySession, proving the
     // client validates the server and is not vulnerable to a forged response.
@@ -338,6 +350,7 @@ describe("device auth (SRP-6a)", () => {
 
   // Five SRP rounds are CPU-bound; under a full parallel workspace run the
   // default 5s budget has been observed to flake. Give it explicit headroom.
+  // REQ-113、REQ-204
   it("temporarily rate-limits repeated failed logins", { timeout: 30_000 }, async () => {
     const localApp = buildDeviceApp();
     await initialize(localApp);
@@ -382,6 +395,7 @@ describe("device auth (SRP-6a)", () => {
     await localApp.close();
   });
 
+  // REQ-066
   it("rejects protected-session setup without auth in device-auth mode", async () => {
     const localApp = buildDeviceApp();
     const { deviceToken } = await initialize(localApp);
@@ -430,6 +444,7 @@ describe("device auth (SRP-6a)", () => {
     await localApp.close();
   });
 
+  // REQ-066
   it("rejects protected-session change-password without auth in device-auth mode", async () => {
     const localApp = buildDeviceApp();
     const { deviceToken } = await initialize(localApp);
@@ -450,6 +465,7 @@ describe("device auth (SRP-6a)", () => {
     await localApp.close();
   });
 
+  // REQ-035、REQ-145
   it("rejects change-password without reauthToken in device-auth mode", async () => {
     const localApp = buildDeviceApp();
     const { deviceToken, accessSalt } = await initialize(localApp);
@@ -476,6 +492,7 @@ describe("device auth (SRP-6a)", () => {
     await localApp.close();
   });
 
+  // REQ-035、REQ-145
   it("rejects change-password with an invalid reauthToken in device-auth mode", async () => {
     const localApp = buildDeviceApp();
     const { deviceToken, accessSalt } = await initialize(localApp);
@@ -500,6 +517,7 @@ describe("device auth (SRP-6a)", () => {
     await localApp.close();
   });
 
+  // REQ-035、REQ-066、REQ-145
   it("accepts change-password with a valid reauthToken in device-auth mode", async () => {
     const localApp = buildDeviceApp();
     const { deviceToken, accessSalt } = await initialize(localApp);
@@ -527,6 +545,7 @@ describe("device auth (SRP-6a)", () => {
     await localApp.close();
   });
 
+  // REQ-058
   it("still allows change-password without reauthToken in local (non-device-auth) mode", async () => {
     const localApp = buildApp({
       databaseUrl: ":memory:",
@@ -547,6 +566,7 @@ describe("device auth (SRP-6a)", () => {
     await localApp.close();
   });
 
+  // REQ-032、REQ-163
   it("still supports one-time pairing from an authenticated device", async () => {
     const localApp = buildDeviceApp();
     const { deviceToken } = await initialize(localApp);
@@ -565,6 +585,7 @@ describe("device auth (SRP-6a)", () => {
     await localApp.close();
   });
 
+  // REQ-109、REQ-146
   it("revokes a device token immediately", async () => {
     const localApp = buildDeviceApp();
     const { deviceId, deviceToken } = await initialize(localApp);
@@ -589,6 +610,7 @@ describe("device auth (SRP-6a)", () => {
     await localApp.close();
   });
 
+  // REQ-037
   it("isolates sync cursors and rejects pruned history after re-authentication", async () => {
     const localApp = buildDeviceApp();
     try {
@@ -644,6 +666,7 @@ describe("device auth (SRP-6a)", () => {
     }
   });
 
+  // REQ-101
   it("derives different accessSecrets from different salts (no key reuse)", () => {
     const saltA = generateAccessSalt();
     const saltB = generateAccessSalt();
@@ -652,6 +675,7 @@ describe("device auth (SRP-6a)", () => {
     expect(secretA).not.toBe(secretB);
   });
 
+  // REQ-101
   it("stores no master-password or accessSecret plaintext in the database", async () => {
     // The in-memory SQLite is gone after the app closes, so verify against a
     // file-backed DB we can reopen. The settings table must contain only the

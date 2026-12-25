@@ -45,6 +45,7 @@ function uploadFlow(direction: string): LayoutData {
   };
 }
 
+// REQ-048
 it.each(["TB", "BT", "LR", "RL"])(
   "routes the upload decisions through separate side ports and a straight %s spine",
   (direction) => {
@@ -83,6 +84,7 @@ it.each(["TB", "BT", "LR", "RL"])(
   },
 );
 
+// REQ-048、REQ-061
 it("retains a final join on axis even when a terminal branch is declared first", () => {
   const data = uploadFlow("TB");
   data.edges = data.edges.filter((e) => e.start !== "save" && e.start !== "done");
@@ -94,6 +96,7 @@ it("retains a final join on axis even when a terminal branch is declared first",
   expect(tip.x).toBe(join.x! - join.width! / 2);
 });
 
+// REQ-048、REQ-061
 it("leaves independent paths, cycles and blocked ports unchanged for ELK", () => {
   for (const edge of [link("drop", "done"), link("done", "probe"), link("copy", "tx")]) {
     const data = uploadFlow("TB");
@@ -150,6 +153,7 @@ function settingsFlow(direction: string): LayoutData {
   };
 }
 
+// REQ-048、REQ-061
 it.each(["TB", "BT", "LR", "RL"])(
   "aligns the settings flow and separates the two %s loops",
   async (direction) => {
@@ -196,6 +200,7 @@ it.each(["TB", "BT", "LR", "RL"])(
   },
 );
 
+// REQ-048、REQ-061
 it("retains general layout for a join or a return label longer than its lane", async () => {
   for (const join of [true, false]) {
     const data = settingsFlow("LR");
@@ -220,6 +225,7 @@ async function route(data: LayoutData) {
   });
 }
 
+// REQ-048、REQ-061
 it("uses the first declared node for a cycle and an external entry when present", () => {
   const order = ["A", "B", "C"];
   const cycle = [back, ...main];
@@ -228,6 +234,7 @@ it("uses the first declared node for a cycle and an external entry when present"
   expect(analyzeEdges([...main, link("A", "C")]).returns.size).toBe(0);
 });
 
+// REQ-048、REQ-061
 it.each(["TB", "BT", "LR", "RL"])(
   "routes %s returns between side midpoints with two bends",
   async (direction) => {
@@ -258,6 +265,7 @@ it.each(["TB", "BT", "LR", "RL"])(
   },
 );
 
+// REQ-048、REQ-061
 it("keeps opposite labels on straight, separate lines with the upward arrow on the left", async () => {
   const data: LayoutData = {
     direction: "TB",
@@ -282,6 +290,7 @@ it("keeps opposite labels on straight, separate lines with the upward arrow on t
   expect(down.label).toBe("send");
 });
 
+// REQ-048、REQ-061
 it("avoids a branch on the left and leaves the original edges intact when both sides are blocked", async () => {
   const data: LayoutData = {
     direction: "TB",
@@ -297,6 +306,7 @@ it("avoids a branch on the left and leaves the original edges intact when both s
   expect(data.edges).toEqual(saved);
 });
 
+// REQ-048、REQ-061
 it("separates two returns ending at the same node and keeps source edge order", async () => {
   const data: LayoutData = {
     direction: "TB",

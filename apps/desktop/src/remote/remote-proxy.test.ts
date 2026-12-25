@@ -61,6 +61,7 @@ afterEach(() => {
 });
 
 describe("desktop remote endpoints", () => {
+  // REQ-063
   it.each([
     ["GET", "health"],
     ["GET", "auth/config"],
@@ -89,6 +90,7 @@ describe("desktop remote endpoints", () => {
     expect(token).toBe(path === "health" || path.startsWith("auth/") ? null : "Bearer old-token");
   });
 
+  // REQ-063、REQ-200
   it.each([
     ["POST", "health"],
     ["GET", "healthcheck"],
@@ -116,6 +118,7 @@ describe("desktop remote endpoints", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  // REQ-063、REQ-201、REQ-202
   it("isolates candidate and active origins and owns the authorization header", async () => {
     const remote = proxy();
     expect(() => remote.configure("http://site.test")).toThrow();
@@ -138,6 +141,7 @@ describe("desktop remote endpoints", () => {
 });
 
 describe("remote credential activation", () => {
+  // REQ-201
   it("persists only a mutually authenticated login and never sends the session key", async () => {
     const remote = proxy();
     remote.configure(site);
@@ -159,6 +163,7 @@ describe("remote credential activation", () => {
     );
   });
 
+  // REQ-201、REQ-204
   it("retains the old credential on invalid or missing proof, including same-site reauthentication", async () => {
     const remote = proxy();
     const { init, sessionKey } = handshake();
@@ -180,6 +185,7 @@ describe("remote credential activation", () => {
     );
   });
 
+  // REQ-201
   it("refuses malformed successes and removes credentials from errors", async () => {
     const remote = proxy();
     remote.configure(site);
@@ -201,6 +207,7 @@ describe("remote credential activation", () => {
     expect(persist).not.toHaveBeenCalled();
   });
 
+  // REQ-203
   it("keeps initialization separate from SRP login and allows memory-only storage", async () => {
     const remote = proxy();
     remote.configure(site);
@@ -215,6 +222,7 @@ describe("remote credential activation", () => {
     expect(remote.status().serverUrl).toBe(site);
   });
 
+  // REQ-201
   it.each(["disconnect", "configure", "new login"])(
     "ignores late verified credentials after %s",
     async (action) => {

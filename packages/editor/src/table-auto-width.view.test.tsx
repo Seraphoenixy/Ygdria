@@ -68,6 +68,7 @@ describe("auto table column widths", () => {
     return Array.from(host.querySelectorAll<HTMLElement>("table > colgroup > col"));
   }
 
+  // REQ-020
   it("clears all stored widths in the selected table in one undoable change", async () => {
     const fixed = {
       type: "table",
@@ -113,6 +114,7 @@ describe("auto table column widths", () => {
     expect(editor!.state.doc.toJSON()).toEqual(before.toJSON());
   });
 
+  // REQ-020
   it("pins the label row below a merged title and opens a read-only snapshot", async () => {
     const table = {
       type: "table",
@@ -165,6 +167,7 @@ describe("auto table column widths", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
+  // REQ-020
   it("sizes columns from their content without storing widths", async () => {
     const host = await mount();
     const widths = columns(host).map((column) => column.style.width);
@@ -184,6 +187,7 @@ describe("auto table column widths", () => {
     expect(stored).toBeNull();
   });
 
+  // REQ-020、REQ-150
   it("leaves an explicit width untouched", async () => {
     const document: NoteContent = {
       type: "doc",
@@ -215,6 +219,7 @@ describe("auto table column widths", () => {
     expect(widths).toEqual(["180px", "240px"]);
   });
 
+  // REQ-150
   it("re-measures after the table content changes", async () => {
     const host = await mount();
     const before = columns(host).map((column) => column.style.width);

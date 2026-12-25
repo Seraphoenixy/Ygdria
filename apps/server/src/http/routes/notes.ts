@@ -48,6 +48,8 @@ export interface NoteRouteDeps {
     | "update"
     | "version"
     | "versionedTree"
+    | "versionedUpdate"
+    | "versionedGet"
   >;
 }
 
@@ -59,7 +61,7 @@ export function registerNoteRoutes(app: FastifyInstance, deps: NoteRouteDeps) {
   app.get("/api/v1/tree/version", async () => ({ version: notes.version() }));
   app.get("/api/v1/tree", async (req) =>
     (req.query as { withVersion?: string }).withVersion === "1"
-      ? notes.versionedTree()
+      ? notes.versionedTree((req.query as { metadataOnly?: string }).metadataOnly === "1")
       : notes.tree(),
   );
 
@@ -91,13 +93,13 @@ export function registerNoteRoutes(app: FastifyInstance, deps: NoteRouteDeps) {
   });
 
   app.get("/api/v1/notes/:id", async (req) => {
-    const n = notes.get((req.params as { id: string }).id);
+    const n = notes.versionedGet((req.params as { id: string }).id);
     if (!n) throw new NotFoundError();
     return n;
   });
 
   app.patch("/api/v1/notes/:id", async (req) =>
-    notes.update((req.params as { id: string }).id, parse(updateNoteSchema, req.body)),
+    notes.versionedUpdate((req.params as { id: string }).id, parse(updateNoteSchema, req.body)),
   );
 
   app.patch("/api/v1/notes/:id/archive", async (req) => {

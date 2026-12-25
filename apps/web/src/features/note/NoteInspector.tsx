@@ -65,7 +65,8 @@ export function NoteInspector({
   const relations = useQuery({
     queryKey: ["relations", note.id],
     queryFn: () => client.listRelations(note.id),
-    enabled: visible,
+    enabled: visible && tab === "links" && !locked,
+    staleTime: 30_000,
   });
   const linkCount =
     (relations.data?.outgoingLinks?.length ?? 0) + (relations.data?.backlinks?.length ?? 0);

@@ -45,6 +45,7 @@ type HighlightNode = {
 };
 
 export const MAX_HIGHLIGHTED_CODE_BYTES = 100 * 1024;
+const MAX_MEASURED_CODE_LINES = 256;
 
 const CODE_LANGUAGE_OPTIONS = [
   { value: "plaintext", label: "Plain text" },
@@ -148,7 +149,9 @@ function codeByteLength(code: string) {
 }
 
 export function isCodeTooLarge(code: string) {
-  return codeByteLength(code) > MAX_HIGHLIGHTED_CODE_BYTES;
+  return (
+    code.length > MAX_HIGHLIGHTED_CODE_BYTES || codeByteLength(code) > MAX_HIGHLIGHTED_CODE_BYTES
+  );
 }
 
 function plainTree(code: string): HighlightNode {
@@ -212,7 +215,6 @@ export function renderHighlightNodes(nodes: HighlightNode[] | undefined, keyPref
 type CodeBlockProps = {
   code: string;
   language?: string | null;
-  maxNumberedLines?: number;
 };
 
 function HighlightedCode({ code, language }: CodeBlockProps) {
@@ -232,7 +234,6 @@ type EditorView = {
 export function CodeBlockView({
   code,
   language,
-  maxNumberedLines,
   editor,
   children,
 }: CodeBlockProps & { editor?: EditorView; children?: React.ReactNode }) {
@@ -271,7 +272,7 @@ export function CodeBlockView({
       <CodeBlockBody
         code={code}
         active={active && (!diagram || sourceVisible)}
-        maxNumberedLines={maxNumberedLines}
+        maxMeasuredLines={tooLarge ? 0 : MAX_MEASURED_CODE_LINES}
         codePreRef={editor?.codePreRef ?? pre}
       >
         {children ?? <HighlightedCode code={code} language={normalized} />}

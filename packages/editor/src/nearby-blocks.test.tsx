@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import { prepareDocumentForPrint } from "./nearby-blocks.js";
 import { YgdriaEditor } from "./YgdriaEditor.js";
 
+// REQ-061、REQ-141
 it("activates nearby code, formulas and tables once without updating the document", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const observed = new Set<Element>();

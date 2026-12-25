@@ -1,4 +1,3 @@
-// REQ-045
 import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
@@ -104,6 +103,7 @@ function allowed(file, specifier, typeOnly) {
   );
 }
 
+// 工程检查 依赖边界和翻译键检查
 test("production imports use public entries and respect module boundaries", () => {
   const failures = [];
   const roots = globSync("{apps,packages}/*/package.json").map((file) =>
@@ -130,6 +130,7 @@ test("production imports use public entries and respect module boundaries", () =
   assert.deepEqual(failures, []);
 });
 
+// 工程检查 依赖边界和翻译键检查
 test("rejects private paths, runtime port imports and cross-application styles", () => {
   for (const [file, source] of [
     ["apps/reader/src/ui/App.tsx", 'import("../../../web/src/lib/i18n")'],
@@ -145,6 +146,7 @@ test("rejects private paths, runtime port imports and cross-application styles",
   }
 });
 
+// 工程检查 依赖边界和翻译键检查
 test("translations have identical keys and named parameters in each locale", () => {
   const path = "packages/workspace-ui/src/i18n.ts";
   const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest);

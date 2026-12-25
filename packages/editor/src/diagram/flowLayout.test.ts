@@ -14,6 +14,7 @@ const node = (id: string, x = 0, y = 0) => ({
 });
 const link = (start: string, end: string) => ({ id: start + end, start, end });
 
+// REQ-048
 it.each(["TB", "BT", "LR", "RL"])(
   "centers unequal subtrees and preserves sibling order in %s",
   (direction) => {
@@ -40,6 +41,7 @@ it.each(["TB", "BT", "LR", "RL"])(
   },
 );
 
+// REQ-048、REQ-061
 it("leaves shared targets, labels and cycles to the general layout", () => {
   for (const edges of [
     [link("A", "C"), link("B", "C")],
@@ -58,6 +60,7 @@ it("leaves shared targets, labels and cycles to the general layout", () => {
   }
 });
 
+// REQ-048、REQ-061
 it("compacts blank bands without moving ports relative to nodes or shrinking label space", () => {
   const a = node("A", 60, 40),
     b = node("B", 60, 360);
@@ -114,6 +117,7 @@ function crossed(): LayoutData {
   };
 }
 
+// REQ-048、REQ-061
 it("compares one alternate route and keeps original node and edge identities", async () => {
   const graph = crossed();
   const target = graph.nodes[2],
@@ -136,6 +140,7 @@ it("compares one alternate route and keeps original node and edge identities", a
   expect(run).toHaveBeenCalledOnce();
 });
 
+// REQ-048、REQ-061
 it("restores measured positions if a second pass fails or creates excessive detours", async () => {
   for (const fail of [true, false]) {
     const graph = crossed();
@@ -153,6 +158,7 @@ it("restores measured positions if a second pass fails or creates excessive deto
   }
 });
 
+// REQ-048、REQ-061
 it("marks a crossing without modifying paths or breaking a branch junction", () => {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.innerHTML = '<path d="M0 40H100"/><path d="M50 0V90"/><path d="M70 40V90"/>';

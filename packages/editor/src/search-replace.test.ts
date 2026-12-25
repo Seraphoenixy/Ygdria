@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-// REQ-021
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { describe, it, expect } from "vitest";
@@ -24,23 +23,27 @@ function fakeDoc(text: string) {
 }
 
 describe("escapeRegex", () => {
+  // REQ-021
   it("escapes regex metacharacters", () => {
     expect(escapeRegex("a.b*c")).toBe("a\\.b\\*c");
   });
 });
 
 describe("buildSearchRegex", () => {
+  // REQ-021
   it("is case-insensitive by default", () => {
     const re = buildSearchRegex("hello", { caseSensitive: false, wholeWord: false });
     expect(re.test("HELLO")).toBe(true);
   });
 
+  // REQ-021
   it("respects case sensitivity", () => {
     const re = buildSearchRegex("hello", { caseSensitive: true, wholeWord: false });
     expect(re.test("HELLO")).toBe(false);
     expect(re.test("hello")).toBe(true);
   });
 
+  // REQ-021
   it("whole-word matching excludes partial overlaps", () => {
     const re = buildSearchRegex("cat", { caseSensitive: false, wholeWord: true });
     expect(re.test("cat")).toBe(true);
@@ -48,6 +51,7 @@ describe("buildSearchRegex", () => {
     expect(re.test("a cat sat")).toBe(true);
   });
 
+  // REQ-021
   it("treats CJK characters as word units", () => {
     const re = buildSearchRegex("苹果", { caseSensitive: false, wholeWord: true });
     expect(re.test("苹果")).toBe(true);
@@ -58,6 +62,7 @@ describe("buildSearchRegex", () => {
 });
 
 describe("computeMatches", () => {
+  // REQ-153
   it("阅读查找排除遮盖文字，编辑查找仍可定位", () => {
     const doc = {descendants(fn: (node:unknown, pos:number)=>void) {
       fn({ isText: true, text: "hidden", marks: [{type:{name:"redacted"}}]}, 1);
@@ -66,6 +71,7 @@ describe("computeMatches", () => {
     expect(computeMatches(doc,"hidden",options,true)).toEqual([]);
     expect(computeMatches(doc,"hidden",options,false)).toHaveLength(1);
   });
+  // REQ-021
   it("advances through consecutive text spans and references using document positions", () => {
     const doc = {
       descendants(visit: (node: unknown, pos: number) => void) {
@@ -82,6 +88,7 @@ describe("computeMatches", () => {
     ]);
   });
 
+  // REQ-021
   it("returns all occurrences with correct offsets", () => {
     const matches = computeMatches(fakeDoc("hello world hello"), "hello", {
       caseSensitive: false,
@@ -93,6 +100,7 @@ describe("computeMatches", () => {
     ]);
   });
 
+  // REQ-021
   it("keeps Unicode case folding and offsets consistent with plain text search", () => {
     const options = { caseSensitive: false, wholeWord: false };
     expect(computeMatches(fakeDoc("İΣςσ"), "σ", options)).toEqual([
@@ -106,10 +114,12 @@ describe("computeMatches", () => {
     ]);
   });
 
+  // REQ-021
   it("returns no matches for an empty term", () => {
     expect(computeMatches(fakeDoc("hello"), "", { caseSensitive: false, wholeWord: false })).toEqual([]);
   });
 
+  // REQ-021
   it("matches phrases spanning contiguous inline link nodes without crossing blocks", () => {
     const doc = {
       descendants(cb: (node: any, pos: number) => void) {
@@ -127,6 +137,7 @@ describe("computeMatches", () => {
     ).toEqual([]);
   });
 
+  // REQ-021
   it("matches text inside and across inline noteReference nodes", () => {
     const doc = {
       descendants(cb: (node: any, pos: number) => void) {
@@ -145,6 +156,7 @@ describe("computeMatches", () => {
 });
 
 describe("viewport-aware search navigation", () => {
+  // REQ-021
   it("resolves in-range, forward, and backward match indices relative to an anchor position", () => {
     const matches = [
       { from: 5, to: 10 },
@@ -159,6 +171,7 @@ describe("viewport-aware search navigation", () => {
     expect(findPrevMatchIndex(matches, 2)).toBe(2);
   });
 
+  // REQ-021
   it("defers selection when viewport has no matches and searches forward/backward from current position", () => {
     const editor = new Editor({
       extensions: [StarterKit, SearchReplace],
@@ -197,4 +210,28 @@ describe("viewport-aware search navigation", () => {
       editor.destroy();
     }
   });
+});
+
+// REQ-021
+it("34759 处匹配保留完整导航和计数，选区复用有限装饰", () => {
+  const editor = new Editor({
+    extensions: [StarterKit, SearchReplace],
+    content: "<p>" + "a ".repeat(34759) + "</p>",
+  });
+  try {
+    editor.commands.setSearchTerm("a", { from: 60001, to: 60020 });
+    const read = () => searchPluginKey.getState(editor.state)!;
+    expect(read().matches).toHaveLength(34759);
+    const set = read().decorations;
+    expect(set.find().length).toBeLessThanOrEqual(513);
+    expect(set.find(60001, 60020).length).toBeGreaterThan(0);
+    editor.commands.setTextSelection(2);
+    expect(read().decorations).toBe(set);
+    editor.commands.searchNext();
+    expect(read().current).toBe(30001);
+    editor.commands.clearSearch();
+    expect(read().decorations.find()).toHaveLength(0);
+  } finally {
+    editor.destroy();
+  }
 });

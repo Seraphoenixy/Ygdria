@@ -137,7 +137,9 @@ export function htmlToRichNodes(html: string, warnings: string[], external = fal
     const name = node.name.toLowerCase();
     const attrs = node.attribs;
     const css = richTextStyles(attrs.style);
-    const textBlock = name === "p" || /^h[1-6]$/.test(name);
+    const legacyParagraph =
+      !external && (name === "p" || name === "div") && "data-ygdria-paragraph" in attrs;
+    const textBlock = name === "p" || legacyParagraph || /^h[1-6]$/.test(name);
     const children = (next = marks) =>
       node.children.flatMap((child) => visit(child, next, inlineImages || (external && textBlock)));
     const mark = (type: string, attrs?: Record<string, any>) =>
@@ -250,14 +252,16 @@ export function htmlToRichNodes(html: string, warnings: string[], external = fal
     if (textBlock) {
       const alignment = css.textAlign;
       const content = external ? fileParagraph(children()) : children();
-      if (name === "p" && content.some((n) => n.type === "image")) return blockNodes(content, true);
+      if (!legacyParagraph && name === "p" && content.some((n) => n.type === "image"))
+        return blockNodes(content, true);
+      const paragraph = name === "p" || legacyParagraph;
       return [
         {
-          type: name === "p" ? "paragraph" : "heading",
-          ...(alignment || name !== "p"
+          type: paragraph ? "paragraph" : "heading",
+          ...(alignment || !paragraph
             ? {
                 attrs: {
-                  ...(name !== "p" ? { level: Number(name[1]) } : {}),
+                  ...(!paragraph ? { level: Number(name[1]) } : {}),
                   ...(alignment ? { textAlign: alignment } : {}),
                 },
               }
@@ -311,13 +315,18 @@ export function htmlToRichNodes(html: string, warnings: string[], external = fal
     if (name === "blockquote") return [{ type: "blockquote", content: blockNodes(children()) }];
     if (name === "ul" || name === "ol") {
       const task = attrs["data-type"] === "taskList";
-      const listType =
-        name === "ol" ? orderedListType(attrs.type ?? css.listStyleType) : undefined;
+      const listType = name === "ol" ? orderedListType(attrs.type ?? css.listStyleType) : undefined;
+      const start = Number(attrs.start);
       return [
         {
           type: task ? "taskList" : name === "ol" ? "orderedList" : "bulletList",
           ...(name === "ol"
-            ? { attrs: { start: Number(attrs.start) || 1, ...(listType ? { type: listType } : {}) } }
+            ? {
+                attrs: {
+                  start: attrs.start?.trim() && Number.isSafeInteger(start) ? start : 1,
+                  ...(listType ? { type: listType } : {}),
+                },
+              }
             : {}),
           content: children().filter((n) => n.type === (task ? "taskItem" : "listItem")),
         },
@@ -350,7 +359,8 @@ export function richNodeToHtml(node: RichNode, warnings: string[]): string {
   const wrap = (name: string, attributes = "") => `<${name}${attributes}>${kids()}</${name}>`;
   if (node.type === "text") {
     let text = escapeHtml(node.text);
-    for (const mark of node.marks ?? []) {
+    // 解析时按从外到内的顺序收集标记，输出时先生成内层。
+    for (const mark of [...(node.marks ?? [])].reverse()) {
       const a = mark.attrs ?? {};
       const tag = { bold: "strong", italic: "em", strike: "s", underline: "u", code: "code" }[
         mark.type
@@ -402,7 +412,7 @@ export function richNodeToHtml(node: RichNode, warnings: string[]): string {
         attr("data-colwidth", attrs.colwidth?.join(",")),
     );
   if (node.type === "orderedList")
-    return wrap("ol", attr("start", attrs.start) + attr("type", orderedListType(attrs.type)));
+    return wrap("ol", attr("start", attrs.start ?? 1) + attr("type", orderedListType(attrs.type)));
   if (node.type === "taskList") return wrap("ul", ' data-type="taskList"');
   if (node.type === "taskItem")
     return wrap("li", ` data-type="taskItem" data-checked="${Boolean(attrs.checked)}"`);
@@ -414,8 +424,17 @@ export function richNodeToHtml(node: RichNode, warnings: string[]): string {
     blockquote: "blockquote",
     tableRow: "tr",
   }[node.type];
-  if (tag)
-    return wrap(tag, attr("style", attrs.textAlign ? `text-align:${attrs.textAlign}` : undefined));
+  if (tag) {
+    const style = attr("style", attrs.textAlign ? `text-align:${attrs.textAlign}` : undefined);
+    // HTML 解析器会提前关闭包含子段落的 p。旧版混排段落使用显式边界。
+    if (tag === "p") {
+      if (node.content?.some((child) => child.type === "paragraph"))
+        return wrap("div", " data-ygdria-paragraph" + style);
+      if (node.content?.some((child) => child.type === "image"))
+        return wrap("p", " data-ygdria-paragraph" + style);
+    }
+    return wrap(tag, style);
+  }
   warnings.push(`Unsupported node '${node.type}' formatting was omitted.`);
   return kids();
 }

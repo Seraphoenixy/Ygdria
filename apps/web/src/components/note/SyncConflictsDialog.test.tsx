@@ -45,6 +45,7 @@ function renderDialog(conflicts: SyncConflict[]) {
 }
 
 describe("SyncConflictsDialog (SSR render)", () => {
+  // REQ-051
   it("renders the title diff, direction legend and snapshot diff without any remote fetch", () => {
     const html = renderDialog([
       conflict({
@@ -66,6 +67,7 @@ describe("SyncConflictsDialog (SSR render)", () => {
     expect(html).not.toContain("远端保留的版本");
   });
 
+  // REQ-051
   it("keeps the upload legend and hides the no-difference hint when only the title changed", () => {
     const html = renderDialog([
       conflict({
@@ -80,6 +82,7 @@ describe("SyncConflictsDialog (SSR render)", () => {
     expect(html).not.toContain("无差异");
   });
 
+  // REQ-051、REQ-205
   it("falls back to the live remote fetch for legacy records without a snapshot", () => {
     const html = renderDialog([conflict({ theirsContent: undefined, theirsTitle: undefined })]);
     expect(html).toContain("正在加载");
@@ -126,6 +129,7 @@ describe("SyncConflictsDialog resolution", () => {
 
   const notFound = Object.assign(new Error("Not found"), { statusCode: 404 });
 
+  // REQ-051
   it("按所选快照提交自定义属性，空对象可清除另一端的属性", async () => {
     const dialog = await mount({
       mineProperties: { tags: [], customProperties: {} },
@@ -138,6 +142,7 @@ describe("SyncConflictsDialog resolution", () => {
     }));
   });
 
+  // REQ-051
   it("forwards the chosen side after updating the existing local note", async () => {
     const dialog = await mount();
 
@@ -146,6 +151,7 @@ describe("SyncConflictsDialog resolution", () => {
     expect(dialog.onResolve).toHaveBeenCalledWith("n1", "keepMine");
   });
 
+  // REQ-051
   it("resolves a missing original as a remote deletion without creating a copy", async () => {
     const dialog = await mount();
     dialog.getNote.mockRejectedValueOnce(notFound);
@@ -163,6 +169,7 @@ describe("SyncConflictsDialog resolution", () => {
     expect(dialog.onResolve).toHaveBeenCalledWith("n1", "deleteRemote");
   });
 
+  // REQ-051
   it("can close a conflict without a write when the note disappears before the update", async () => {
     const dialog = await mount();
     dialog.updateNote.mockRejectedValueOnce(notFound);
@@ -180,6 +187,7 @@ describe("SyncConflictsDialog resolution", () => {
     expect(dialog.onResolve).toHaveBeenCalledWith("n1", "deleteRemote");
   });
 
+  // REQ-051
   it("does not offer copy actions when the original local note is gone", async () => {
     const dialog = await mount({
       mineContent: null,
@@ -196,6 +204,7 @@ describe("SyncConflictsDialog resolution", () => {
     expect(dialog.button("删除远端版本")).toBeDefined();
   });
 
+  // REQ-051
   it("allows closing a record without writing an empty snapshot", async () => {
     const dialog = await mount({ mineContent: null, theirsContent: null });
 
@@ -207,6 +216,7 @@ describe("SyncConflictsDialog resolution", () => {
     expect(dialog.onResolve).toHaveBeenCalledWith("n1");
   });
 
+  // REQ-051、REQ-117
   it("resolves all eligible conflicts in batch and reports skipped items", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const host = document.createElement("div");
@@ -245,6 +255,7 @@ describe("SyncConflictsDialog resolution", () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("已处理 2 项，1 项未处理");
   });
 
+  // REQ-051、REQ-117
   it("resolves only selected conflicts when checkboxes are checked", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const host = document.createElement("div");
@@ -282,6 +293,7 @@ describe("SyncConflictsDialog resolution", () => {
     expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 
+  // REQ-051
   it("supports split diff mode toggle and collapses extra cards when more than two conflicts exist", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const host = document.createElement("div");
@@ -309,6 +321,14 @@ describe("SyncConflictsDialog resolution", () => {
     expect(host.textContent).toContain("本地上传冲突");
     expect(host.textContent).toContain("远端覆盖提示");
 
+    expect(
+      [
+        ...host.querySelectorAll<HTMLButtonElement>(
+          ".sync-conflict-card.collapsed .conflict-keepmine-btn",
+        ),
+      ].map((button) => button.disabled),
+    ).toEqual([false, false]);
+    expect(host.querySelector(".sync-conflict-card.collapsed .revision-hunk")).toBeNull();
     // Expand all cards
     const expandAllBtn = [...host.querySelectorAll("button")].find(
       (item) => item.textContent === "全部展开",

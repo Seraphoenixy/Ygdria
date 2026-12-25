@@ -484,6 +484,32 @@ body.reading-mode .document-scroll > article.note-content.note-content-code {
   word-break: break-word !important;
 }
 
+.ygdria-code-block-body.is-fixed-lines > pre {
+  overflow-x: auto;
+}
+.ygdria-code-block-body.is-fixed-lines > pre,
+.ygdria-code-block-body.is-fixed-lines > pre > * {
+  white-space: pre !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+}
+.ygdria-code-block-body.is-fixed-lines > pre > * {
+  font-size: inherit;
+  line-height: inherit;
+}
+.is-fixed-lines > .ygdria-code-block-gutter {
+  width: calc(8ch + 20px);
+  overflow: hidden;
+}
+.is-fixed-lines > .ygdria-code-block-gutter > span {
+  position: absolute;
+  right: 13px;
+  padding: 0;
+  /* ProseMirror 会将不可编辑的行号栏设为普通空白，行号文本需自行保留换行。 */
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
 .ygdria-code-block.is-large-plain .ygdria-code-block-actions > span::after {
   content: " · >100 KiB";
   opacity: 0.72;
@@ -1745,4 +1771,12 @@ body.reading-mode .document-scroll > article.note-content.note-content-code {
     min-height: 40px;
     box-sizing: border-box;
   }
+}
+
+::highlight(ygdria-matches) {
+  background-color: var(--search-match-bg);
+}
+::highlight(ygdria-current) {
+  background-color: var(--search-current-bg);
+  color: var(--search-current-fg);
 }

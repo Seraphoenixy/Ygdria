@@ -160,9 +160,9 @@ export class YgdriaClient {
     return this.request<{version:number}>("/api/v1/tree/version");
   }
   async tree(onVersion?: (version: number | undefined) => void) {
-    const result = await this.request<TreePlacement[] | { version: number; items: TreePlacement[] }>(
-      onVersion ? "/api/v1/tree?withVersion=1" : "/api/v1/tree",
-    );
+    const result = await this.request<
+      TreePlacement[] | { version: number; items: TreePlacement[] }
+    >(onVersion ? "/api/v1/tree?withVersion=1&metadataOnly=1" : "/api/v1/tree");
     // Older servers ignore the optional query parameter and return the array directly.
     onVersion?.(Array.isArray(result) ? undefined : result.version);
     return Array.isArray(result) ? result : result.items;

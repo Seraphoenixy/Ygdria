@@ -108,3 +108,23 @@
 .tree-label {
   pointer-events: none;
 }
+
+.tree-window > .tree-branch {
+  display: flow-root;
+}
+
+/* 扁平行的引导线由当前深度决定，滚动时无需保留屏幕外的父节点。 */
+.note-tree .tree-list .tree-branch.has-children::after {
+  display: none;
+}
+.note-tree:hover .tree-list .tree-branch::before {
+  position: absolute;
+  inset: 0 auto 0 var(--tree-guide-offset, 2px);
+  width: var(--tree-indent);
+  pointer-events: none;
+  background: repeating-linear-gradient(to right, var(--color-border) 0 1px, transparent 1px 10px);
+  content: "";
+}
+.phone .note-tree .tree-list .tree-branch::before {
+  display: none;
+}

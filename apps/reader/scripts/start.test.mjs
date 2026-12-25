@@ -16,6 +16,7 @@ vi.mock("vite-plugin-electron/simple", () => ({
   ]),
 }));
 
+// 工程检查 Reader 开发服务器与热更新
 it("serves React refresh and shared styles on the Reader's bound loopback port", async () => {
   const file = path.resolve("sample document.md");
   const server = await createReaderServer([file]);

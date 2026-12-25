@@ -16,6 +16,7 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 public class ExampleInstrumentedTest {
 
+    // 工程检查 Android 设备测试框架示例
     @Test
     public void useAppContext() throws Exception {
         // Context of the app under test.

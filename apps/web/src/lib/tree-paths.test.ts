@@ -9,6 +9,7 @@ import type { TreePlacement } from "../types/workspace";
 import { groupPlacements, matchingPaths, subtreeIds, treeIndex } from "@ygdria/client-core/tree";
 
 describe("tree indexes", () => {
+  // REQ-005
   it("resolves the first live clone and sorts siblings without reordering the source tree", () => {
     const rows = [
       p("gone", "root", {noteId:"n",position:2,isTrashed:true}),
@@ -19,6 +20,7 @@ describe("tree indexes", () => {
     expect(index.childrenByParent.get("root")).toEqual([rows[1],rows[0]]);
     expect(rows[0].placementId).toBe("gone");
   });
+  // REQ-116
   it("shares lookups within a snapshot and rebuilds them on replacement", () => {
     const snapshot = [p("a", null), p("b", "a"), p("clone", "a", { noteId: "note:b" })];
     const index = treeIndex(snapshot);
@@ -27,6 +29,7 @@ describe("tree indexes", () => {
     expect(index.childrenByParent.get("a")).toEqual(snapshot.slice(1));
     expect(treeIndex(snapshot.slice(0, 1)).byId.has("b")).toBe(false);
   });
+  // REQ-116
   it("preserves sibling order and keeps the paths of each matching clone", () => {
     const tree = [p("b", "right", { noteId: "same" }), p("left", "root"), p("root", null),
       p("right", "root"), p("a", "left", { noteId: "same" }), p("extra", "left")];
@@ -43,6 +46,7 @@ describe("tree indexes", () => {
     expect(hits).toEqual(new Set(["left", "root", "right", "a", "b"]));
   });
 
+  // REQ-116
   it("terminates when a parent chain repeats", () => {
     const tree = [p("a","b"),p("b","a"),p("c",null)];
     expect(matchingPaths(byId(tree), node => node.placementId==="a")).toEqual(new Set(["a","b"]));
@@ -78,6 +82,7 @@ function byNoteId(placements: TreePlacement[]): Map<string, TreePlacement[]> {
 // ─── ancestorChain ──────────────────────────────────────────────────────
 
 describe("ancestorChain", () => {
+  // REQ-116
   it("returns the chain from node up to the system root", () => {
     // root (null parent) -> a -> b -> c
     const items = [
@@ -94,11 +99,13 @@ describe("ancestorChain", () => {
     expect(ancestorChain("root", map)).toEqual(["root"]);
   });
 
+  // REQ-116
   it("returns empty array for unknown placementId", () => {
     const map = byId([p("root", null)]);
     expect(ancestorChain("nonexistent", map)).toEqual([]);
   });
 
+  // REQ-116
   it("guards against cycles", () => {
     // Artificial cycle: a -> b -> a
     const items = [
@@ -111,6 +118,7 @@ describe("ancestorChain", () => {
     expect(chain.length).toBeGreaterThan(0);
   });
 
+  // REQ-116
   it("works with non-root top-level placements (parentPlacementId is something else)", () => {
     const items = [
       p("r1", null),
@@ -126,6 +134,7 @@ describe("ancestorChain", () => {
 // ─── resolvePlacementId ─────────────────────────────────────────────────
 
 describe("resolvePlacementId", () => {
+  // REQ-005
   it("uses explicit placementId when available (clone support)", () => {
     const items = [
       p("place1", null, { noteId: "note1" }),
@@ -138,6 +147,7 @@ describe("resolvePlacementId", () => {
     expect(resolvePlacementId("note1", "place2", idMap, noteMap)).toBe("place2");
   });
 
+  // REQ-005
   it("falls back to the first non-trashed placement when no explicit placementId", () => {
     const items = [
       p("place1", null, { noteId: "note1" }),
@@ -150,6 +160,7 @@ describe("resolvePlacementId", () => {
     expect(resolvePlacementId("note1", undefined, idMap, noteMap)).toBe("place1");
   });
 
+  // REQ-005
   it("skips trashed placements in fallback", () => {
     const items = [
       p("place1", null, { noteId: "note1", isTrashed: true }),
@@ -161,6 +172,7 @@ describe("resolvePlacementId", () => {
     expect(resolvePlacementId("note1", undefined, idMap, noteMap)).toBe("place2");
   });
 
+  // REQ-005
   it("returns undefined when explicit placementId does not exist in byId", () => {
     const items = [p("place1", null, { noteId: "note1" })];
     const idMap = byId(items);
@@ -173,6 +185,7 @@ describe("resolvePlacementId", () => {
 // ─── resolveActivePlacement ────────────────────────────────────────────
 
 describe("resolveActivePlacement", () => {
+  // REQ-005
   it("keeps an active tab on the exact clone placement", () => {
     const items = [
       p("clone-a", null, { noteId: "shared-note" }),
@@ -182,6 +195,7 @@ describe("resolveActivePlacement", () => {
     expect(resolveActivePlacement("shared-note", false, "clone-b", items)?.placementId).toBe("clone-b");
   });
 
+  // REQ-005
   it("falls back to the matching trash state when the explicit placement is gone", () => {
     const items = [
       p("trash-root", null, { noteId: "shared-note", isTrash: true }),
@@ -193,6 +207,7 @@ describe("resolveActivePlacement", () => {
     expect(resolveActivePlacement("shared-note", false, "missing", items)?.placementId).toBe("active");
   });
 
+  // REQ-005
   it("does not use an explicit placement belonging to another note", () => {
     const items = [
       p("other", null, { noteId: "other-note" }),
@@ -217,6 +232,7 @@ describe("computeAutoExpansion", () => {
     p("note-b2", "folder-b", { noteId: "note-b2", title: "Note B2" }),
   ];
 
+  // REQ-116
   it("always includes system root and calendar root", () => {
     const tree = makeTree();
     const result = computeAutoExpansion([], byId(tree), byNoteId(tree), ["sys-root", "cal-root"]);
@@ -225,6 +241,7 @@ describe("computeAutoExpansion", () => {
     expect(result.has("cal-root")).toBe(true);
   });
 
+  // REQ-116
   it("expands ancestor chains for a single open tab", () => {
     const tree = makeTree();
     const tabs = [{ noteId: "note-a1", placementId: "note-a1" }];
@@ -241,6 +258,7 @@ describe("computeAutoExpansion", () => {
     expect(result.has("note-b2")).toBe(false);
   });
 
+  // REQ-116
   it("expands ancestor chains for multiple open tabs (union)", () => {
     const tree = makeTree();
     const tabs = [
@@ -259,6 +277,7 @@ describe("computeAutoExpansion", () => {
     expect(result.has("note-b2")).toBe(false);
   });
 
+  // REQ-116
   it("collapses paths when a tab is closed (only keeps remaining tab paths)", () => {
     const tree = makeTree();
     const idMap = byId(tree);
@@ -284,6 +303,7 @@ describe("computeAutoExpansion", () => {
     expect(resultAfterClose.has("note-b1")).toBe(false);
   });
 
+  // REQ-005
   it("supports clone: uses the correct placement for cloned notes", () => {
     // Simulate a note cloned into two locations.
     const tree: TreePlacement[] = [
@@ -310,6 +330,7 @@ describe("computeAutoExpansion", () => {
     expect(result.has("clone-in-a")).toBe(false);
   });
 
+  // REQ-005
   it("falls back to first placement when tab has no placementId", () => {
     const tree: TreePlacement[] = [
       p("sys-root", null, { isSystem: true, noteId: "sys-root-note" }),
@@ -328,6 +349,7 @@ describe("computeAutoExpansion", () => {
     expect(result.has("my-note")).toBe(true);
   });
 
+  // REQ-116
   it("works when no note tabs are open (only roots expanded)", () => {
     const tree = makeTree();
     const result = computeAutoExpansion([], byId(tree), byNoteId(tree), ["sys-root", "cal-root"]);
@@ -338,6 +360,7 @@ describe("computeAutoExpansion", () => {
     expect(result.has("folder-a")).toBe(false);
   });
 
+  // REQ-116
   it("deduplicates ancestor chains for multiple tabs in the same folder", () => {
     const tree = makeTree();
     const tabs = [
@@ -362,6 +385,7 @@ describe("computeAutoExpansion", () => {
 // search interaction, these tests validate the building blocks.
 
 describe("search scenario — building blocks", () => {
+  // REQ-116
   it("ancestorChain can be used to expand matching paths", () => {
     const items = [
       p("sys-root", null, { isSystem: true }),
@@ -383,6 +407,7 @@ describe("search scenario — building blocks", () => {
     expect(expanded.has("deep")).toBe(true);
   });
 
+  // REQ-116
   it("computeAutoExpansion is not affected by search directly", () => {
     // Search expansion is handled separately by TreePanel.
     // computeAutoExpansion only depends on open tabs.

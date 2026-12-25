@@ -11,6 +11,7 @@ import org.junit.Test;
  */
 public class ExampleUnitTest {
 
+    // 工程检查 Android 单元测试框架示例
     @Test
     public void addition_isCorrect() throws Exception {
         assertEquals(4, 2 + 2);

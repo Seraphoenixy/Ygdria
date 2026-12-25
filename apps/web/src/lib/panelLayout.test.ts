@@ -14,6 +14,7 @@ import {
 } from "@ygdria/workspace-ui/panelLayout";
 
 describe("panelLayout", () => {
+  // REQ-085、REQ-162
   it("computes viewport-proportional default widths for desktop resolutions", () => {
     expect(defaultTreePanelWidth(1024)).toBe(TREE_PANEL_MIN_WIDTH);
     expect(defaultInspectorPanelWidth(1024, 220)).toBe(INSPECTOR_PANEL_MIN_WIDTH);
@@ -28,6 +29,7 @@ describe("panelLayout", () => {
     expect(defaultInspectorPanelWidth(2560, 420)).toBe(INSPECTOR_PANEL_DEFAULT_MAX_WIDTH);
   });
 
+  // REQ-085、REQ-162
   it("clamps dragged widths to preserve DOCUMENT_MIN_WIDTH", () => {
     // Viewport 1000 - 48 rail - 420 doc = 532 total panel budget.
     // With tree at 260, inspector cannot exceed 532 - 260 = 272.
@@ -36,10 +38,12 @@ describe("panelLayout", () => {
     expect(clampTreePanelWidth(400, 1000, 260)).toBe(272);
   });
 
+  // REQ-085、REQ-162
   it("ignores inspector width when viewport is at or below the drawer breakpoint", () => {
     expect(clampTreePanelWidth(420, 880, 300)).toBe(412); // 880 - 48 - 420 = 412
   });
 
+  // REQ-162
   it("shrinks manually widened panels proportionally when the window narrows", () => {
     const fitted = fitPanelWidthsToViewport({
       viewportWidth: 1100,
@@ -56,6 +60,7 @@ describe("panelLayout", () => {
     );
   });
 
+  // REQ-085、REQ-162
   it("keeps a single expanded panel wider when the opposite panel is collapsed", () => {
     const fitted = fitPanelWidthsToViewport({
       viewportWidth: 1000,

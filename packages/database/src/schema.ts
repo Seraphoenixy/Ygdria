@@ -190,3 +190,17 @@ export const placementDeletions = sqliteTable(
   },
   (table) => [index("placement_deletions_active_idx").on(table.undoneAt, table.createdAt)],
 );
+
+export const noteAttachments = sqliteTable(
+  "note_attachments",
+  {
+    noteId: text("note_id")
+      .notNull()
+      .references(() => notes.id, { onDelete: "cascade" }),
+    attachmentId: text("attachment_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.noteId, table.attachmentId] }),
+    index("note_attachments_reverse").on(table.attachmentId, table.noteId),
+  ],
+);

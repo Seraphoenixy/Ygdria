@@ -23,6 +23,7 @@ const image = (id: string) => ({
   attrs: { src: `/api/v1/attachments/${id}?size=1#pixel`, alt: "图", width: 1 },
 });
 
+// REQ-090、REQ-192
 it.each(["markdown", "html"] as const)(
   "links %s pages to the original image filename",
   async (format) => {
@@ -89,6 +90,7 @@ it.each(["markdown", "html"] as const)(
   },
 );
 
+// REQ-017、REQ-090
 it.each(["json", "zip"])(
   "restores shared files and cloned branches over HTTP in %s",
   async (format) => {

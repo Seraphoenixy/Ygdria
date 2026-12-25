@@ -34,6 +34,7 @@ function setup(attachments = [row]) {
 }
 
 describe("archive assets", () => {
+  // REQ-090
   it("uses the original names and disambiguates collisions in reference order", async () => {
     const names = ["图 1.png", "图 1.PNG", "图 1.png", "图/例.png", "图:例.png", "CON.jpg"];
     const rows = names.map((filename) => ({ ...row, id: crypto.randomUUID(), filename }));
@@ -60,6 +61,7 @@ describe("archive assets", () => {
     expect(verified.map((asset) => asset.filename)).toEqual(names);
   });
 
+  // REQ-017
   it("accepts ID-based legacy paths and rejects paths outside the asset directory", async () => {
     const legacy = { id, filename: row.filename, contentHash };
     const files = { ["!!!assets/" + id]: bytes, "!!!assets/../other.png": bytes };
@@ -70,6 +72,7 @@ describe("archive assets", () => {
     ).rejects.toThrow("Invalid attachment path");
   });
 
+  // REQ-090、REQ-192
   it.each(["zip", "json"])("preserves shared images in %s", async (format) => {
     const { client, api } = setup();
     const files = format === "zip" ? {} : undefined;
@@ -97,6 +100,7 @@ describe("archive assets", () => {
     expect(image.attrs.src).toBe(src + "?a=1#b");
   });
 
+  // REQ-090
   it("keeps image nodes and addresses when the source has no attachment record", async () => {
     const { client, api } = setup([]);
     const assets = await exportArchiveAssets(client, [{ content }]);
@@ -108,6 +112,7 @@ describe("archive assets", () => {
     expect(api.uploadAttachmentByHash).not.toHaveBeenCalled();
   });
 
+  // REQ-017
   it("rejects modified bytes before upload", async () => {
     const { client, api } = setup();
     const files: Record<string, Uint8Array> = {};
@@ -119,6 +124,7 @@ describe("archive assets", () => {
     expect(api.uploadAttachmentByHash).not.toHaveBeenCalled();
   });
 
+  // REQ-017
   it("ignores URL-like text in code and unrelated attributes", async () => {
     const { client, api } = setup();
     expect(

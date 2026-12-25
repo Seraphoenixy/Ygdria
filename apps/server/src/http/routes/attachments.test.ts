@@ -1,4 +1,3 @@
-// REQ-027 REQ-028
 import Fastify from "fastify";
 import { describe,expect,it,vi } from "vitest";
 import { registerAttachmentRoutes } from "./attachments.js";
@@ -18,6 +17,7 @@ function createApp() {
 }
 
 describe("unused attachment cleanup", () => {
+  // REQ-199
   it("拒绝带旧截止时间的清理请求，防止扩大删除范围", async () => {
     const { app, attachments } = createApp();
     try {
@@ -31,6 +31,7 @@ describe("unused attachment cleanup", () => {
     }
   });
 
+  // REQ-028
   it("skips the orphan-file scan when requested", async () => {
     const { app, attachments } = createApp();
     try {
@@ -44,6 +45,7 @@ describe("unused attachment cleanup", () => {
     }
   });
 
+  // REQ-028、REQ-198
   it("keeps a full orphan-file scan for explicit cleanup", async () => {
     const { app, attachments } = createApp();
     try {

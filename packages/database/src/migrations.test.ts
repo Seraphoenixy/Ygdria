@@ -32,6 +32,7 @@ function existingV26(trashCheck: boolean) {
 }
 
 describe("migration integrity", () => {
+  // REQ-196、REQ-197
   it.each([true, false])(
     "两种 v26 记录升级后保留策略、清理时间和原迁移记录，旧回收站结构为 %s",
     (trashCheck) => {
@@ -57,6 +58,7 @@ describe("migration integrity", () => {
     },
   );
 
+  // 工程检查 数据库版本迁移
   it("拒绝未知的 v26 校验值，不能将其登记为 v27", () => {
     const sqlite = existingV26(true);
     try {
@@ -71,6 +73,7 @@ describe("migration integrity", () => {
     }
   });
 
+  // 工程检查 数据库版本迁移
   it("不能用旧校验值冒充其他版本或未识别的 v26 记录", () => {
     const sqlite = existingV26(true);
     try {
@@ -85,6 +88,7 @@ describe("migration integrity", () => {
     }
   });
 
+  // 工程检查 数据库版本迁移
   it.each([true, false])("拒绝与 v26 记录不符的策略表，旧回收站结构为 %s", (trashCheck) => {
     const sqlite = existingV26(trashCheck);
     try {
@@ -105,6 +109,7 @@ describe("migration integrity", () => {
     }
   });
 
+  // REQ-196、REQ-197
   it("升级后保留回收站和修订策略，移除附件期限", () => {
     const sqlite = createDb();
     try {
@@ -128,6 +133,7 @@ describe("migration integrity", () => {
     }
   });
 
+  // REQ-023
   it("backfills the Han index from v24 without changing content or sync history", () => {
     const sqlite = createDb();
     applyMigrations(sqlite);
@@ -161,6 +167,7 @@ describe("migration integrity", () => {
     sqlite.close();
   });
 
+  // 工程检查 数据库版本迁移
   it("records stable checksums and remains idempotent", () => {
     const sqlite = createDb();
 
@@ -178,10 +185,11 @@ describe("migration integrity", () => {
         .get(),
     ).toEqual({ value: "stable-v1" });
     expect(sqlite.prepare("SELECT COUNT(*) count FROM schema_migrations").get()).toEqual({
-      count: 17,
+      count: 18,
     });
   });
 
+  // 工程检查 数据库版本迁移
   it("retires manual edges without changing notes, body links or cursor numbering", () => {
     const sqlite = createDb();
     applyMigrations(sqlite);
@@ -222,6 +230,7 @@ describe("migration integrity", () => {
     sqlite.close();
   });
 
+  // 工程检查 数据库版本迁移
   it("rejects the removed file note type", () => {
     const sqlite = createDb();
     applyMigrations(sqlite);
@@ -233,6 +242,7 @@ describe("migration integrity", () => {
     ).toThrow(/Invalid note type/);
   });
 
+  // 工程检查 数据库版本迁移
   it("upgrades an existing v11 database without requiring removed migrations", () => {
     const sqlite = createDb();
     applyMigrations(sqlite);
@@ -257,13 +267,14 @@ describe("migration integrity", () => {
         .get("00000000-0000-4000-8000-000000000001"),
     ).toEqual({ title: "v11 data survives" });
     expect(sqlite.prepare("SELECT COUNT(*) count FROM schema_migrations").get()).toEqual({
-      count: 17,
+      count: 18,
     });
     expect(sqlite.prepare("PRAGMA table_info(sync_rebaseline_required)").all()).toContainEqual(
       expect.objectContaining({ name: "snapshot_max_change_id" }),
     );
   });
 
+  // REQ-106
   it("recovers permanent deletions from v16 logs and accepts databases that tried the v17 draft", () => {
     const sqlite = createDb();
     try {
@@ -289,6 +300,7 @@ describe("migration integrity", () => {
     }
   });
 
+  // 工程检查 数据库版本迁移
   it("rejects a changed checksum after the stable-format upgrade", () => {
     const sqlite = createDb();
     applyMigrations(sqlite);
@@ -298,4 +310,33 @@ describe("migration integrity", () => {
 
     expect(() => applyMigrations(sqlite)).toThrow(/checksum mismatch/);
   });
+});
+
+// REQ-027、REQ-028、REQ-190、REQ-198
+it("v29 回填回收站引用，去重并在写入时清除，损坏正文阻止回收", () => {
+  const db = createDb();
+  try {
+    applyMigrations(db);
+    db.exec(
+      "DELETE FROM schema_migrations WHERE version=29; DROP TRIGGER note_attachments_insert; DROP TRIGGER note_attachments_update; DROP TABLE note_attachments",
+    );
+    const id = "12345678-1111-4444-8111-123456789012";
+    const image = { type: "image", attrs: { src: "/api/v1/attachments/" + id } };
+    db.prepare(
+      "INSERT INTO notes(id,title,content_data,content_codec,content_hash,content_size,plain_text,created_at,updated_at,deleted_at) VALUES ('fixture','',?,'identity','hash',1,'',0,0,1)",
+    ).run(Buffer.from(JSON.stringify({ type: "doc", content: [image, image] })));
+    applyMigrations(db);
+    const ids = () =>
+      db
+        .prepare("SELECT attachment_id FROM note_attachments WHERE note_id='fixture'")
+        .pluck()
+        .all();
+    expect(ids()).toEqual([id]);
+    db.exec("UPDATE notes SET type='code' WHERE id='fixture'");
+    expect(ids()).toEqual([]);
+    db.exec("UPDATE notes SET type='text',content_data=x'7b' WHERE id='fixture'");
+    expect(ids()).toEqual([""]);
+  } finally {
+    db.close();
+  }
 });

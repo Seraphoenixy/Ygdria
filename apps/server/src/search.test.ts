@@ -9,6 +9,7 @@ afterEach(async () => {
   await app.close();
 });
 
+// REQ-009、REQ-105
 it("supports paged and legacy search, including archived tags and invalid scope checks", async () => {
   const create = async (title: string) =>
     (
@@ -66,6 +67,7 @@ it("supports paged and legacy search, including archived tags and invalid scope 
   }
 });
 
+// REQ-023
 it("indexes incoming sync inserts and replacements in the same transaction", async () => {
   const target = buildApp({ databaseUrl: ":memory:" });
   try {

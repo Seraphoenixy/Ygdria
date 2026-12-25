@@ -82,6 +82,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+// REQ-173、REQ-189
 it("同一笔记标识在两个站点分别恢复阅读位置", async () => {
   const area = await open();
   const first = "https://notes.example/a";
@@ -104,6 +105,7 @@ it("同一笔记标识在两个站点分别恢复阅读位置", async () => {
   }
 });
 
+// REQ-124、REQ-189
 it("keeps the same paragraph visible across height changes", async () => {
   const area = await open();
   area.scrollTop = 217;
@@ -115,6 +117,7 @@ it("keeps the same paragraph visible across height changes", async () => {
   expect(area.scrollTop).toBe(137);
 });
 
+// REQ-116
 it("centers the requested occurrence instead of restoring the previous reading position", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.setItem(key, JSON.stringify({ top: 300, left: 0 }));
@@ -128,6 +131,7 @@ it("centers the requested occurrence instead of restoring the previous reading p
   scroll.mockRestore();
 });
 
+// REQ-124、REQ-173
 it("restores the same block and offset when preceding blocks change height", async () => {
   const area = await open();
   area.scrollTop = 217;
@@ -140,6 +144,7 @@ it("restores the same block and offset when preceding blocks change height", asy
   expect((await open()).scrollTop).toBe(337);
 });
 
+// REQ-124
 it("measures only the last scroll position of a frame", async () => {
   const area = await open();
   const read = vi.spyOn(area, "getBoundingClientRect");
@@ -155,6 +160,7 @@ it("measures only the last scroll position of a frame", async () => {
   expect(read).toHaveBeenCalledOnce();
 });
 
+// REQ-124
 it("converts legacy pixels using the full layout", async () => {
   localStorage.setItem(key, JSON.stringify({ top: 415, left: 2 }));
   const area = await open();
@@ -163,6 +169,7 @@ it("converts legacy pixels using the full layout", async () => {
   expect(area.classList.contains("restore-pixels")).toBe(false);
 });
 
+// REQ-123、REQ-124
 it("anchors the child note list to the final block", async () => {
   const area = await open();
   area.scrollTop = 620;
@@ -172,6 +179,7 @@ it("anchors the child note list to the final block", async () => {
   });
 });
 
+// REQ-124
 it("reveals a tall block before applying its internal offset", async () => {
   let nextFrame!: FrameRequestCallback;
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
@@ -189,6 +197,7 @@ it("reveals a tall block before applying its internal offset", async () => {
   expect(area.scrollTop).toBe(495);
 });
 
+// REQ-116
 it("leaves the initial scroll position to search navigation", async () => {
   localStorage.setItem(
     key,
@@ -197,6 +206,7 @@ it("leaves the initial scroll position to search navigation", async () => {
   expect((await open("needle")).scrollTop).toBe(0);
 });
 
+// REQ-124
 it("tracks delayed table measurements until the reader scrolls", async () => {
   let nextFrame!: FrameRequestCallback;
   const cancel = vi.fn();

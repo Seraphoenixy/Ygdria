@@ -47,11 +47,13 @@ function tableDocument(colwidths: (number | null)[][]): NoteContent {
 }
 
 describe("static table rendering", () => {
+  // REQ-153
   it("renders redacted text as an interactive spoiler mark", () => {
     const markup = renderToStaticMarkup(<StaticDocument document={{ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "secret", marks: [{ type: "redacted" }] }] }] }} />);
     expect(markup).toContain("ygdria-redacted");
     expect(markup).toContain("data-ygdria-redacted");
   });
+  // REQ-150
   it("renders a <colgroup> from the first row's colwidth attributes", () => {
     const markup = renderToStaticMarkup(
       <StaticDocument document={tableDocument([[120], [240]])} />,
@@ -62,12 +64,14 @@ describe("static table rendering", () => {
     expect(markup).toContain('style="width:240px"');
   });
 
+  // REQ-150
   it("omits the <colgroup> when no column has a width", () => {
     const markup = renderToStaticMarkup(<StaticDocument document={tableDocument([[null], [null]])} />);
 
     expect(markup).not.toContain("<colgroup>");
   });
 
+  // REQ-150
   it("never pins an inline width on the <table> element itself", () => {
     // Column widths are expressed only through the <colgroup>. The <table>
     // stays width:100% via CSS, matching the editable view (where Tiptap's
@@ -81,6 +85,7 @@ describe("static table rendering", () => {
     expect(markup).not.toMatch(/<table[^>]*style=/);
   });
 
+  // REQ-150
   it("expands a merged cell's colwidth across its colspan", () => {
     const document: NoteContent = {
       type: "doc",

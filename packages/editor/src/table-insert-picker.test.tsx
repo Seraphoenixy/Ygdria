@@ -53,6 +53,7 @@ describe("TableInsertPicker click", () => {
     document.body.innerHTML = "";
   });
 
+  // REQ-020
   it("inserts a table when a grid cell is clicked", () => {
     editor = makeEditor();
     editor.commands.focus("start");
@@ -108,6 +109,7 @@ describe("TableInsertPicker inside the overflow panel", () => {
   // Regression: when the toolbar overflows (narrow editor), the picker lives
   // inside the "more" panel and its grid in a separate portal. A pointerdown
   // on a grid cell must not tear down the panel before the click handler runs.
+  // REQ-020
   it("still inserts when the grid survives a document-level pointerdown", () => {
     editor = makeEditor();
     editor.commands.focus("start");

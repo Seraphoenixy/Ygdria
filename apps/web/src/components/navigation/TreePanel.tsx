@@ -550,6 +550,7 @@ export function TreePanel({
           placeholder={t(locale,"filterNotes")} label={t(locale,"searchNotes")} />
         <nav className="note-tree" aria-label={t(locale,"noteTree")}>
           <NoteTree
+            paused={collapsed}
             phone={phone}
             placements={visibleTree}
             expanded={effectiveExpanded}

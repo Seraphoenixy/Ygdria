@@ -1,5 +1,6 @@
 # Windows PowerShell 5.1. Exercise the packaged launcher with an isolated argument recorder.
 $ErrorActionPreference = "Stop"
+# @case reader-package REQ-213
 $unpacked = Join-Path $PSScriptRoot "..\dist\win-unpacked"
 $reader = Get-Item -LiteralPath (Join-Path $unpacked "YgdriaReader.exe")
 $notebook = Get-Item -LiteralPath (Join-Path $unpacked "Ygdria.exe")
@@ -35,6 +36,7 @@ class Recorder {
   if ((Start-Process @options).ExitCode -ne 0 -or [IO.File]::ReadAllText($record).Trim() -cne "--reader") {
     throw "Unexpected default entry"
   }
+  # @case reader-arguments REQ-046 REQ-213
   $file = "docs\" + [char]0x4E2D + " & notes.md"
   $options.ArgumentList = '"' + $file + '" "sample folder\\" README.md'
   $expected = @("--reader", $file, "sample folder\", "README.md")
